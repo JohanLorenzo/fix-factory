@@ -1283,12 +1283,14 @@ describe("4. investigate and fix", () => {
     const plan = sc.plan(planKey);
     assert.equal(plan.name, "plan-try-pushes");
     assert.equal(plan.cwd, `/wt/${ID}-i-test-a`);
-    assert.equal(plan.agent?.vars?.branch, `${ID}-i-test-a`);
+    assert.equal(plan.agent?.vars?.branch, sha("1"), "on the commits it reported, not its worktree's branch");
     assert.equal(plan.agent?.vars?.worktree, `/wt/${ID}-i-test-a`);
     assert.match(String(plan.agent?.vars?.goal), /what the author of a\/test_a.js asked for: test_a.js on linux debug, to see the race/);
     sc.complete(planKey, { report: { pushes: [{ purpose: "p", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
     const push = `test-a-ask-${shortHash([job]).slice(0, 4)}`;
     assert.deepEqual(sc.settle(), [`dry-run:${push}`]);
+    const args = sc.plan(`dry-run:${push}`).cli?.args ?? [];
+    assert.equal(args[args.indexOf("--ref") + 1], sha("1"));
     sc.complete(`dry-run:${push}`, { output: dryOut });
     sc.settle();
     assert.deepEqual(sc.open().filter((k) => k.startsWith("approve-push:")), [`approve-push:${push}`]);

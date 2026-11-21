@@ -1668,7 +1668,9 @@ class Planner {
     // The skip-ifs group works in the signal worktree.
     const wt = this.view.byKey.get(item.id === ANNOTATIONS_ITEM ? `wt:signal${this.annotationsEpoch()}` : `wt:${item.id}${e}`)?.find(succeeded);
     if (!wt) return false;
-    const { path, branch } = this.out<{ path: string; branch: string }>(wt);
+    const { path, branch: itemBranch } = this.out<{ path: string; branch: string }>(wt);
+    // On the commits it reported: its author may have made them on a branch of its own.
+    const branch = this.rep<{ commits: string[] }>(author).commits.at(-1) ?? itemBranch;
     const h = shortHash([author.job]).slice(0, 4);
     const groupFile = dataPath(this.config, this.s.id, `items/${item.id}${e}.json`);
     const none = dataPath(this.config, this.s.id, "no-initial-push.json");
