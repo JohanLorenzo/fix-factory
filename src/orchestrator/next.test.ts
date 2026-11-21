@@ -7,7 +7,7 @@ import { commandEffects } from "./commands.ts";
 import { landingState } from "../state/landing.ts";
 import type { Command } from "../types.ts";
 import type { EventInput } from "../state/events.ts";
-import { afterTheirDeps, commitsOf, itemWorktrees, resumeAuthorPlan, similarMessages, stackId } from "./next.ts";
+import { afterTheirDeps, commitsOf, itemWorktrees, pendingDebugPush, resumeAuthorPlan, similarMessages, stackId } from "./next.ts";
 import { config, HOUR, ID, Scenario, sha } from "./testkit.ts";
 import { shortHash } from "./plan.ts";
 import { needsMetaBug } from "../state/meta-bug.ts";
@@ -1834,6 +1834,10 @@ describe("4b. try repro", () => {
     sc.settle();
     command(sc, { cmd: "push-debug", item: "i-test-a" });
     assert.match(sc.of("command-executed").at(-1)!.detail ?? "", new RegExp(`already on its way \\(push debug-${h}-1\\)`));
+    // Once the tests it asked for have finished, a task still running doesn't hold up the next one.
+    assert.equal(pendingDebugPush(sc.state(), sc.view()), `debug-${h}-1`);
+    sc.add({ type: "try-progress", request: ID, push: `debug-${h}-1`, done: 18, total: 19, failures: 0, tests: { done: 10, total: 10 } });
+    assert.equal(pendingDebugPush(sc.state(), sc.view()), undefined);
     sc.add({ type: "try-declined", request: ID, push: `debug-${h}-1`, text: "not now" });
     sc.settle();
     const resumed = keyOf(sc, "author:i-test-a:repro:");

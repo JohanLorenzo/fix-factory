@@ -211,12 +211,13 @@ export function debugPlanPushes(s: RequestState, planKey: string): PushView[] {
 }
 
 // The push of DEBUG commits of their own on its way (one plan's, or any): a push to approve, made or running, or a
-// job making one (its worktree, branch, plan, dry runs). Its push id, or that job's key.
+// job making one (its worktree, branch, plan, dry runs). Its push id, or that job's key. A push whose tests asked for
+// have all finished has given its results, though a task try added on its own (a perftest) may still run.
 export function pendingDebugPush(s: RequestState, view: View, planKey?: string): string | undefined {
   const h = planKey?.slice("plan:debug:".length);
   const job = view.jobs.find((j) => !j.end && (h === undefined ? /^(wt:debug$|try-branch:debug:|resolve:debug:|plan:debug:|dry-run:debug-)/.test(j.purpose.key) : j.purpose.key.startsWith(`plan:debug:${h}`) || j.purpose.key.startsWith(`dry-run:debug-${h}-`)));
   if (job) return job.purpose.key;
-  return Object.values(s.pushes).find((p) => p.id.startsWith(h === undefined ? "debug-" : `debug-${h}-`) && p.declined === undefined && p.result === undefined)?.id;
+  return Object.values(s.pushes).find((p) => p.id.startsWith(h === undefined ? "debug-" : `debug-${h}-`) && p.declined === undefined && p.result === undefined && !(p.progress?.tests && p.progress.tests.total > 0 && p.progress.tests.done >= p.progress.tests.total))?.id;
 }
 
 export function next(s: RequestState, ctx: Ctx): Action[] {
