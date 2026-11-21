@@ -212,12 +212,14 @@ export function debugPlanPushes(s: RequestState, planKey: string): PushView[] {
 
 // The push of DEBUG commits of their own on its way (one plan's, or any): a push to approve, made or running, or a
 // job making one (its worktree, branch, plan, dry runs). Its push id, or that job's key. A push whose tests asked for
-// have all finished has given its results, though a task try added on its own (a perftest) may still run.
+// have all finished has given its results, though a task try added on its own (a perftest) may still run. Any plan's:
+// one being prepared or waiting for your approval, as they share the debug worktree; a push already on try doesn't
+// hold up one of other commits.
 export function pendingDebugPush(s: RequestState, view: View, planKey?: string): string | undefined {
   const h = planKey?.slice("plan:debug:".length);
   const job = view.jobs.find((j) => !j.end && (h === undefined ? /^(wt:debug$|try-branch:debug:|resolve:debug:|plan:debug:|dry-run:debug-)/.test(j.purpose.key) : j.purpose.key.startsWith(`plan:debug:${h}`) || j.purpose.key.startsWith(`dry-run:debug-${h}-`)));
   if (job) return job.purpose.key;
-  return Object.values(s.pushes).find((p) => p.id.startsWith(h === undefined ? "debug-" : `debug-${h}-`) && p.declined === undefined && p.result === undefined && !(p.progress?.tests && p.progress.tests.total > 0 && p.progress.tests.done >= p.progress.tests.total))?.id;
+  return Object.values(s.pushes).find((p) => p.id.startsWith(h === undefined ? "debug-" : `debug-${h}-`) && p.declined === undefined && p.result === undefined && (h !== undefined || !p.rev) && !(p.progress?.tests && p.progress.tests.total > 0 && p.progress.tests.done >= p.progress.tests.total))?.id;
 }
 
 export function next(s: RequestState, ctx: Ctx): Action[] {
@@ -2708,8 +2710,10 @@ class Planner {
       const h = j.purpose.key.slice("plan:debug:".length);
       this.planPushes(j.purpose.key, { branch: `${this.s.id}-debug-${h}`, since: "" }, {}, (i) => `debug-${h}-${i + 1}`, j.cwd, undefined, undefined, j.purpose.onto);
     }
-    const groups = this.reproGroups().filter((g) => !this.ownPlan(g));
+    // The item you asked a push for, even with one of its own already: another push of the same commits can run
+    // other jobs.
     const asked = this.s.debugPushAsked;
+    const groups = this.reproGroups().filter((g) => !this.ownPlan(g) || g.item.id === asked?.item);
     const ask = asked && groups.some((g) => g.item.id === asked.item && g.since <= Date.parse(asked.t)) && !this.view.jobs.some((j) => DEBUG_PLAN.test(j.purpose.key) && j.startedAt >= Date.parse(asked.t));
     const these = ask ? groups : at(this.s.step) > at("verify on try") ? groups.filter((g) => !this.reproPushes(g).some(({ p }) => !p.withdrawn && p.declined !== "discarded")) : [];
     if (!these.length || pendingDebugPush(this.s, this.view)) return;
@@ -2739,7 +2743,9 @@ class Planner {
       if (st) base = st.branch;
       onto = `${st ? "the stack" : "central"}${removals ? " with the skip-if removals" : ""}`;
     }
-    const h = shortHash([onto, ...these.map((g) => `${g.item.id}=${g.commits.join(",")}`)]).slice(0, 6);
+    // Pushed before, the same commits get a plan of their own again when you ask.
+    const again = these.filter((g) => this.ownPlan(g));
+    const h = shortHash([onto, ...these.map((g) => `${g.item.id}=${g.commits.join(",")}`), ...(again.length && ask ? [asked!.t] : [])]).slice(0, 6);
     let wt = st?.worktree;
     if (!wt) {
       const made = this.want("wt:debug", () => this.worktree(`${this.s.id}-debug`, {}, "none"));
@@ -2757,7 +2763,7 @@ class Planner {
     const planned = this.planPushes(
       `plan:debug:${h}`,
       {
-        goal: `reproduce the failures below with their DEBUG commits, which log (and widen) them, on top of ${onto === "central" ? "central (the branch has only them)" : onto}: their authors need the logs. Run the jobs where each test failed (its configs), repeated enough to see the failure, and nothing else; its scope is "debug"`,
+        goal: `reproduce the failures below with their DEBUG commits, which log (and widen) them, on top of ${onto === "central" ? "central (the branch has only them)" : onto}: their authors need the logs. Run the jobs where each test failed (its configs), repeated enough to see the failure, and nothing else; its scope is "debug"${again.length ? `. The user asked for another push of these DEBUG commits, already pushed (in the pushes already made): plan it even though those carried the same commits, with what they lacked (see the user's reasons there)` : ""}`,
         failuresFile,
         initialPushFile: pushesFile,
         branch: branch.branch,

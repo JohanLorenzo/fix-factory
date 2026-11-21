@@ -459,11 +459,12 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true, c.reason);
       break;
     case "push-debug": {
-      // One push of DEBUG commits of their own at a time: the next one waits for its results.
+      // One being prepared at a time: the next one waits until it's on try. Another push of the same DEBUG commits is
+      // fine: it can run other jobs.
       const pending = pendingDebugPush(s!, view!);
       const asked = s!.debugPushAsked;
       if (s!.items[c.item]?.state !== "waiting for a try repro") done(false, `${itemName(c.item)} isn't waiting for a try repro`);
-      else if (pending) done(false, `A try push of DEBUG commits is already on its way (${pending.startsWith("debug-") ? `push ${pending}` : "being prepared"}): the next one waits for its results`);
+      else if (pending) done(false, pending.startsWith("debug-") ? `Try push ${pending} of DEBUG commits waits for your approval: the next one waits until it's on try` : "A try push of DEBUG commits is being prepared: the next one waits until it's on try");
       else if (asked && s!.items[asked.item]?.state === "waiting for a try repro" && !view!.jobs.some((j) => DEBUG_PLAN.test(j.purpose.key) && j.startedAt >= Date.parse(asked.t))) done(false, "Already asked: the factory is preparing that push");
       else {
         ev({ type: "debug-push-asked", item: c.item });

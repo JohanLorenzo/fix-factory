@@ -1820,7 +1820,7 @@ describe("4b. try repro", () => {
     const h = tb.split(":")[2];
     assert.deepEqual(sc.plan(tb).cli?.args, ["assemble", "--cwd", `/wt/${ID}-root`, "--branch", `${ID}-debug-${h}`, "--base", `${ID}-try-abc`, "--leave-conflict", sha("d")]);
     command(sc, { cmd: "push-debug", item: "i-test-a" });
-    assert.deepEqual([sc.of("command-executed").at(-1)!.ok, sc.of("command-executed").at(-1)!.detail], [false, "A try push of DEBUG commits is already on its way (being prepared): the next one waits for its results"]);
+    assert.deepEqual([sc.of("command-executed").at(-1)!.ok, sc.of("command-executed").at(-1)!.detail], [false, "A try push of DEBUG commits is being prepared: the next one waits until it's on try"]);
     sc.complete(tb, { output: { branch: `${ID}-debug-${h}`, head: sha("9"), commits: [{ sha: sha("d"), newSha: sha("9") }] } });
     sc.settle();
     assert.equal(sc.plan(`plan:debug:${h}`).purpose.onto, "try push abc's commits");
@@ -1833,7 +1833,7 @@ describe("4b. try repro", () => {
     sc.complete(`dry-run:debug-${h}-1`, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 10, tasks: [], tryTaskConfig: {}, commits: [sha("9")], warnings: [] } });
     sc.settle();
     command(sc, { cmd: "push-debug", item: "i-test-a" });
-    assert.match(sc.of("command-executed").at(-1)!.detail ?? "", new RegExp(`already on its way \\(push debug-${h}-1\\)`));
+    assert.equal(sc.of("command-executed").at(-1)!.detail, `Try push debug-${h}-1 of DEBUG commits waits for your approval: the next one waits until it's on try`);
     // Once the tests it asked for have finished, a task still running doesn't hold up the next one.
     assert.equal(pendingDebugPush(sc.state(), sc.view()), `debug-${h}-1`);
     sc.add({ type: "try-progress", request: ID, push: `debug-${h}-1`, done: 18, total: 19, failures: 0, tests: { done: 10, total: 10 } });
@@ -1854,6 +1854,21 @@ describe("4b. try repro", () => {
     sc.settle();
     const history = JSON.parse(sc.plan(`plan:debug:${h2}`).files!.find((f) => f.path.endsWith(`pushes-debug-${h2}.json`))!.content);
     assert.deepEqual(history.find((x: { push: string }) => x.push === `debug-${h}-1`), { push: `debug-${h}-1`, purpose: "repro (on top of try push abc's commits)", command: ["./mach", "try", "fuzzy"], declinedByTheUser: "not now" });
+    // On try, it doesn't hold up another push, of the same DEBUG commits (with other jobs) or of newer ones.
+    sc.complete(`plan:debug:${h2}`, { report: { pushes: [{ purpose: "repro", tryArgs: ["fuzzy", "-q", "mac xpcshell"], rebuild: 10 }], feedback: [] } });
+    sc.settle();
+    sc.complete(`dry-run:debug-${h2}-1`, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 10, tasks: [], tryTaskConfig: {}, commits: [sha("6")], warnings: [] } });
+    sc.settle();
+    sc.add({ type: "try-pushed", request: ID, push: `debug-${h2}-1`, rev: sha("5"), url: "u" });
+    command(sc, { cmd: "push-debug", item: "i-test-a" });
+    assert.equal(sc.of("command-executed").at(-1)!.ok, true);
+    sc.settle();
+    const tb3 = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("try-branch:debug:"))!.purpose.key;
+    assert.notEqual(tb3, tb2);
+    const h3 = tb3.split(":")[2];
+    sc.complete(tb3, { output: { branch: `${ID}-debug-${h3}`, head: sha("3"), commits: [{ sha: sha("8"), newSha: sha("3") }] } });
+    sc.settle();
+    assert.match(String(sc.plan(`plan:debug:${h3}`).agent?.vars?.goal), /The user asked for another push of these DEBUG commits/);
   });
 
   it("a DEBUG commit conflicting on the try branch is its author's however short a sha either side names it by", () => {
