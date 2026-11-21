@@ -1135,6 +1135,14 @@ class Planner {
   // -------------------------------------------------------------------------
   // 3. Work list
 
+  // The pushes you declined or asked to revise, with what you said, for a new planner: the planner of a revision
+  // remembers them, a new one wouldn't.
+  private answeredByUser(which: (p: PushView) => boolean): ({ push: PushId; purpose: string; command: string[] } & ({ declinedByTheUser: string } | { userAskedToRevise: string }))[] {
+    return Object.values(this.s.pushes)
+      .filter((p) => !p.rev && p.declined !== undefined && p.declined !== "discarded" && !p.withdrawn && which(p))
+      .map((p) => ({ push: p.id, purpose: p.purpose, command: p.command, ...(p.replan ? { userAskedToRevise: p.declined! } : { declinedByTheUser: p.declined! }) }));
+  }
+
   private signalPushes(): PushId[] {
     // A declined un-skip push gives no signal: the work list then comes from the folder's history.
     return Object.keys(this.s.pushes).filter((id) => (id === "initial" || id.startsWith("unskip") || id.startsWith("verifypath")) && this.s.pushes[id].declined === undefined);
@@ -2496,6 +2504,7 @@ class Planner {
                     const dry = this.view.byKey.get(`dry-run:${p.id}`)!.find(succeeded)!;
                     return { push: p.id, earlierVerificationOfThisStack: true, commits: this.out<DryRunResult>(dry).commits, purpose: p.purpose, command: p.command, rev: p.rev, result: p.result ?? "running", summary: p.summary };
                   }),
+                ...this.answeredByUser((p) => this.view.byKey.get(`dry-run:${p.id}`)?.[0].purpose.stack === info.id),
               ],
               null,
               2,
@@ -2741,7 +2750,10 @@ class Planner {
     if (!branch) return;
     const failuresFile = dataPath(this.config, this.s.id, `failures-debug-${h}.json`);
     const pushesFile = dataPath(this.config, this.s.id, `pushes-debug-${h}.json`);
-    const made = Object.values(this.s.pushes).filter((p) => p.rev).map((p) => ({ push: p.id, purpose: p.purpose, command: p.command, rev: p.rev, result: p.result ?? "running", summary: p.summary }));
+    const made = [
+      ...Object.values(this.s.pushes).filter((p) => p.rev).map((p) => ({ push: p.id, purpose: p.purpose, command: p.command, rev: p.rev, result: p.result ?? "running", summary: p.summary })),
+      ...this.answeredByUser((p) => DEBUG_PUSH.test(p.id)),
+    ];
     const planned = this.planPushes(
       `plan:debug:${h}`,
       {

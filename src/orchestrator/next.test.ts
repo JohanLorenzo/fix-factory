@@ -1842,6 +1842,18 @@ describe("4b. try repro", () => {
     sc.settle();
     const resumed = keyOf(sc, "author:i-test-a:repro:");
     assert.match(sc.plan(resumed).agent?.message ?? "", /^The user declined the try push of your DEBUG commits: “not now”/);
+    // The next DEBUG commits' planner is a new one: it learns what you said from the history it's given.
+    sc.complete(resumed, { report: fixed([sha("8")], { state: "needs a try repro", summary: "s", profiles: [{ profile: "profile_test_a.js.json.gz", finding: "no marker" }], profileGap: "a DEBUG log" }) });
+    sc.settle();
+    command(sc, { cmd: "push-debug", item: "i-test-a" });
+    sc.settle();
+    const tb2 = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("try-branch:debug:"))!.purpose.key;
+    const h2 = tb2.split(":")[2];
+    assert.notEqual(h2, h);
+    sc.complete(tb2, { output: { branch: `${ID}-debug-${h2}`, head: sha("6"), commits: [{ sha: sha("8"), newSha: sha("6") }] } });
+    sc.settle();
+    const history = JSON.parse(sc.plan(`plan:debug:${h2}`).files!.find((f) => f.path.endsWith(`pushes-debug-${h2}.json`))!.content);
+    assert.deepEqual(history.find((x: { push: string }) => x.push === `debug-${h}-1`), { push: `debug-${h}-1`, purpose: "repro (on top of try push abc's commits)", command: ["./mach", "try", "fuzzy"], declinedByTheUser: "not now" });
   });
 
   it("a DEBUG commit conflicting on the try branch is its author's however short a sha either side names it by", () => {
