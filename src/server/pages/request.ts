@@ -955,7 +955,17 @@ function debugLink(r: RequestState, i: ItemView): Html | null {
   return commits?.length ? html`<a href="/requests/${encodeURIComponent(r.id)}/items/${encodeURIComponent(i.id)}/debug" target="_blank" rel="noopener" title="Its DEBUG ${commits.length === 1 ? "commit" : "commits"}, in stack-viewer">review</a>` : null;
 }
 
-// Its push of their own still waiting for your approval: Push now replaces it.
+// In its ⋯ menu: a try push of its DEBUG commits, now; one of theirs waiting for your approval is replaced.
+function debugPushEntry(r: RequestState, i: ItemView): Html | null {
+  const commits = i.state === "waiting for a try repro" ? (i.lastReport?.report as { commits?: string[] } | undefined)?.commits : undefined;
+  if (!commits?.length) return null;
+  const since = i.lastReport ? r.jobs[i.lastReport.job]?.endedAt : undefined;
+  const own = Object.values(r.jobs).findLast((j) => j.purpose && /^plan:debug:[0-9a-f]+$/.test(j.purpose.key) && j.purpose.items?.includes(i.id) && (since === undefined || j.startedAt >= since));
+  const ownPushes = own ? Object.keys(r.pushes).filter((id) => id.startsWith(`debug-${own.purpose!.key.slice("plan:debug:".length)}-`)) : [];
+  return pushDebugButton(r.id, i.id, requestUrl(r.id), commits.map((c) => c.slice(0, 12)), waiting(r, ownPushes));
+}
+
+// Its push of their own still waiting for your approval: a new one replaces it.
 function waiting(r: RequestState, pushes: string[]): string | undefined {
   return pushes.find((id) => !r.pushes[id].rev && r.pushes[id].declined === undefined && r.needsUser.some((n) => n.key === `approve-push:${id}`));
 }
@@ -975,7 +985,7 @@ function debugCommitsHtml(r: RequestState, i: ItemView): Html | null {
     ? html`go to try in a push of their own${ownPushes.length ? html` (${ownPushes.join(", ")})` : " being planned"}.`
     : html`go to try on top of the stack's next push.`;
   const list = commits.map((c) => c.slice(0, 12)).join(", ");
-  return html`<p class="sub">Its DEBUG ${commits.length === 1 ? "commit" : "commits"} (${list}) ${where} <a href="/requests/${encodeURIComponent(r.id)}/items/${encodeURIComponent(i.id)}/debug" target="_blank">View ↗</a> ${pushDebugButton(r.id, i.id, requestUrl(r.id), waiting(r, ownPushes))}</p>${
+  return html`<p class="sub">Its DEBUG ${commits.length === 1 ? "commit" : "commits"} (${list}) ${where} <a href="/requests/${encodeURIComponent(r.id)}/items/${encodeURIComponent(i.id)}/debug" target="_blank">View ↗</a></p>${
     report?.profileGap ? html`<div class="note"><b>Why the profiles weren't enough:</b> ${md(report.profileGap, i.group.tests, itemFileLink(r.id, i.id))}</div>` : null
   }`;
 }
@@ -1089,6 +1099,7 @@ function hoverInfo(r: RequestState, p: PatchView, item: ItemView | undefined, ct
 function rowMenu(r: RequestState, p: PatchView | undefined, item: ItemView | undefined, ctx: RenderContext): Html | null {
   const items = [
     p?.revision !== undefined && r.step !== "done" ? pollPhabButton(r.id, requestUrl(r.id)) : null,
+    item ? debugPushEntry(r, item) : null,
     item ? terminalButton(r, item.id, ctx) : null,
     p && item && closable(r, item, ctx) ? handBackButton(r.id, item.id, requestUrl(r.id), "Drop") : null,
   ].filter((x) => x !== null);

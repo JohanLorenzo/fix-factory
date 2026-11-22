@@ -638,7 +638,8 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(row, /Its DEBUG commits \(aaaaaaaaaaaa, bbbbbbbbbbbb\) go to try on top of the stack's next push\. <a href="\/requests\/r-20261013-dom-indexeddb\/items\/i-idb-upgrade\/debug"/);
     assert.match(row, /<span class="end">[^]*?<a href="\/requests\/r-20261013-dom-indexeddb\/items\/i-idb-upgrade\/debug"[^>]*>review<\/a>/, "in its row's corner too");
     assert.ok(row.includes(cmd({ cmd: "push-debug", item: "i-idb-upgrade", request: r.id })), "Push now, without waiting for the stack");
-    assert.match(row, /title="Plans a try push now of the DEBUG commits of every item waiting for a try repro[^"]*">Push now<\/button>/);
+    // In its ⋯ menu, saying what it pushes.
+    assert.match(row, /<details class="menu">[^]*title="Plans a try push now of its DEBUG commits \([0-9a-f, ]+\)[^"]*">Try push of its DEBUG commits<\/button>/);
     // Named by its DEBUG commits, its tests linked in its state.
     const titles: Record<string, string> = { aaaaaaaaaaaaaaaa: "DEBUG - Log the upgrade", bbbbbbbbbbbbbbbb: "DEBUG - Log the open" };
     const named = rowOf(renderRequest(r, { ...ctx, commitTitle: (sha) => titles[sha] }, true).value, "item-i-idb-upgrade");
@@ -649,13 +650,14 @@ describe("one fixture per step of docs/MVP.md", () => {
     r.pushes["debug-abc123-1"] = { id: "debug-abc123-1", purpose: "repro", command: [] };
     const planned = rowOf(renderRequest(r, ctx, true).value, "item-i-idb-upgrade");
     assert.match(planned, /go to try in a push of their own \(debug-abc123-1\)\./);
-    // Push now still: another push, of other jobs; one waiting for your approval it replaces.
-    assert.match(planned, />Push now<\/button>/);
+    // Still there: another push, of other jobs; one waiting for your approval it replaces.
+    assert.match(planned, />Try push of its DEBUG commits<\/button>/);
     r.needsUser.push({ key: "approve-push:debug-abc123-1", action: "Approve", detail: "", t: "2099-01-01T00:00:00.000Z" } as never);
-    assert.match(rowOf(renderRequest(r, ctx, true).value, "item-i-idb-upgrade"), /title="Replaces push debug-abc123-1, waiting for your approval[^"]*">Plan it again<\/button>/);
+    assert.match(rowOf(renderRequest(r, ctx, true).value, "item-i-idb-upgrade"), /title="Replaces push debug-abc123-1, waiting for your approval[^"]*">Plan its DEBUG push again<\/button>/);
     // An item with a patch (back from a backout) shows them on its patch's row.
     r.patches["p-idb"] = { id: "p-idb", item: "i-idb-upgrade", sha: "f00", worktree: "/wt", title: "Bug 1 - Fix it, r=x.", bug: 1, revision: 9, deps: [], replyDrafts: [] } as never;
-    assert.match(rowOf(renderRequest(r, ctx, true).value, "patch-p-idb"), /go to try in a push of their own \(debug-abc123-1\)\.[^]*>Plan it again<\/button>/);
+    const patchRow = rowOf(renderRequest(r, ctx, true).value, "patch-p-idb")!;
+    assert.match(patchRow, /<details class="menu">[^]*>Plan its DEBUG push again<\/button>[^]*go to try in a push of their own \(debug-abc123-1\)\./);
   });
 
   it("a stack's patch that its author dropped from its fix shows under dropped", () => {
