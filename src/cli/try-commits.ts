@@ -107,7 +107,8 @@ export async function importPush(repo: string, rev: string, base: string, branch
     const baseTitles = patches.length ? new Set((await execOk(["git", "log", "--format=%s", `--since=@${oldest}`, "HEAD"], { cwd: wt })).split("\n").map(titleOf)) : new Set<string>();
     for (const p of patches) {
       const file = join(dir, `${p.node}.diff`);
-      if (baseTitles.has(titleOf(p.message))) {
+      // Its title in base's history, and its change in base's tree: one backed out since has the title only.
+      if (baseTitles.has(titleOf(p.message)) && (await execOk(["git", "apply", "-R", "--check", file], { cwd: wt }).then(() => true, () => false))) {
         landed.push(p.node);
         continue;
       }

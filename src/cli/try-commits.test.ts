@@ -50,6 +50,29 @@ test("importPush leaves out the push's commits that landed since, under their re
   }
 });
 
+test("importPush takes a commit of the push that landed since and was backed out: its title is in central's history, its change isn't", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "import-push-"));
+  try {
+    const git = (...args: string[]) => execOk(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+    await git("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "f-aaa"), "a\n");
+    await git("add", ".");
+    await git("commit", "-q", "-m", "base");
+    writeFileSync(join(repo, "f-aaa"), "b\n");
+    await git("commit", "-q", "-am", "Bug 1 - aaa, r=ahal.");
+    await git("revert", "--no-edit", "HEAD");
+    const fake = (async (url: string) => {
+      if (url.includes("treeherder")) return new Response(JSON.stringify({ results: [{ revisions: [{ revision: "aaa" }] }] }));
+      return new Response(patch("aaa", "f-aaa", "Bug 1 - aaa"));
+    }) as typeof fetch;
+    const r = await importPush(repo, "aaa", "main", "try-with", fake);
+    assert.deepEqual([r.landed, r.shas.length], [[], 1]);
+    assert.equal((await git("show", "try-with:f-aaa")).trim(), "b");
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("importPush leaves out a commit whose change central already has under another title, and takes one that doesn't apply as made on the push's own base", async () => {
   const repo = mkdtempSync(join(tmpdir(), "import-push-"));
   try {
