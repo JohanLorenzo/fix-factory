@@ -2675,7 +2675,16 @@ class Planner {
   // The plan of a push of their own for a group's DEBUG commits since its author asked, still standing: planning, or
   // with a push neither discarded nor withdrawn. Otherwise (none planned, or all gone) the stack's pushes carry them.
   private ownPlan(g: ReproGroup): JobRecord | undefined {
-    return this.view.jobs.findLast((j) => DEBUG_PLAN.test(j.purpose.key) && j.purpose.items?.includes(g.item.id) && j.startedAt >= g.since && this.standing(j));
+    return this.view.jobs.findLast((j) => DEBUG_PLAN.test(j.purpose.key) && j.purpose.items?.includes(g.item.id) && (j.startedAt >= g.since || this.planCarries(j.purpose.key, g.commits)) && this.standing(j));
+  }
+
+  // A plan of DEBUG commits of their own whose branch has these commits: planned before its author last reported (you
+  // wrote to it meanwhile), it still carries them.
+  private planCarries(planKey: string, commits: string[]): boolean {
+    const tb = this.view.byKey.get(`try-branch:debug:${planKey.slice("plan:debug:".length)}`)?.find(succeeded);
+    if (!tb || !commits.length) return false;
+    const shas = (this.out<{ commits?: { sha: string }[] }>(tb).commits ?? []).map((c) => c.sha);
+    return commits.every((c) => shas.some((s) => s.startsWith(c) || c.startsWith(s)));
   }
 
   private standing(plan: JobRecord): boolean {
@@ -2695,9 +2704,10 @@ class Planner {
     const own = this.ownPlan(g);
     return Object.values(this.s.pushes).flatMap((p) => {
       const d = this.view.byKey.get(`dry-run:${p.id}`)?.find(succeeded);
-      if (!d || d.startedAt < g.since) return [];
+      if (!d) return [];
       const plan = this.debugPlanOf(p.id);
       const mine = plan?.purpose.items?.includes(g.item.id) ?? false;
+      if (d.startedAt < g.since && !(mine && this.planCarries(plan!.purpose.key, g.commits))) return [];
       const stack = d.purpose.stack !== undefined && (!own || d.startedAt < own.startedAt);
       return mine || stack ? [{ p, dup: this.out<DryRunResult>(d).duplicateOf !== undefined, own: mine, onto: mine ? (plan!.purpose.onto ?? "central") : "the stack" }] : [];
     });

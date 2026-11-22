@@ -1913,6 +1913,37 @@ describe("4b. try repro", () => {
     assert.match(String(sc.plan(`plan:debug:${h3}`).agent?.vars?.goal), /The user asked for another push of these DEBUG commits/);
   });
 
+  it("a push of DEBUG commits planned before you wrote to their author still carries them when it reports them again: its results go to it, and no other push is planned", () => {
+    const sc = waitingStack();
+    const tbRoot = keyOf(sc, "try-branch:root:");
+    sc.complete(tbRoot, { output: { branch: `${ID}-root-try-${tbRoot.split(":")[2]}`, head: sha("f"), commits: [{ sha: sha("d"), newSha: sha("f") }] } });
+    sc.settle();
+    command(sc, { cmd: "push-debug", item: "i-test-a" });
+    sc.settle();
+    sc.complete("try-with:abc", { output: { branch: `${ID}-try-abc`, shas: [] } });
+    sc.settle();
+    const tb = keyOf(sc, "try-branch:debug:");
+    const h = tb.split(":")[2];
+    sc.complete(tb, { output: { branch: `${ID}-debug-${h}`, head: sha("9"), commits: [{ sha: sha("d"), newSha: sha("9") }] } });
+    sc.settle();
+    sc.complete(`plan:debug:${h}`, { report: { pushes: [{ purpose: "repro", tryArgs: ["fuzzy", "-q", "mac xpcshell"], rebuild: 10 }], feedback: [] } });
+    sc.settle();
+    sc.complete(`dry-run:debug-${h}-1`, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 10, tasks: [], tryTaskConfig: {}, commits: [sha("9")], warnings: [] } });
+    sc.settle();
+    // You write to its author meanwhile; it reports the same DEBUG commits.
+    command(sc, { cmd: "continue", item: "i-test-a", text: "also log the phase" });
+    sc.settle();
+    sc.complete(keyOf(sc, "author:i-test-a:continue:"), { report: fixed([sha("d")], { state: "needs a try repro", summary: "s", profiles: [{ profile: "profile_test_a.js.json.gz", finding: "no marker" }], profileGap: "a DEBUG log" }) });
+    sc.settle();
+    assert.equal(keyOf(sc, "try-branch:debug:"), tb, "no other push of them");
+    sc.add({ type: "user-done", request: ID, key: `approve-push:debug-${h}-1` });
+    sc.settle();
+    sc.complete(`push:debug-${h}-1`, { output: { rev: "fed" } });
+    sc.add({ type: "try-pushed", request: ID, push: `debug-${h}-1`, rev: "fed", url: "u" });
+    sc.add({ type: "try-finished", request: ID, push: `debug-${h}-1`, result: "failures", summary: "1 failure" });
+    assert.ok(sc.settle().some((k) => k.startsWith("author:i-test-a:repro:")), "its results go to its author");
+  });
+
   it("a DEBUG commit conflicting on the try branch is its author's however short a sha either side names it by", () => {
     const sc = waitingStack(true);
     const tb = keyOf(sc, "try-branch:root:");
