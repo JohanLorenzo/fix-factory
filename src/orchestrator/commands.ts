@@ -459,16 +459,22 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true, c.reason);
       break;
     case "push-debug": {
-      // One being prepared at a time: the next one waits until it's on try. Another push of the same DEBUG commits is
-      // fine: it can run other jobs.
+      // One being prepared at a time: the next one waits until it's on try. One waiting for your approval is replaced:
+      // withdrawn, its authors aren't told it was declined. Another push of the same DEBUG commits is fine: it can run
+      // other jobs.
       const pending = pendingDebugPush(s!, view!);
+      const replaced = pending?.startsWith("debug-") && !view!.done.has(`approve-push:${pending}`) ? pending : undefined;
       const asked = s!.debugPushAsked;
       if (s!.items[c.item]?.state !== "waiting for a try repro") done(false, `${itemName(c.item)} isn't waiting for a try repro`);
-      else if (pending) done(false, pending.startsWith("debug-") ? `Try push ${pending} of DEBUG commits waits for your approval: the next one waits until it's on try` : "A try push of DEBUG commits is being prepared: the next one waits until it's on try");
+      else if (pending && !replaced) done(false, pending.startsWith("debug-") ? `Try push ${pending} of DEBUG commits is being made: the next one waits until it's on try` : "A try push of DEBUG commits is being prepared: the next one waits until it's on try");
       else if (asked && s!.items[asked.item]?.state === "waiting for a try repro" && !view!.jobs.some((j) => DEBUG_PLAN.test(j.purpose.key) && j.startedAt >= Date.parse(asked.t))) done(false, "Already asked: the factory is preparing that push");
       else {
+        if (replaced) {
+          ev({ type: "try-declined", push: replaced, text: "replaced by the push you asked for", by: "factory" });
+          ev({ type: "user-done", key: `approve-push:${replaced}` });
+        }
         ev({ type: "debug-push-asked", item: c.item });
-        done(true);
+        done(true, replaced ? `It replaces push ${replaced}` : undefined);
       }
       break;
     }

@@ -2759,9 +2759,9 @@ class Planner {
       if (st) base = st.branch;
       onto = `${st ? "the stack" : "central"}${removals ? " with the skip-if removals" : ""}`;
     }
-    // Pushed before, the same commits get a plan of their own again when you ask.
+    // Each push you ask for gets a plan of its own, even for commits pushed or planned before (one it replaced).
     const again = these.filter((g) => this.ownPlan(g));
-    const h = shortHash([onto, ...these.map((g) => `${g.item.id}=${g.commits.join(",")}`), ...(again.length && ask ? [asked!.t] : [])]).slice(0, 6);
+    const h = shortHash([onto, ...these.map((g) => `${g.item.id}=${g.commits.join(",")}`), ...(ask ? [asked!.t] : [])]).slice(0, 6);
     let wt = st?.worktree;
     if (!wt) {
       const made = this.want("wt:debug", () => this.worktree(`${this.s.id}-debug`, {}, "none"));

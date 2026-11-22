@@ -1836,8 +1836,6 @@ describe("4b. try repro", () => {
     sc.settle();
     sc.complete(`dry-run:debug-${h}-1`, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 10, tasks: [], tryTaskConfig: {}, commits: [sha("9")], warnings: [] } });
     sc.settle();
-    command(sc, { cmd: "push-debug", item: "i-test-a" });
-    assert.equal(sc.of("command-executed").at(-1)!.detail, `Try push debug-${h}-1 of DEBUG commits waits for your approval: the next one waits until it's on try`);
     // Once the tests it asked for have finished, a task still running doesn't hold up the next one.
     assert.equal(pendingDebugPush(sc.state(), sc.view()), `debug-${h}-1`);
     sc.add({ type: "try-progress", request: ID, push: `debug-${h}-1`, done: 18, total: 19, failures: 0, tests: { done: 10, total: 10 } });
@@ -1861,17 +1859,34 @@ describe("4b. try repro", () => {
     assert.match(String(sc.plan(`plan:debug:${h2}`).agent?.vars?.goal), /Run what each one's author says its push must run/);
     const history = JSON.parse(sc.plan(`plan:debug:${h2}`).files!.find((f) => f.path.endsWith(`pushes-debug-${h2}.json`))!.content);
     assert.deepEqual(history.find((x: { push: string }) => x.push === `debug-${h}-1`), { push: `debug-${h}-1`, purpose: "repro (on top of try push abc's commits)", command: ["./mach", "try", "fuzzy"], declinedByTheUser: "not now" });
-    // On try, it doesn't hold up another push, of the same DEBUG commits (with other jobs) or of newer ones.
+    // Asked again while it waits for your approval, it's replaced: withdrawn, its author not told it was declined.
     sc.complete(`plan:debug:${h2}`, { report: { pushes: [{ purpose: "repro", tryArgs: ["fuzzy", "-q", "mac xpcshell"], rebuild: 10 }], feedback: [] } });
     sc.settle();
     sc.complete(`dry-run:debug-${h2}-1`, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 10, tasks: [], tryTaskConfig: {}, commits: [sha("6")], warnings: [] } });
     sc.settle();
-    sc.add({ type: "try-pushed", request: ID, push: `debug-${h2}-1`, rev: sha("5"), url: "u" });
+    const authorRuns = sc.view().jobs.filter((j) => j.purpose.key.startsWith("author:i-test-a:")).length;
     command(sc, { cmd: "push-debug", item: "i-test-a" });
-    assert.equal(sc.of("command-executed").at(-1)!.ok, true);
+    assert.deepEqual([sc.of("command-executed").at(-1)!.ok, sc.of("command-executed").at(-1)!.detail], [true, `It replaces push debug-${h2}-1`]);
+    assert.equal(sc.state().pushes[`debug-${h2}-1`].withdrawn, true);
+    assert.ok(!sc.open().includes(`approve-push:debug-${h2}-1`));
+    sc.settle();
+    assert.equal(sc.view().jobs.filter((j) => j.purpose.key.startsWith("author:i-test-a:")).length, authorRuns);
+    const tbR = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("try-branch:debug:"))!.purpose.key;
+    assert.notEqual(tbR, tb2);
+    const hR = tbR.split(":")[2];
+    sc.complete(tbR, { output: { branch: `${ID}-debug-${hR}`, head: sha("6"), commits: [{ sha: sha("8"), newSha: sha("6") }] } });
+    sc.settle();
+    sc.complete(`plan:debug:${hR}`, { report: { pushes: [{ purpose: "repro", tryArgs: ["fuzzy", "-q", "mac xpcshell"], rebuild: 10 }], feedback: [] } });
+    sc.settle();
+    sc.complete(`dry-run:debug-${hR}-1`, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 10, tasks: [], tryTaskConfig: {}, commits: [sha("6")], warnings: [] } });
+    sc.settle();
+    // On try, it doesn't hold up another push, of the same DEBUG commits (with other jobs) or of newer ones.
+    sc.add({ type: "try-pushed", request: ID, push: `debug-${hR}-1`, rev: sha("5"), url: "u" });
+    command(sc, { cmd: "push-debug", item: "i-test-a" });
+    assert.deepEqual([sc.of("command-executed").at(-1)!.ok, sc.of("command-executed").at(-1)!.detail], [true, undefined]);
     sc.settle();
     const tb3 = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("try-branch:debug:"))!.purpose.key;
-    assert.notEqual(tb3, tb2);
+    assert.notEqual(tb3, tbR);
     const h3 = tb3.split(":")[2];
     sc.complete(tb3, { output: { branch: `${ID}-debug-${h3}`, head: sha("3"), commits: [{ sha: sha("8"), newSha: sha("3") }] } });
     sc.settle();
