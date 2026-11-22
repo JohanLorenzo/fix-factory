@@ -653,6 +653,9 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(planned, />Push now<\/button>/);
     r.needsUser.push({ key: "approve-push:debug-abc123-1", action: "Approve", detail: "", t: "2099-01-01T00:00:00.000Z" } as never);
     assert.match(rowOf(renderRequest(r, ctx, true).value, "item-i-idb-upgrade"), /title="Replaces push debug-abc123-1, waiting for your approval[^"]*">Plan it again<\/button>/);
+    // An item with a patch (back from a backout) shows them on its patch's row.
+    r.patches["p-idb"] = { id: "p-idb", item: "i-idb-upgrade", sha: "f00", worktree: "/wt", title: "Bug 1 - Fix it, r=x.", bug: 1, revision: 9, deps: [], replyDrafts: [] } as never;
+    assert.match(rowOf(renderRequest(r, ctx, true).value, "patch-p-idb"), /go to try in a push of their own \(debug-abc123-1\)\.[^]*>Plan it again<\/button>/);
   });
 
   it("a stack's patch that its author dropped from its fix shows under dropped", () => {

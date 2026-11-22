@@ -766,7 +766,7 @@ function patchRow(r: RequestState, p: PatchView, ctx: RenderContext): Html {
     })(),
     under: parts.under,
     lazy: { r, ctx },
-    body: () => html`${item ? whyPart(r, item) : null}${parts.body()}${controls && !sentence?.ask ? html`<div class="jobctl">${controls}</div>` : null}${
+    body: () => html`${item ? whyPart(r, item) : null}${item ? debugCommitsHtml(r, item) : null}${parts.body()}${controls && !sentence?.ask ? html`<div class="jobctl">${controls}</div>` : null}${
       item ? html`<h4 class="part">What the factory did</h4>${itemJobs(r, item, ctx)}${talkBox(r, item, ctx, p)}` : null
     }`,
   });
@@ -823,7 +823,7 @@ function fixRow(r: RequestState, ps: PatchView[], ctx: RenderContext): Html {
     })(),
     under: parts.some((x) => x.under) ? html`${parts.map((x) => x.under)}` : null,
     lazy: { r, ctx },
-    body: () => html`${whyPart(r, item)}${ps.map((p, n) => {
+    body: () => html`${whyPart(r, item)}${debugCommitsHtml(r, item)}${ps.map((p, n) => {
       const b = parts[n].body();
       return b.value.trim() ? html`<h4 class="part">${patchTitle(p)}</h4>${b}` : null;
     })}${controls && !sentence.ask ? html`<div class="jobctl">${controls}</div>` : null}<h4 class="part">What the factory did</h4>${itemJobs(r, item, ctx)}${talkBox(r, item, ctx, ps[0])}`,
