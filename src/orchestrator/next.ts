@@ -4116,10 +4116,11 @@ class Planner {
       // Keyed by Phabricator's order too: the same order asked for again after a reorg elsewhere is a new question.
       const landKey = `land:${st.id}:${shortHash([...st.order, "|", ...(this.phabOrder(st) ?? [])]).slice(0, 10)}`;
       for (const n of this.s.needsUser) if (n.key.startsWith(`land:${st.id}:`) && n.key !== landKey) this.clear(n.key);
-      // Nothing to land: its landed patches still leave it.
+      // Nothing to land: its landed patches still leave it, unless all did (a request reopened after they landed, for an
+      // author's question): nothing to rewrite then.
       if (!o.landable.length) {
         this.clear(landKey);
-        if (o.order.join() === st.order.join()) continue;
+        if (o.order.join() === st.order.join() || !o.order.length) continue;
       }
       // v2: earlier versions gave landed patches an edit, which the rewrite refused.
       if (o.order.join() !== st.order.join() || this.view.byKey.has(`rewrite-land:${st.id}:${h}:v2`)) {

@@ -3460,6 +3460,11 @@ describe("10. backouts", () => {
     sc.add({ type: "needs-user", request: ID, key: "disagrees:j-y", action: "Its author disagrees", detail: "d" });
     sc.settle();
     assert.equal(sc.state().step, "landing");
+    // Every patch landed: no stack left to put in landing order.
+    sc.settle();
+    const order = keyOf(sc, "order-landable:");
+    sc.complete(order, { output: { order: [], flippedSoftDeps: [], landable: [], metDeps: [] } });
+    assert.ok(!sc.settle().some((k) => k.startsWith("rewrite-land:")));
   });
 
   it("tests you ask to fix once it's done reopen it, an item each from why you asked, even unseen by its pushes", () => {
