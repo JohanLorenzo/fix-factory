@@ -649,7 +649,10 @@ describe("one fixture per step of docs/MVP.md", () => {
     r.pushes["debug-abc123-1"] = { id: "debug-abc123-1", purpose: "repro", command: [] };
     const planned = rowOf(renderRequest(r, ctx, true).value, "item-i-idb-upgrade");
     assert.match(planned, /go to try in a push of their own \(debug-abc123-1\)\./);
-    assert.ok(!planned.includes(cmd({ cmd: "push-debug", item: "i-idb-upgrade", request: r.id })));
+    // Push now still: another push, of other jobs; one waiting for your approval it replaces.
+    assert.match(planned, />Push now<\/button>/);
+    r.needsUser.push({ key: "approve-push:debug-abc123-1", action: "Approve", detail: "", t: "2099-01-01T00:00:00.000Z" } as never);
+    assert.match(rowOf(renderRequest(r, ctx, true).value, "item-i-idb-upgrade"), /title="Replaces push debug-abc123-1, waiting for your approval[^"]*">Plan it again<\/button>/);
   });
 
   it("a stack's patch that its author dropped from its fix shows under dropped", () => {
