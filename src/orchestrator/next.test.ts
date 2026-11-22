@@ -1272,25 +1272,32 @@ describe("4. investigate and fix", () => {
     sc.complete("author:i-test-a:continue:c-1", { report: fixed([sha("1")], { tryRequest: "test_a.js on linux debug, to see the race" }) });
     const job = sc.view().byKey.get("author:i-test-a:continue:c-1")![0].job;
     const planKey = `plan:asked:i-test-a:${job}`;
-    assert.deepEqual(sc.settle(), [planKey], "no import, no review: the push first");
+    // In the request's worktree of asked pushes, its commits on today's central.
+    assert.deepEqual(sc.settle(), ["wt:asked"], "no import, no review: the push first");
+    sc.complete("wt:asked", { output: { name: `${ID}-asked`, path: `/wt/${ID}-asked`, branch: `${ID}-asked` } });
+    const tag = `i-test-a-${shortHash([job]).slice(0, 4)}`;
+    assert.deepEqual(sc.settle(), [`try-branch:asked:${tag}`]);
+    assert.deepEqual(sc.plan(`try-branch:asked:${tag}`).cli?.args, ["assemble", "--cwd", `/wt/${ID}-asked`, "--branch", `${ID}-asked-${tag.replace(/^i-/, "")}`, "--base", config.baseRef, "--leave-conflict", sha("1")]);
+    sc.complete(`try-branch:asked:${tag}`, { output: { branch: `${ID}-asked-${tag.replace(/^i-/, "")}`, head: sha("2"), commits: [{ sha: sha("1"), newSha: sha("2") }] } });
+    assert.deepEqual(sc.settle(), [planKey]);
     return { job, planKey };
   }
 
-  it("a try push its author asks for is planned in its worktree, approved by you, and its results resume the author before any review", () => {
+  it("a try push its author asks for is planned on its commits on today's central, approved by you, and its results resume the author before any review", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");
     const { job, planKey } = asking(sc);
     const plan = sc.plan(planKey);
     assert.equal(plan.name, "plan-try-pushes");
-    assert.equal(plan.cwd, `/wt/${ID}-i-test-a`);
-    assert.equal(plan.agent?.vars?.branch, sha("1"), "on the commits it reported, not its worktree's branch");
-    assert.equal(plan.agent?.vars?.worktree, `/wt/${ID}-i-test-a`);
+    assert.equal(plan.cwd, `/wt/${ID}-asked`);
+    assert.equal(plan.agent?.vars?.branch, `${ID}-asked-test-a-${shortHash([job]).slice(0, 4)}`);
+    assert.equal(plan.agent?.vars?.worktree, `/wt/${ID}-asked`);
     assert.match(String(plan.agent?.vars?.goal), /what the author of a\/test_a.js asked for: test_a.js on linux debug, to see the race/);
     sc.complete(planKey, { report: { pushes: [{ purpose: "p", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
     const push = `test-a-ask-${shortHash([job]).slice(0, 4)}`;
     assert.deepEqual(sc.settle(), [`dry-run:${push}`]);
     const args = sc.plan(`dry-run:${push}`).cli?.args ?? [];
-    assert.equal(args[args.indexOf("--ref") + 1], sha("1"));
+    assert.equal(args[args.indexOf("--ref") + 1], `${ID}-asked-test-a-${shortHash([job]).slice(0, 4)}`);
     sc.complete(`dry-run:${push}`, { output: dryOut });
     sc.settle();
     assert.deepEqual(sc.open().filter((k) => k.startsWith("approve-push:")), [`approve-push:${push}`]);
@@ -1332,6 +1339,19 @@ describe("4. investigate and fix", () => {
     assert.match(sc2.plan(told).agent?.message ?? "", /no try push for one fix[^]*"needs a try repro"/);
     sc2.complete(told, { report: fixed([], { state: "blocked", tryRequest: "linux debug again" }) });
     assert.deepEqual(sc2.settle(), [], "told once");
+  });
+
+  it("a try push its author asks for after your comment on its patch is one you asked for: prepared like after a message", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
+    sc.settle();
+    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "push only the fix on media-nogpu" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:comment:c-2";
+    sc.startJob(plan);
+    sc.complete("author:i-test-a:comment:c-2", { report: fixed([sha("1")], { tryRequest: "the fix alone on media-nogpu" }) });
+    assert.deepEqual(sc.settle(), ["wt:asked"]);
   });
 
   it("a try push its author asked for that you decline resumes it with your text; discarding one says nothing", () => {
@@ -4545,7 +4565,7 @@ describe("9. review comments", () => {
     assert.deepEqual(sc.settle(), []);
   });
 
-  it("a push its author asks for once its patch is on Phabricator waits for its change to be reviewed, then goes with the whole stack", () => {
+  it("a push its author asks for once its patch is on Phabricator is prepared at once, on its commits, while its change is imported and reviewed", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
     sc.settle();
@@ -4553,11 +4573,14 @@ describe("9. review comments", () => {
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-9";
     sc.startJob(plan);
-    sc.complete("author:i-test-a:continue:c-9", { report: fixed([sha("9")], { tryRequest: "test_a.js on linux debug" }) });
+    sc.complete("author:i-test-a:continue:c-9", { report: fixed([sha("9")], { tryRequest: "test_a.js on linux debug, without its DEBUG commit", tryCommits: [sha("8")] }) });
     const started = sc.settle();
-    assert.ok(!started.some((k) => k.startsWith("plan:asked:")), String(started));
+    assert.ok(started.includes("wt:asked"), String(started));
     assert.ok(started.some((k) => k.startsWith("import:")), String(started));
-    assert.deepEqual(sc.state().verifyAsked ?? [], [], "not before its change is reviewed and in the stack");
+    assert.deepEqual(sc.state().verifyAsked ?? [], [], "not a push of the stack");
+    sc.complete("wt:asked", { output: { name: `${ID}-asked`, path: `/wt/${ID}-asked`, branch: `${ID}-asked` } });
+    const branch = sc.settle().find((k) => k.startsWith("try-branch:asked:"))!;
+    assert.deepEqual(sc.plan(branch).cli?.args.slice(-2), ["--leave-conflict", sha("8")], "the commits it named");
   });
 
   it("review comments on a patch whose worktree was freed bring the worktree back before its author addresses them", () => {

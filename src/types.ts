@@ -342,6 +342,7 @@ export interface InvestigateReport {
   bugDrafts?: { commits: string[]; draft: BugDraft }[]; // one per bug to file, with the commits it's for
   bugDraft?: BugDraft; // reports from before 2026-10-23: one draft, for its first commit without a bug
   tryRequest?: string; // a try push it needs: what to run and why; the factory plans it and asks you
+  tryCommits?: string[]; // the commits that push carries, oldest first, when not its reported commits
   coveredBy?: string; // left as-is because a commit of the stack already fixes it: that commit
   replies?: { commentId: number; text: string }[]; // draft replies to reviewers that this run changed
   landsAfter: { what: string; reason: string }[];
@@ -601,6 +602,7 @@ export interface AddressReviewReport {
   replies: { commentId: number; text: string }[]; // only where the code doesn't speak for itself
   followUpBugs?: (FollowUpBug & { commentId: number })[]; // only those a reviewer's comment asks for
   tryRequest?: string; // as InvestigateReport's
+  tryCommits?: string[]; // as InvestigateReport's
   feedback: Feedback[];
 }
 
@@ -673,6 +675,7 @@ export interface WriteAnnotationPatchesReport {
   debug?: string; // sha of the DEBUG un-skip commit, absent when no skip was flakiness
   removal?: string; // sha of the commit removing the skips that no longer fail, once try showed it
   tryRequest?: string; // as InvestigateReport's
+  tryCommits?: string[]; // as InvestigateReport's
   keepSkips?: { skip: string; failure: string }[]; // skips whose tests still fail: put back only once you agree
   summary: string;
   feedback: Feedback[];

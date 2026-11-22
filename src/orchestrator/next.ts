@@ -194,6 +194,8 @@ const PRE_SUBMIT: ItemState[] = ["in stack", "in try"];
 const STACKED: ItemState[] = ["in stack", "in try", "waiting for review", "addressing review comments", "fixed", "landed"];
 export const SETTLED: ItemState[] = ["reviewed", "in stack", "in try", "waiting for review", "addressing review comments", "fixed", "landed", "left as-is", "handed back", "taken over", "waiting for a try repro"];
 const WITH_PATCHES: ItemState[] = ["reviewed", "in stack", "in try", "waiting for review", "addressing review comments", "fixed", "landed"];
+// Author runs that started from your message: a try push they ask for is one you asked for.
+const USER_ASKED = ["continue", "comment", "stack comments", "asked push"];
 // Author runs that can change a patch after it was submitted (besides address-review).
 const CHANGES_AFTER_SUBMIT = ["continue", "comment", "stack comments", "asked push", "try", "backout"];
 export const TERMINAL: ItemState[] = ["left as-is", "handed back", "taken over", "landed", "fixed"];
@@ -1643,7 +1645,8 @@ class Planner {
   // evidence. Only the skip-ifs group's, an address-review's (a reviewer asked) and one asked by an author you've
   // been talking to are made.
   private askedPush(item: ItemView, author: JobRecord): boolean {
-    const asked = this.rep<{ tryRequest?: string }>(author).tryRequest;
+    const report = this.rep<{ tryRequest?: string; tryCommits?: string[]; commits: string[] }>(author);
+    const asked = report.tryRequest;
     if (!asked) return false;
     const e = this.itemEpoch(item.id);
     const own = `${item.id.replace(/^i-/, "").slice(0, 24)}-ask-`;
@@ -1652,21 +1655,11 @@ class Planner {
         if (p.id.startsWith(own) && !p.rev && p.declined === undefined) this.event(this.ev("try-declined", { push: p.id, text, by: "factory" }));
       }
     };
-    // Once on Phabricator, its change is reviewed (its interdiff yours to see) before any push, and what its author
-    // asked for goes to try with the whole stack: the other new patches too.
-    const submitted = Object.values(this.s.patches).filter((p) => p.item === item.id && p.revision !== undefined);
-    if (submitted.length) {
-      declineOwn("not from its worktree: its patch is on Phabricator, so the stack goes to try as a whole, once this change is reviewed");
-      if (this.s.items[item.id].state === "waiting for review") {
-        const text = `Its author asked for this after changing ${submitted.map((p) => `D${p.revision}`).join(", ")} (${shortHash([author.job]).slice(0, 4)}): ${asked}`;
-        if (!(this.s.verifyAsked ?? []).includes(text)) this.event(this.ev("verify-asked", { text }));
-      }
-      return false;
-    }
-    if (item.id !== ANNOTATIONS_ITEM && author.name !== "address-review" && !this.authorJobs(item.id).some((j) => j.purpose.reason === "continue")) {
+    // Only one you asked for, in a message or a comment on its patch.
+    if (item.id !== ANNOTATIONS_ITEM && author.name !== "address-review" && !this.authorJobs(item.id).some((j) => USER_ASKED.includes(j.purpose.reason ?? ""))) {
       declineOwn("not needed anymore: the stack goes to try as a whole");
       // Told once already: what it reported stands.
-      if (this.rep<{ commits: string[] }>(author).commits.length || author.purpose.reason === "no push of its own") return false;
+      if (report.commits.length || author.purpose.reason === "no push of its own") return false;
       this.resumeAuthor(
         item.id,
         `author:${item.id}${e}:no-push:${author.job}`,
@@ -1675,12 +1668,32 @@ class Planner {
       );
       return true;
     }
-    // The skip-ifs group works in the signal worktree.
-    const wt = this.view.byKey.get(item.id === ANNOTATIONS_ITEM ? `wt:signal${this.annotationsEpoch()}` : `wt:${item.id}${e}`)?.find(succeeded);
-    if (!wt) return false;
-    const { path, branch: itemBranch } = this.out<{ path: string; branch: string }>(wt);
-    // On the commits it reported: its author may have made them on a branch of its own.
-    const branch = this.rep<{ commits: string[] }>(author).commits.at(-1) ?? itemBranch;
+    // The rest waits for its results, but for a patch on Phabricator its author changed: imported and reviewed meanwhile.
+    const wait = item.id === ANNOTATIONS_ITEM || !Object.values(this.s.patches).some((p) => p.item === item.id && p.revision !== undefined);
+    let path: string;
+    let branch: string;
+    if (item.id === ANNOTATIONS_ITEM) {
+      // The skip-ifs group's push is of its branch, in the signal worktree.
+      const wt = this.view.byKey.get(`wt:signal${this.annotationsEpoch()}`)?.find(succeeded);
+      if (!wt) return false;
+      ({ path, branch } = this.out<{ path: string; branch: string }>(wt));
+    } else {
+      // What it asked for, whatever else is on its way to try, its state, or its patch on Phabricator: the commits it
+      // names (its own otherwise) on today's central, with the request's tryWith commits, in a worktree of the request's
+      // asked pushes, one prepared there at a time.
+      const commits = report.tryCommits?.length ? report.tryCommits : report.commits;
+      const made = this.want("wt:asked", () => this.worktree(`${this.s.id}-asked`, {}, "none"));
+      if (!made) return wait;
+      path = this.out<{ path: string }>(made).path;
+      const tag = `${item.id}${e}-${shortHash([author.job]).slice(0, 4)}`;
+      const mine = (key: string) => key.includes(tag) || key.includes(`:${item.id}${e}:${author.job}`) || key.includes(`${own}${shortHash([author.job]).slice(0, 4)}`);
+      if (this.view.jobs.some((j) => !j.end && j.cwd === path && !mine(j.purpose.key))) return wait;
+      const pushCommits = this.tryWithBranch();
+      if (pushCommits === null) return wait;
+      const onTop = this.onTop({ id: "asked", wt: path, where: "central" }, tag, `${this.s.id}-asked-${tag.replace(/^i-/, "")}`, this.config.baseRef, commits.length ? [{ item, commits }] : [], pushCommits?.shas ?? []);
+      if (!onTop) return wait;
+      branch = onTop.branch;
+    }
     const h = shortHash([author.job]).slice(0, 4);
     const groupFile = dataPath(this.config, this.s.id, `items/${item.id}${e}.json`);
     const none = dataPath(this.config, this.s.id, "no-initial-push.json");
@@ -1691,8 +1704,8 @@ class Planner {
       (i, count) => `${item.id.replace(/^i-/, "").slice(0, 24)}-ask-${h}${count === 1 ? "" : `-${i + 1}`}`,
       path,
     );
-    if (!planned) return true;
-    if (planned.made.some((id) => this.s.pushes[id]?.result === undefined)) return true;
+    if (!planned) return wait;
+    if (planned.made.some((id) => this.s.pushes[id]?.result === undefined)) return wait;
     const results = this.pushResults(planned.made);
     const declined = planned.ids.map((id) => this.s.pushes[id]?.declined).filter((t) => t !== undefined && t !== "discarded");
     const message = planned.made.length
@@ -2651,8 +2664,12 @@ class Planner {
       .map((item) => {
         const last = this.authorJobs(item.id).filter(succeeded).at(-1)!;
         const report = this.rep<InvestigateReport>(last);
-        return { item, commits: report.commits, since: last.end!.at, verification: report.verification };
-      });
+        const carried = report.tryRequest !== undefined && (!report.tryCommits?.length || report.commits.every((c) => report.tryCommits!.includes(c)));
+        return { item, commits: report.commits, since: last.end!.at, verification: report.verification, carried };
+      })
+      // A push you asked for, through its author, that carries them all: no other.
+      .filter((g) => !g.carried)
+      .map(({ carried: _, ...g }) => g);
   }
 
   // The plan of a push of their own for a group's DEBUG commits since its author asked, still standing: planning, or

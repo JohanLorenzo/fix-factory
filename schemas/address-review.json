@@ -70,6 +70,13 @@
       "type": "string",
       "description": "A try push you need (a platform you don't have, or a reviewer asks for one): what it should run and why. The factory plans it, the user approves it, and you're resumed with the results."
     },
+    "tryCommits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "With tryRequest: the commits the push carries, oldest first (your fix, your DEBUG commits, or both, from any branch), when not your reported commits. The factory puts them on today's central, with the request's tryWith commits."
+    },
     "followUpBugs": {
       "type": "array",
       "description": "Only a bug a reviewer's comment asks you to file (a follow-up for later), never to put off what they asked you to change: a draft the user files, its number then sent to you. Not a file.",

@@ -263,7 +263,14 @@
     },
     "tryRequest": {
       "type": "string",
-      "description": "Only a try push the user asked you for in a message: what it should run and why. The factory plans it, the user approves it, and you're resumed with the results. Any other is ignored: the stack goes to try as a whole."
+      "description": "Only a try push the user asked you for in a message or a comment: what it should run and why. The factory plans it on today's central with the commits in tryCommits, the user approves it, and you're resumed with the results, whatever else is on its way to try."
+    },
+    "tryCommits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "With tryRequest: the commits the push carries, oldest first (your fix, your DEBUG commits, or both, from any branch), when not your reported commits. The factory puts them on today's central, with the request's tryWith commits."
     },
     "coveredBy": {
       "type": "string",
