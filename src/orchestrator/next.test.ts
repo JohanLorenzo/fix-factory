@@ -1830,6 +1830,8 @@ describe("4b. try repro", () => {
     const verify = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("plan:verify:root:"))!;
     assert.equal(sc.plan(verify.purpose.key).agent?.vars?.branch, `${ID}-root`);
     assert.ok(!JSON.parse(sc.plan(verify.purpose.key).files![0].content).some((f: { toReproduce?: boolean }) => f.toReproduce));
+    // A patch's author's word on what its verification needs goes with it.
+    assert.equal(JSON.parse(sc.plan(verify.purpose.key).files![0].content).find((f: { patch?: string }) => f.patch === "p-test-b")?.itsAuthorSays, "v");
     sc.complete(`plan:debug:${h}`, { report: { pushes: [{ purpose: "repro", tryArgs: ["fuzzy", "-q", "mac xpcshell"], rebuild: 10 }], feedback: [] } });
     sc.settle();
     sc.complete(`dry-run:debug-${h}-1`, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 10, tasks: [], tryTaskConfig: {}, commits: [sha("9")], warnings: [] } });
@@ -1854,6 +1856,9 @@ describe("4b. try repro", () => {
     assert.notEqual(h2, h);
     sc.complete(tb2, { output: { branch: `${ID}-debug-${h2}`, head: sha("6"), commits: [{ sha: sha("8"), newSha: sha("6") }] } });
     sc.settle();
+    // What its author says the push must run goes to its planner, over its test's configs.
+    assert.equal(JSON.parse(sc.plan(`plan:debug:${h2}`).files!.find((f) => f.path.endsWith(`failures-debug-${h2}.json`))!.content)[0].itsAuthorSays, "v");
+    assert.match(String(sc.plan(`plan:debug:${h2}`).agent?.vars?.goal), /Run what each one's author says its push must run/);
     const history = JSON.parse(sc.plan(`plan:debug:${h2}`).files!.find((f) => f.path.endsWith(`pushes-debug-${h2}.json`))!.content);
     assert.deepEqual(history.find((x: { push: string }) => x.push === `debug-${h}-1`), { push: `debug-${h}-1`, purpose: "repro (on top of try push abc's commits)", command: ["./mach", "try", "fuzzy"], declinedByTheUser: "not now" });
     // On try, it doesn't hold up another push, of the same DEBUG commits (with other jobs) or of newer ones.

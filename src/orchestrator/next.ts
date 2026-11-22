@@ -203,7 +203,7 @@ const at = (step: RequestStep) => REQUEST_STEPS.indexOf(step);
 // A push of their own for DEBUG commits (debugPushes): planned as plan:debug:<h>, its pushes debug-<h>-<n>.
 export const DEBUG_PLAN = /^plan:debug:[0-9a-f]+$/;
 const DEBUG_PUSH = /^debug-([0-9a-f]+)-/;
-type ReproGroup = { item: ItemView; commits: string[]; since: number };
+type ReproGroup = { item: ItemView; commits: string[]; since: number; verification?: string };
 
 export function debugPlanPushes(s: RequestState, planKey: string): PushView[] {
   const h = planKey.slice("plan:debug:".length);
@@ -2473,7 +2473,7 @@ class Planner {
     const since = this.sinceLastPush(info, ask);
     if (since === null && !this.view.byKey.has(planKey)) return undefined;
     const planned = this.planPushes(planKey, {
-      goal: `verify the fixes of the ${info.folder ? `${info.folder} ` : ""}stack: every failure below should be gone, with no new one${ask ? `. The user asked for this push: “${ask.text}”` : ""}`,
+      goal: `verify the fixes of the ${info.folder ? `${info.folder} ` : ""}stack: every failure below should be gone, with no new one; run too what a patch's author says its verification needs (\`itsAuthorSays\`: jobs beyond its test's configs, a build)${ask ? `. The user asked for this push: “${ask.text}”` : ""}`,
       failuresFile,
       initialPushFile: initialFile,
       branch,
@@ -2491,7 +2491,10 @@ class Planner {
           content:
             JSON.stringify(
               [
-                ...info.patches.map((p) => ({ patch: p.id, title: this.s.patches[p.id].title, ...this.s.items[p.item].group })),
+                ...info.patches.map((p) => {
+                  const said = this.s.items[p.item].investigation?.verification;
+                  return { patch: p.id, title: this.s.patches[p.id].title, ...(said ? { itsAuthorSays: said } : {}), ...this.s.items[p.item].group };
+                }),
                 // Not fixed yet: DEBUG commits on top of the stack log (and widen) these failures, to reproduce them.
                 ...this.debugGroups()
                   .filter((g) => g.item.id !== ANNOTATIONS_ITEM)
@@ -2647,7 +2650,8 @@ class Planner {
       .filter((i) => i.state === "waiting for a try repro" && i.id !== ANNOTATIONS_ITEM)
       .map((item) => {
         const last = this.authorJobs(item.id).filter(succeeded).at(-1)!;
-        return { item, commits: this.rep<InvestigateReport>(last).commits, since: last.end!.at };
+        const report = this.rep<InvestigateReport>(last);
+        return { item, commits: report.commits, since: last.end!.at, verification: report.verification };
       });
   }
 
@@ -2775,7 +2779,7 @@ class Planner {
     const planned = this.planPushes(
       `plan:debug:${h}`,
       {
-        goal: `reproduce the failures below with their DEBUG commits, which log (and widen) them, on top of ${onto === "central" ? "central (the branch has only them)" : onto}: their authors need the logs. Run the jobs where each test failed (its configs), repeated enough to see the failure, and nothing else; its scope is "debug"${again.length ? `. The user asked for another push of these DEBUG commits, already pushed (in the pushes already made): plan it even though those carried the same commits, with what they lacked (see the user's reasons there)` : ""}`,
+        goal: `reproduce the failures below with their DEBUG commits, which log (and widen) them, on top of ${onto === "central" ? "central (the branch has only them)" : onto}: their authors need the logs. Run what each one's author says its push must run (\`itsAuthorSays\`: its jobs, its build), whatever its configs; for one without, the jobs where its test failed (its configs), repeated enough to see the failure; nothing else. Its scope is "debug"${again.length ? `. The user asked for another push of these DEBUG commits, already pushed (in the pushes already made): plan it even though those carried the same commits, with what they lacked (see the user's reasons there)` : ""}`,
         failuresFile,
         initialPushFile: pushesFile,
         branch: branch.branch,
@@ -2787,7 +2791,7 @@ class Planner {
         cwd: wt,
         purpose: { items: these.map((g) => g.item.id), onto },
         files: [
-          { path: failuresFile, content: JSON.stringify(these.map((g) => ({ item: g.item.id, debugCommits: g.commits, toReproduce: true, ...g.item.group })), null, 2) + "\n" },
+          { path: failuresFile, content: JSON.stringify(these.map((g) => ({ item: g.item.id, debugCommits: g.commits, toReproduce: true, ...(g.verification ? { itsAuthorSays: g.verification } : {}), ...g.item.group })), null, 2) + "\n" },
           { path: pushesFile, content: JSON.stringify(made, null, 2) + "\n" },
         ],
       },
