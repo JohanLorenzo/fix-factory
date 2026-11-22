@@ -439,6 +439,11 @@ class Planner {
 
   run(): void {
     this.reopenForAskedTests();
+    // An author's question or disagreement still waiting for you keeps the request open.
+    if (this.s.step === "done" && this.asksYou()) {
+      this.setStep(Object.keys(this.s.patches).length ? "landing" : "investigate and fix");
+      return;
+    }
     if (this.s.step === "done") {
       // Landed patches may still be backed out (their revisions reopen): watched for a few days.
       this.pollPhab();
@@ -613,6 +618,11 @@ class Planner {
         { item: item.id, files, purpose: { patch: p.id } },
       );
     }
+  }
+
+  // An author's question or disagreement waiting for your answer.
+  private asksYou(): boolean {
+    return this.s.needsUser.some((n) => n.key.startsWith("question:") || n.key.startsWith("disagrees:"));
   }
 
   // -------------------------------------------------------------------------
@@ -2024,7 +2034,7 @@ class Planner {
         // DEBUG commits go to try on top of the stack: without one, nothing carries them but a push of their own.
         if (unpushed.length) this.raise("repro-only", { action: "Only DEBUG commits are left, and no stack to push them with", detail: `${unpushed.map((g) => basename(g.item.group.tests[0])).join(", ")}: Push now on their rows pushes them on their own, or close these items.` });
       } else if (items.every((i) => !WITH_PATCHES.includes(i.state))) {
-        if (this.workListPending) return;
+        if (this.workListPending || this.asksYou()) return;
         this.note("Every item ended without a patch.");
         this.setStep("done");
       } else {
@@ -4060,7 +4070,7 @@ class Planner {
       return;
     }
     // Not while an item is still being fixed (a test you asked to fix once the others landed): its patches come on top.
-    const fixing = this.newItems.size > 0 || Object.values(this.s.items).some((i) => !SETTLED.includes(i.state) && i.state !== "blocked" || ["reviewed", "in stack", "in try"].includes(i.state));
+    const fixing = this.newItems.size > 0 || this.asksYou() || Object.values(this.s.items).some((i) => !SETTLED.includes(i.state) && i.state !== "blocked" || ["reviewed", "in stack", "in try"].includes(i.state));
     if (patches.length > 0 && patches.every(landed) && !fixing) {
       this.setStep("done");
       return;

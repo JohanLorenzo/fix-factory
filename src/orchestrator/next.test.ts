@@ -3428,6 +3428,20 @@ function backedOutAndAsked(): Scenario {
 }
 
 describe("10. backouts", () => {
+  it("an author's question still waiting for you keeps the request open after its patches landed, and reopens one already done", () => {
+    const sc = inReview();
+    sc.add({ type: "needs-user", request: ID, key: "question:j-x", action: "Its author asks you", detail: "file a bug elsewhere?" });
+    sc.complete("poll:0", { output: polled("published") });
+    sc.settle();
+    assert.notEqual(sc.state().step, "done");
+    sc.add({ type: "user-done", request: ID, key: "question:j-x" });
+    sc.settle();
+    assert.equal(sc.state().step, "done");
+    sc.add({ type: "needs-user", request: ID, key: "disagrees:j-y", action: "Its author disagrees", detail: "d" });
+    sc.settle();
+    assert.equal(sc.state().step, "landing");
+  });
+
   it("tests you ask to fix once it's done reopen it, an item each from why you asked, even unseen by its pushes", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("published") });
