@@ -19,6 +19,8 @@ export interface RenderContext {
   open?: string[]; // ids of the requests to show expanded
   bugzillaEmail?: string; // bugs to file are assigned to you
   mozPhab?: string; // the moz-phab the commands you copy run (config mozPhabCommand)
+  // For the commands that fork an author's session into a terminal of yours, in a worktree of yours.
+  terminal?: { firefoxRepo: string; worktreesDir: string; baseRef: string; claude: string };
   // The text of a patch's interdiffFile, read by the server inside stateDir.
   interdiff?: (p: PatchView) => string | undefined;
   commitTitle?: (sha: string) => string | undefined; // a commit's subject, read by the server from the repository

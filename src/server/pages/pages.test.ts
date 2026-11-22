@@ -883,6 +883,21 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.doesNotMatch(rowOf(renderRequest(r, c, true).value, "patch-p-focus"), /not sent to its author/);
   });
 
+  it("an item with an author session offers, in its row's ⋯ menu, the commands that fork that session into a worktree of yours", () => {
+    const r = structuredClone(get("r-20261007-focus"));
+    const item = r.patches["p-focus"].item!;
+    r.jobs["j-a"] = { job: "j-a", kind: "agent", name: "investigate-and-fix", item, cwd: "/wt", cmd: [], startedAt: "2026-10-07T09:00:00.000Z", endedAt: "2026-10-07T09:30:00.000Z", exitCode: 0, sessionId: "s-auth", purpose: { key: `author:${item}:initial`, what: "author" } } as never;
+    r.items[item].jobs.push("j-a");
+    r.items[item].investigation = { commits: ["abc123"] } as never;
+    const c = { ...ctx, terminal: { firefoxRepo: "/ff", worktreesDir: "/wts", baseRef: "origin/main", claude: "mozsb claude" } };
+    const row = rowOf(renderRequest(r, c, true).value, "patch-p-focus")!;
+    const dir = `/wts/mine-${r.id}-${item}`;
+    assert.match(row, new RegExp(`<details class="menu">[^]*<textarea hidden id="terminal-[^"]+">git -C /ff worktree add --detach ${dir} abc123 &amp;&amp; cd ${dir} &amp;&amp; mozsb claude --resume s-auth --fork-session &#39;You are now in ${dir}`));
+    assert.match(row, /data-copy="terminal-[^"]+"[^>]*>Work on it in a terminal<\/button>/);
+    // Without the config's commands, nothing to offer.
+    assert.doesNotMatch(rowOf(renderRequest(r, ctx, true).value, "patch-p-focus")!, /Work on it in a terminal/);
+  });
+
   it("9. review comments: a patch waiting for you (resubmit after review fixes) stands out, saying what to do", () => {
     const r = structuredClone(get("r-20261007-focus"));
     r.patches["p-focus"].revision = 5;

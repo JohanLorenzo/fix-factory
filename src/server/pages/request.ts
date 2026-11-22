@@ -5,7 +5,7 @@ import type { BugDraft, ItemView, JobView, NeedsUser, PatchView, PushView, Regre
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
-import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, verifyStackButton, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
+import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED } from "../../orchestrator/next.ts";
 import { groupJobs, jobLine } from "./activity.ts";
@@ -557,6 +557,7 @@ function groupRow(r: RequestState, i: ItemView, ctx: RenderContext): Html {
   const debug = i.state === "waiting for a try repro" ? ((i.lastReport?.report as { commits?: string[] } | undefined)?.commits ?? []) : [];
   const debugTitles = debug.map((sha) => ctx.commitTitle?.(sha)).filter((t) => t !== undefined);
   const named = debugTitles.length === debug.length ? debugTitles : [];
+  const menu = rowMenu(r, undefined, i, ctx);
   return row({
     anchor: html`id="item-${i.id}" data-item="${i.id}"`,
     fold: `item-${i.id}`,
@@ -570,7 +571,7 @@ function groupRow(r: RequestState, i: ItemView, ctx: RenderContext): Html {
     // Redo is on the top line: the group's patches are in its folded body, and it's what you'd want of it.
     end: i.id === ANNOTATIONS_ITEM && !Object.values(r.jobs).some((j) => j.item === i.id && j.endedAt === undefined)
       ? html`${redoAnnotationsButton(r.id, requestUrl(r.id))} ${costLabel(r, i, ctx)}`
-      : html`${closable(r, i, ctx) ? html`<span class="onhover">${closeButton(r, i)}</span>` : null}${debugLink(r, i)}${costLabel(r, i, ctx)}`,
+      : html`${closable(r, i, ctx) || menu ? html`<span class="onhover">${closable(r, i, ctx) ? closeButton(r, i) : null}${menu}</span>` : null}${debugLink(r, i)}${costLabel(r, i, ctx)}`,
     state: named.length ? html`${stateText(r, i, ctx)} · for <b>${groupLinks(r, i)}</b>` : stateText(r, i, ctx),
     trust: trustLine(r, i, ctx),
     ask: askBlock(r, i, ctx, []),
@@ -1080,8 +1081,12 @@ function hoverInfo(r: RequestState, p: PatchView, item: ItemView | undefined, ct
 }
 
 // What's rarely needed on a patch's row, in a ⋯ menu: checking Phabricator now, dropping its group.
-function rowMenu(r: RequestState, p: PatchView, item: ItemView | undefined, ctx: RenderContext): Html | null {
-  const items = [p.revision !== undefined && r.step !== "done" ? pollPhabButton(r.id, requestUrl(r.id)) : null, item && closable(r, item, ctx) ? handBackButton(r.id, item.id, requestUrl(r.id), "Drop") : null].filter((x) => x !== null);
+function rowMenu(r: RequestState, p: PatchView | undefined, item: ItemView | undefined, ctx: RenderContext): Html | null {
+  const items = [
+    p?.revision !== undefined && r.step !== "done" ? pollPhabButton(r.id, requestUrl(r.id)) : null,
+    item ? terminalButton(r, item.id, ctx) : null,
+    p && item && closable(r, item, ctx) ? handBackButton(r.id, item.id, requestUrl(r.id), "Drop") : null,
+  ].filter((x) => x !== null);
   return items.length ? html`<details class="menu"><summary class="btn small" title="More">⋯</summary><div class="menu-items">${items}</div></details>` : null;
 }
 

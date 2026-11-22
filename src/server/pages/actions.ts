@@ -216,6 +216,25 @@ export function hasAuthorSession(r: RequestState, item: string): boolean {
   return r.items[item].jobs.some((j) => r.jobs[j].sessionId !== undefined && isAuthorJob(r.jobs[j]));
 }
 
+// Its author's session forked into a terminal of yours, in a worktree of yours on its latest commit (the factory frees
+// and reuses its own): what you do there stays there, and the factory goes on with the item.
+export function terminalCommand(r: RequestState, item: string, t: NonNullable<RenderContext["terminal"]>): string | undefined {
+  const i = r.items[item];
+  const session = i.jobs.map((j) => r.jobs[j]).findLast((j) => j.sessionId !== undefined && isAuthorJob(j))?.sessionId;
+  if (!session) return undefined;
+  const commit = i.investigation?.commits?.at(-1) ?? (i.lastReport?.report as { commits?: string[] } | undefined)?.commits?.at(-1) ?? t.baseRef;
+  const dir = `${t.worktreesDir}/mine-${r.id}-${item}`;
+  const prompt = `You are now in ${dir}, a worktree of mine on ${commit}, outside the factory: its rules (no try pushes, its worktree) do not apply here. Wait for what I ask.`; // No ' in it: it's quoted with them
+  return `git -C ${t.firefoxRepo} worktree add --detach ${dir} ${commit} && cd ${dir} && ${t.claude} --resume ${session} --fork-session '${prompt}'`;
+}
+
+export function terminalButton(r: RequestState, item: string, ctx: RenderContext): Html | null {
+  const command = ctx.terminal && terminalCommand(r, item, ctx.terminal);
+  if (!command) return null;
+  const id = `terminal-${r.id}-${item}`;
+  return html`<textarea hidden id="${id}">${command}</textarea><button type="button" class="btn small" data-copy="${id}" title="Copies the commands that make a worktree of yours on its latest commit and fork its author's session there. The factory goes on with this item; what you do there stays there">Work on it in a terminal</button>`;
+}
+
 // Jobs folded before JobView had a purpose: their name tells.
 export function isAuthorJob(j: JobView): boolean {
   return j.purpose?.what === "author" || j.name === "investigate-and-fix";
