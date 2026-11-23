@@ -85,13 +85,16 @@
   function record(m) {
     remove([m.key]);
     return post("/api/commands", { cmd: "set-bug", request: m.request, patch: m.patch, bug: m.bug }).then(function () {
-      notice(m, m.bug);
-      window.dispatchEvent(new CustomEvent("ff-bug-recorded", { detail: { request: m.request, patch: m.patch, bug: m.bug } }));
+      // A page showing its patch (stack-viewer's) says so there, cancelling the event; otherwise a notice.
+      var shown = !window.dispatchEvent(new CustomEvent("ff-bug-recorded", { cancelable: true, detail: { request: m.request, patch: m.patch, bug: m.bug } }));
+      if (!shown) notice(m, m.bug);
     });
   }
 
-  // "Bug N recorded for <title>", with a field to give the right number instead, and a close button.
+  // "Bug N recorded for <title>", with a field to give the right number instead, and a close button. One at a time: the
+  // next replaces it, and it goes after a minute, unless the pointer is on it or you're typing the right number.
   var box = null;
+  var NOTICE_MS = 60000;
   function notice(m, bug) {
     if (!box) {
       box = document.createElement("div");
@@ -99,6 +102,7 @@
       box.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:1001;display:flex;flex-direction:column;gap:6px;font:13px system-ui,sans-serif";
       document.body.appendChild(box);
     }
+    box.replaceChildren();
     var line = document.createElement("div");
     line.className = "ff-bug-notice";
     line.style.cssText = "background:#fff;color:#222;border:1px solid #2a78d6;border-radius:6px;padding:6px 10px;box-shadow:0 2px 6px rgba(0,0,0,.2);display:flex;gap:8px;align-items:center";
@@ -132,6 +136,20 @@
     });
     line.append(text, field, close);
     box.appendChild(line);
+    var timer = null;
+    var held = function () {
+      return line.matches(":hover") || document.activeElement === field;
+    };
+    var later = function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        if (held()) later();
+        else line.remove();
+      }, NOTICE_MS);
+    };
+    line.addEventListener("mouseleave", later);
+    field.addEventListener("blur", later);
+    later();
   }
 
   // The factory's own links say what they file.

@@ -296,20 +296,28 @@ const REVIEW_SCRIPT = `
   });
   // A bug given for a patch: it and the patches sharing its draft link their Bug XXXXXXX to it, under its number, until
   // the factory has put it in their commit messages; nothing left to file.
-  function bugSet(patch, bug) {
+  // found: bug-watch.js found it among the bugs you filed. Its patch then says so where its bug to file was, with a
+  // field for the right number, in place of a notice at the bottom of the page.
+  function bugSet(patch, bug, found) {
     var draft = cfg.bugDrafts && cfg.bugDrafts[patch];
     var sharing = draft ? draft.patches : [patch];
+    var url = "https://bugzilla.mozilla.org/show_bug.cgi?id=" + bug;
     for (var sha in cfg.shas) {
       if (sharing.indexOf(cfg.shas[sha]) === -1 || !cfg.annotations.commits[sha]) continue;
       update(sha, function (a) {
         a.panels = (a.panels || []).filter(function (x) { return x.id !== "bug"; });
-        a.titleLinks = [{ text: "Bug XXXXXXX", href: "https://bugzilla.mozilla.org/show_bug.cgi?id=" + bug, label: "Bug " + bug, tooltip: "The factory puts it in the commit message" }];
+        if (found && cfg.shas[sha] === patch) {
+          a.panels.push({ id: "bug", tone: "info", title: "Bug " + bug + " recorded", href: url, tooltip: "The bug you filed from its draft", markdown: "Found among the bugs you filed. Not it? Give the right number.", input: { id: "bug-draft", placeholder: "The right number", button: "Change" } });
+        }
+        a.titleLinks = [{ text: "Bug XXXXXXX", href: url, label: "Bug " + bug, tooltip: "The factory puts it in the commit message" }];
       });
     }
   }
-  // bug-watch.js recorded it.
+  // bug-watch.js recorded it: shown here, it shows no notice.
   window.addEventListener("ff-bug-recorded", function (e) {
-    if (e.detail.request === cfg.request) bugSet(e.detail.patch, e.detail.bug);
+    if (e.detail.request !== cfg.request || !cfg.annotations.commits[Object.keys(cfg.shas).find(function (sha) { return cfg.shas[sha] === e.detail.patch; })]) return;
+    bugSet(e.detail.patch, e.detail.bug, true);
+    e.preventDefault();
   });
   // An anchor stack-viewer gave, or one from where an older page says a comment is.
   function anchorOf(c) {

@@ -45,7 +45,11 @@ function loadPage() {
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
   };
   runInNewContext(script, { window, document, fetch, setTimeout: () => 0, JSON, Number, String });
-  return { sent, marked, updated, button, filing, fire: (type: string, detail: object) => listeners.get(type)!({ detail }), action: (detail: object) => listeners.get("mdv-action")!({ detail }) };
+  return { sent, marked, updated, button, filing, fire: (type: string, detail: object) => {
+      let prevented = false;
+      listeners.get(type)!({ detail, preventDefault: () => (prevented = true) });
+      return prevented;
+    }, action: (detail: object) => listeners.get("mdv-action")!({ detail }) };
 }
 
 const settle = () => new Promise((done) => setImmediate(done));
@@ -92,8 +96,10 @@ describe("the review page's script", () => {
     p.fire("mdv-link", { commit: SHA, text: "bug 1234567", href: "x" });
     p.fire("mdv-link", { commit: SHA.slice(0, 12), text: "Bug XXXXXXX", href: "x" });
     assert.deepEqual(JSON.parse(JSON.stringify(p.filing)), [{ request: "r-1", patch: "p-a", summary: "Popup left open", title: "Wait for the popup" }]);
-    p.fire("ff-bug-recorded", { request: "r-1", patch: "p-a", bug: 2000001 });
-    assert.deepEqual([p.updated[0][0], p.updated[0][1].panels], [SHA, []], "nothing left to file");
+    assert.equal(p.fire("ff-bug-recorded", { request: "r-1", patch: "p-a", bug: 2000001 }), true, "shown here: no notice at the bottom");
+    // Nothing left to file: where its bug to file was, the bug recorded, with a field for the right number.
+    assert.deepEqual(JSON.parse(JSON.stringify([p.updated[0][0], (p.updated[0][1].panels as unknown as { id: string; title: string; href: string; input: { id: string } }[]).map((x) => [x.id, x.title, x.href, x.input.id])])), [SHA, [["bug", "Bug 2000001 recorded", "https://bugzilla.mozilla.org/show_bug.cgi?id=2000001", "bug-draft"]]]);
+    assert.equal(p.fire("ff-bug-recorded", { request: "r-other", patch: "p-a", bug: 2000002 }), false, "another request's: its notice");
     p.fire("mdv-link", { commit: SHA, text: "⚑ Bug to file", href: "x" });
     assert.equal(p.filing.length, 2, "the panel's link too");
     assert.deepEqual(JSON.parse(JSON.stringify(p.updated[0][1].titleLinks)), [{ text: "Bug XXXXXXX", href: "https://bugzilla.mozilla.org/show_bug.cgi?id=2000001", label: "Bug 2000001", tooltip: "The factory puts it in the commit message" }], "the link goes to the bug, under its number");
