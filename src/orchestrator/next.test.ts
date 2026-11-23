@@ -3616,6 +3616,25 @@ describe("10. backouts", () => {
     assert.equal(landingState(s, s.patches["p-test-b"]).accepted, false, "not before a green try run of its fix");
   });
 
+  it("the sheriff's comment on one bug only tells the backout of every patch it took, its cause from its failure line", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("published") });
+    sc.settle();
+    sc.now += 4 * 3_600_000;
+    sc.settle();
+    sc.complete(sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith("poll:"))!.purpose.key, { output: polled("accepted") });
+    sc.settle();
+    const pushes = [{ t: "2026-10-15T10:00:00Z", kind: "landed", by: "me", title: "t" }, { t: "2026-10-15T11:00:00Z", kind: "backed out", by: "sheriff", title: "r" }];
+    const text = "Backed out for causing mochitests failures at b.html\nFailure line  TEST-UNEXPECTED-FAIL | a/test_b.js | it changed.";
+    const backout = { t: new Date(sc.now).toISOString(), by: "sheriff", text };
+    sc.complete(sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith("backout-reason:p-test-a:"))!.purpose.key, { output: [{ bug: 999, pushes, backout }] });
+    sc.complete(sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith("backout-reason:p-test-b:"))!.purpose.key, { output: [{ bug: 22, pushes }] });
+    sc.settle();
+    assert.equal(sc.state().backouts["p-test-b"]?.reason, text);
+    assert.equal(sc.state().backouts["p-test-b"].culprit, true);
+    assert.equal(sc.state().backouts["p-test-a"].culprit, false);
+  });
+
   it("a backout naming neither patch asks both authors; one finding it isn't its patch's may land again", () => {
     const sc = backedOut("Backed out for causing failures at test_other.html.");
     assert.equal(sc.state().backouts["p-test-a"].culprit, true);

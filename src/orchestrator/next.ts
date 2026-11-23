@@ -3981,7 +3981,7 @@ class Planner {
     }
   }
 
-  // A backout reopens its revision on Phabricator: then, once the sheriff said why on its bug, the patches it took that
+  // A backout reopens its revisions on Phabricator: then, once the sheriff said why on one of their bugs, the patches it took that
   // the failure names (by their files or tests; all of them when it names none of theirs) are its cause. Each cause's
   // author is told; it lands again only once a try push shows the failing jobs green with its fix. The others may land
   // again right away.
@@ -3990,22 +3990,27 @@ class Planner {
       const p = this.s.patches[pid];
       if (!p || p.bug === null || this.s.backouts[pid]?.at === at) continue;
       if (this.s.step === "done") this.setStep("landing");
-      // The sheriff's comment may come a few minutes after the backout: asked again every few minutes until it's there.
-      const asked = this.view.jobs.filter((j) => j.purpose.key.startsWith(`backout-reason:${pid}:${at}:`));
-      const last = asked.at(-1);
-      const said = last && succeeded(last) ? this.out<BugLandings[]>(last)[0]?.backout : undefined;
-      if (!said || Date.parse(said.t) < Date.parse(at) - HOUR) {
-        if (!last || (last.end && this.ctx.now - last.startedAt >= 5 * 60_000)) {
-          this.want(`backout-reason:${pid}:${at}:${asked.length}`, () => this.cli("backout-reason", "bugzilla.ts", ["landings", String(p.bug)], { priority: REVIEW_PRIORITY }));
-        }
-        continue;
-      }
       // What the same backout took: the revisions reopened with it.
       const taken = Object.entries(this.s.reopened)
         .filter(([, t]) => Math.abs(Date.parse(t) - Date.parse(at)) < HOUR)
         .map(([id]) => this.s.patches[id])
         .filter((x) => x !== undefined);
-      const names = [...said.text.matchAll(/@\s*([\w./-]+\.(?:html|xhtml|xht|js|toml|ini))/g)].map((m) => m[1].split("/").pop()!);
+      // The sheriff's comment may come a few minutes after the backout, and on one of its bugs only: theirs are asked
+      // again every few minutes until it's on one of them.
+      const asked = this.view.jobs.filter((j) => j.purpose.key.startsWith(`backout-reason:${pid}:${at}:`));
+      const last = asked.at(-1);
+      const said = taken
+        .map((x) => this.view.jobs.findLast((j) => j.purpose.key.startsWith(`backout-reason:${x.id}:${this.s.reopened[x.id]}:`)))
+        .map((j) => (j && succeeded(j) ? this.out<BugLandings[]>(j)[0]?.backout : undefined))
+        .find((b) => b && Date.parse(b.t) >= Date.parse(at) - HOUR);
+      if (!said) {
+        if (!last || (last.end && this.ctx.now - last.startedAt >= 5 * 60_000)) {
+          this.want(`backout-reason:${pid}:${at}:${asked.length}`, () => this.cli("backout-reason", "bugzilla.ts", ["landings", String(p.bug)], { priority: REVIEW_PRIORITY }));
+        }
+        continue;
+      }
+      // Its files, after an "@" or in a failure line ("TEST-UNEXPECTED-FAIL | dom/…/test_x.html | …").
+      const names = [...said.text.matchAll(/(?:@\s*|TEST-UNEXPECTED-\w+ \| )([\w./-]+\.(?:html|xhtml|xht|js|toml|ini))/g)].map((m) => m[1].split("/").pop()!);
       const named = (x: PatchView) => [...this.patchFiles(x), ...(x.item ? (this.s.items[x.item]?.group.tests ?? []) : [])].some((f) => names.some((n) => f === n || f.endsWith(`/${n}`)));
       const causes = taken.filter(named);
       this.event(this.ev("backout", { patch: pid, at, reason: said.text, culprit: causes.length ? causes.includes(p) : true }));
