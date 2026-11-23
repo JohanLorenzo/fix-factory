@@ -458,6 +458,7 @@ class Planner {
     // before the tools are checked (and updated) for the request; a failed check is a flag to retry.
     // Routing a request needs none.
     if (this.s.kind !== "unrouted" && !this.want("tools:v1", () => this.cli("tools", "tools.ts", ["update"]))) return;
+    this.removalDeps();
     this.computeStacks();
     this.staleFileBugs();
     this.request();
@@ -502,6 +503,14 @@ class Planner {
     this.supersededFailures();
     // Last: a worktree a job starts in this pass (an author resumed in the one just restored for it) stays.
     this.pruneWorktrees();
+  }
+
+  // The skip-ifs removal is made on the base: its textual deps only say where it was assembled. They go, for good, so
+  // that no order (the stack's, the landing one) puts it back after the fixes it was assembled on.
+  private removalDeps(): void {
+    for (const p of Object.values(this.s.patches).filter((x) => x.item === ANNOTATIONS_ITEM)) {
+      for (const d of p.deps.filter((x) => x.source === "textual")) this.event(this.ev("dep-removed", { patch: p.id, needs: d.needs, final: true }));
+    }
   }
 
   // A ⚑ about a stack's job that failed, made moot by a later one of the same kind on the same stack that went
@@ -2083,8 +2092,11 @@ class Planner {
     const bySource = new Map(info.patches.map((p) => [p.source, p]));
     // Keep the previous order across reassemblies, new patches last; a patch after those it needs (a commit written on
     // top of another patch of the stack doesn't apply before it).
-    const before = [...(prev?.order ?? []).filter((pid) => info.patches.some((p) => p.id === pid)), ...info.patches.filter((p) => !prev?.order.includes(p.id)).map((p) => p.id)];
-    const ordered = afterTheirDeps(before, (pid) => this.s.patches[pid].deps.filter((d) => d.kind === "hard").map((d) => d.needs));
+    // The skip-ifs removal first: it applies to the tree as it is (it removes only skips that fail no more without a
+    // fix), and a fix removing its own test's skip-if goes on top of it, not the other way round.
+    const previous = [...(prev?.order ?? []).filter((pid) => info.patches.some((p) => p.id === pid)), ...info.patches.filter((p) => !prev?.order.includes(p.id)).map((p) => p.id)];
+    const before = [...previous.filter((pid) => this.s.patches[pid].item === ANNOTATIONS_ITEM), ...previous.filter((pid) => this.s.patches[pid].item !== ANNOTATIONS_ITEM)];
+    const ordered = afterTheirDeps(before, (pid) => this.s.patches[pid].deps.filter((d) => d.kind === "hard" && !(d.source === "textual" && this.s.patches[pid].item === ANNOTATIONS_ITEM)).map((d) => d.needs));
     // Authors may report short shas; the stack scripts answer with full ones.
     const sourceOf = (sha: string) => bySource.get(sha) ?? info.patches.find((p) => sha.startsWith(p.source) || p.source.startsWith(sha))!;
     const patchesOf = (shas: string[]) => Object.fromEntries(shas.map((sha) => [sha.slice(0, 12), sourceOf(sha).id]));
@@ -2116,6 +2128,9 @@ class Planner {
           })
         : this.cli("assemble", "stack.ts", ["assemble", "--cwd", wt, "--branch", info.branch, "--base", this.config.baseRef, "--leave-conflict", ...sources], { cwd: wt, purpose: { stack: id, patches: patchesOf(sources) } }),
     );
+    // A job under that key started before what it answers (the same conflict, met by an earlier assembly in another
+    // order): this one gets a key of its own.
+    const after = (k: string, since: JobRecord) => (this.view.byKey.get(k)?.some((j) => j.startedAt < (since.end?.at ?? Infinity)) ? `${k}:${since.job}` : k);
     // Follow the chain of conflicts: resolve-conflict, then assemble what's left.
     let cur = first;
     const mapped = new Set<string>();
@@ -2130,9 +2145,6 @@ class Planner {
       }
       if (!o.conflict) break;
       const conflict = o.conflict;
-      // A job under that key started before what it answers (the same conflict, met by an earlier assembly in another
-      // order): this one gets a key of its own.
-      const after = (k: string, since: JobRecord) => (this.view.byKey.get(k)?.some((j) => j.startedAt < (since.end?.at ?? Infinity)) ? `${k}:${since.job}` : k);
       const res = this.wantAgent(after(`resolve:${id}:${hash}:${conflict.sha}`, cur), "resolve", "resolve-conflict", { sha: conflict.sha, base: info.branch, files: conflict.files.join(", ") }, {
         cwd: wt,
         purpose: { stack: id, sha: conflict.sha, patches: patchesOf([conflict.sha]) },
@@ -2198,7 +2210,11 @@ class Planner {
         const { landed, ...landing } = landingState(this.s, pv);
         return { id: p.id, effort: pv.effort, value: value(p.id), testOnly: pv.testOnly, ...(pv.item ? { fix: pv.item } : {}), ...(landed ? { accepted: true, commentsAddressed: true, published: true } : landing) };
       }),
-      deps: inStack.flatMap((p) => this.s.patches[p.id].deps).map((d) => ({ ...d, needs: this.depTarget(d.needs, inStack.map((x) => x.id)) })),
+      // The skip-ifs removal is made on the base: its textual deps only say where it was assembled.
+      deps: inStack
+        .flatMap((p) => this.s.patches[p.id].deps)
+        .filter((d) => !(d.source === "textual" && this.s.patches[d.patch]?.item === ANNOTATIONS_ITEM))
+        .map((d) => ({ ...d, needs: this.depTarget(d.needs, inStack.map((x) => x.id)) })),
     };
     // Ordered again when what it's ordered by changes (an effort, a dep, how the factory ranks them: rank-v5, test-only
     // fixes first, a fix by its hardest patch, its landed patches apart, a patch by its hard deps).
@@ -2220,17 +2236,40 @@ class Planner {
     const order = this.out<OrderOutput>(ord).order;
     const assembled = sources.map((sha) => bySource.get(sha)!.id).filter((pid) => order.includes(pid));
     if (order.join() !== assembled.join()) {
-      const re = this.want(`reorder:${id}:${hash}:${oh}`, () =>
-        this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", wt, "--base", this.config.baseRef, "--branch", info.branch, "--order", order.map((pid) => this.s.patches[pid].sha).join(",")], {
+      const reKey = `reorder:${id}:${hash}:${oh}`;
+      let re = this.want(reKey, () =>
+        this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", wt, "--base", this.config.baseRef, "--branch", info.branch, "--leave-conflict", "--order", order.map((pid) => this.s.patches[pid].sha).join(",")], {
           cwd: wt,
           purpose: { stack: id, patches: shaToPatch },
         }),
       );
-      if (!re) return;
-      if (this.out<{ conflict?: unknown }>(re).conflict) {
-        this.raise(`failed:${re.job}`, { action: "Conflict while reordering the stack", detail: "stack.ts rewrite stopped on a conflict", job: re.job, stack: id });
-        return;
+      // A commit that doesn't apply in its new place (lines another patch now changes before it): resolve-conflict,
+      // then the rest on top, as when assembling.
+      while (re) {
+        const o = this.out<{ conflict?: { sha: string; files: string[] }; remaining?: string[] }>(re);
+        if (!o.conflict) break;
+        const conflict = o.conflict;
+        const short = conflict.sha.slice(0, 12);
+        const res = this.wantAgent(after(`resolve:${id}:${hash}:${oh}:${conflict.sha}`, re), "resolve", "resolve-conflict", { sha: conflict.sha, base: info.branch, files: conflict.files.join(", ") }, {
+          cwd: wt,
+          purpose: { stack: id, sha: conflict.sha, patches: { [short]: shaToPatch[short] } },
+        });
+        if (!res) return;
+        const r = this.rep<ResolveConflictReport>(res);
+        if (r.state !== "resolved" || !r.commit) {
+          this.raise(`failed:${res.job}`, { action: "Conflict while reordering the stack", detail: r.explanation.slice(0, 500), job: res.job, stack: id });
+          return;
+        }
+        const remaining = o.remaining ?? [];
+        if (remaining.length === 0) break;
+        re = this.want(after(`${reKey}:after:${short}`, res), () =>
+          this.cli("assemble", "stack.ts", ["assemble", "--cwd", wt, "--branch", info.branch, "--leave-conflict", ...remaining], {
+            cwd: wt,
+            purpose: { stack: id, patches: Object.fromEntries(remaining.map((sha) => [sha.slice(0, 12), shaToPatch[sha.slice(0, 12)]])) },
+          }),
+        );
       }
+      if (!re) return;
     }
     if (!prev || prev.order.join() !== order.join() || prev.worktree !== wt || prev.branch !== info.branch) {
       this.event(this.ev("stack", { stack: id, folder: info.folder, branch: info.branch, worktree: wt, base: this.config.baseRef, order, ...(prev?.summary ? { summary: prev.summary } : {}) }));

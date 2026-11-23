@@ -2055,6 +2055,32 @@ describe("4. author reports", () => {
 });
 
 describe("5. stack", () => {
+  it("a reorder whose commit doesn't apply in its new place has resolve-conflict resolve it, then puts the rest on top", () => {
+    const sc = twoReviewed();
+    sc.complete("wt:root", { output: { name: `${ID}-root`, path: `/wt/${ID}-root`, branch: `${ID}-root` } });
+    const [assemble] = sc.settle();
+    const hash = assemble.split(":")[2];
+    sc.complete(assemble, { output: { branch: `${ID}-root`, commits: [{ sha: sha("1"), newSha: sha("a") }, { sha: sha("2"), newSha: sha("b") }], skipped: [], empty: [] } });
+    sc.settle();
+    sc.complete(`deps:root:${hash}`, { output: [] });
+    sc.complete(`effort:p-test-a:${sha("1")}`, { report: { effort: 2, reason: "r", feedback: [] } });
+    sc.complete(`effort:p-test-b:${sha("2")}`, { report: { effort: 1, reason: "r", feedback: [] } });
+    const [ord] = sc.settle();
+    sc.complete(ord, { output: { order: ["p-test-b", "p-test-a"], flippedSoftDeps: [] } });
+    const [re] = sc.settle();
+    assert.equal(re, `re${ord}`);
+    assert.ok(sc.plan(re).cli?.args.includes("--leave-conflict"));
+    // test_b's commit applies first; test_a's doesn't on top of it.
+    sc.complete(re, { output: { mapping: { [sha("b")]: sha("c") }, conflict: { sha: sha("a"), files: ["a/test.toml"] }, remaining: [], conflictLeft: true } });
+    const [resolve] = sc.settle();
+    assert.match(resolve, new RegExp(`^resolve:root:${hash}:[0-9a-f]{6}:${sha("a")}$`));
+    sc.complete(resolve, { report: { state: "resolved", commit: sha("d"), explanation: "kept both lines", feedback: [] } });
+    sc.settle();
+    assert.deepEqual(sc.state().stacks.root.order, ["p-test-b", "p-test-a"]);
+    assert.deepEqual([sc.state().patches["p-test-b"].sha, sc.state().patches["p-test-a"].sha], [sha("c"), sha("d")]);
+    assert.ok(!sc.state().needsUser.some((n) => n.action.startsWith("Conflict while reordering")));
+  });
+
   it("assembles a settled folder, finds deps and efforts, orders, reviews the stack and summarizes it", () => {
     const sc = twoReviewed();
     assert.equal(sc.state().step, "stack");
@@ -5790,19 +5816,19 @@ describe("burndown verification", () => {
     assert.equal(sc.state().items["i-annotations"].state, "reviewed");
     assert.equal(sc.state().step, "meta bug");
 
-    // It goes in the stack, last.
+    // It goes in the stack, first: it applies to the tree as it is.
     const [assemble] = open();
     assert.match(assemble, /^assemble:a:/);
     const hash = assemble.split(":")[2];
     const args = sc.plan(assemble).cli!.args;
-    assert.deepEqual(args.slice(args.indexOf("--order"), args.indexOf("--order") + 2), ["--order", `${sha("1")},${sha("7")}`]);
+    assert.deepEqual(args.slice(args.indexOf("--order"), args.indexOf("--order") + 2), ["--order", `${sha("7")},${sha("1")}`]);
     // Rebuilt from its authors' commits, each keeps the bug the stack's commit had.
     assert.deepEqual(JSON.parse(sc.plan(assemble).files!.find((f) => f.path === args[args.indexOf("--edits") + 1])!.content), { [sha("1")]: { bug: sc.state().patches["p-test-a"].bug } });
     sc.complete(assemble, { output: { mapping: { [sha("1")]: sha("a"), [sha("7")]: sha("d") } } });
     sc.settle();
     sc.complete(`deps:a:${hash}`, { output: [] });
     sc.settle();
-    sc.complete(keyOf(sc, `order:a:${hash}:`), { output: { order: ["p-test-a", "p-annotations"], flippedSoftDeps: [] } });
+    sc.complete(keyOf(sc, `order:a:${hash}:`), { output: { order: ["p-annotations", "p-test-a"], flippedSoftDeps: [] } });
     sc.settle();
     sc.complete(keyOf(sc, `review-stack:a:${hash}:`), { report: { findings: [], addDeps: [], removeDeps: [], feedback: [] } });
     sc.settle();
@@ -5814,13 +5840,13 @@ describe("burndown verification", () => {
     // Written again for the stack with its removal.
     assert.equal(drafts().length, 2);
     const stackFile = JSON.parse(String(sc.plan(drafts()[1]).files![0].content));
-    assert.deepEqual(stackFile.map((p: { bug: unknown }) => p.bug), [22, "the meta bug"]);
+    assert.deepEqual(stackFile.map((p: { bug: unknown }) => p.bug), ["the meta bug", 22]);
     metaDrafted(sc, "Now with the removal.");
     assert.equal(sc.state().metaBug?.draft?.description, "Now with the removal.");
 
     // That patch has no bug: the stack now needs the meta bug.
     const s = sc.state();
-    assert.deepEqual(s.stacks.a.order, ["p-test-a", "p-annotations"]);
+    assert.deepEqual(s.stacks.a.order, ["p-annotations", "p-test-a"]);
     assert.ok(needsMetaBug(s.stacks.a.order.map((pid) => s.patches[pid])));
     assert.equal(s.metaBug?.bug, null);
     assert.ok(s.needsUser.some((n) => n.key === "meta-bug:a"));
@@ -5857,7 +5883,7 @@ describe("burndown verification", () => {
     sc.settle();
     sc.complete(`deps:a:${hash}`, { output: [] });
     sc.settle();
-    sc.complete(keyOf(sc, `order:a:${hash}:`), { output: { order: ["p-test-a", "p-annotations"], flippedSoftDeps: [] } });
+    sc.complete(keyOf(sc, `order:a:${hash}:`), { output: { order: ["p-annotations", "p-test-a"], flippedSoftDeps: [] } });
     sc.settle();
     sc.complete(keyOf(sc, `review-stack:a:${hash}:`), { report: { findings: [], addDeps: [], removeDeps: [], feedback: [] } });
     sc.settle();
@@ -5872,6 +5898,20 @@ describe("burndown verification", () => {
     assert.equal(sc.state().patches["p-annotations"].effort, 0);
     const input = JSON.parse(sc.plan(keyOf(sc, "order:a:")).files![0].content);
     assert.equal(input.patches.find((p: { id: string }) => p.id === "p-annotations").effort, 0);
+  });
+  it("orders the skip-if removal without its textual deps: made on the base, they only say where it was assembled", () => {
+    const { sc } = verified(false, 22);
+    withRemoval(sc);
+    sc.add({ type: "dep", request: ID, dep: { patch: "p-annotations", needs: "p-test-a", kind: "hard", reason: "textual", source: "textual" } });
+    sc.add({ type: "dep", request: ID, dep: { patch: "p-test-a", needs: "p-annotations", kind: "hard", reason: "textual", source: "textual" } });
+    sc.settle();
+    const input = JSON.parse(sc.plan(sc.view().jobs.findLast((j) => j.purpose.key.startsWith("order:a:"))!.purpose.key).files![0].content);
+    assert.deepEqual(input.deps.map((d: { patch: string; needs: string }) => `${d.patch}>${d.needs}`), ["p-test-a>p-annotations"]);
+    // Gone from the state too: no other order (the landing one) reads it, nor one found again.
+    assert.deepEqual(sc.state().patches["p-annotations"].deps, []);
+    sc.add({ type: "dep", request: ID, dep: { patch: "p-annotations", needs: "p-test-a", kind: "hard", reason: "textual", source: "textual" } });
+    sc.settle();
+    assert.deepEqual(sc.state().patches["p-annotations"].deps, []);
   });
   const draftKeys = (sc: Scenario) => sc.view().jobs.filter((j) => j.purpose.what === "meta-draft").map((j) => j.purpose.key);
 
@@ -5965,7 +6005,7 @@ describe("burndown verification", () => {
     withRemoval(sc);
     metaDrafted(sc);
     const s = sc.state();
-    assert.deepEqual(s.stacks.a.order, ["p-test-a", "p-annotations"]);
+    assert.deepEqual(s.stacks.a.order, ["p-annotations", "p-test-a"]);
     assert.ok(needsMetaBug(s.stacks.a.order.map((pid) => s.patches[pid])));
     assert.ok(s.metaBug?.draft);
     assert.deepEqual(sc.open().filter((k) => k.startsWith("meta-bug:") || k.startsWith("file-bug:")), ["file-bug:p-test-a:meta-bug-step"]);
