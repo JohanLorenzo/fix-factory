@@ -428,6 +428,11 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       if (r.followUpBugs?.length && r.state !== "fix verified locally") {
         throw new InvalidReport(`followUpBugs only come with your fix of this failure ("fix verified locally"), for issues unrelated to it: fix the failure, or drop them and say in \`summary\` what stops you.`);
       }
+      // Its latest report's follow-up bugs are the ones it suggests: an earlier run's (say, before its fix changed) go.
+      for (const n of input.state.needsUser) {
+        const from = n.key.startsWith("follow-up-bug:") && n.item === item ? input.state.jobs[n.key.split(":")[1]] : undefined;
+        if (from?.name === "investigate-and-fix" && from.job !== job.job) ev("user-done", { key: n.key });
+      }
       r.followUpBugs?.forEach(({ unrelatedBecause, ...draft }, i) =>
         ev("needs-user", { key: `follow-up-bug:${job.job}:${i}`, action: "File the follow-up bug its author suggests", detail: `${draft.summary} (${draft.product} :: ${draft.component}). Unrelated to this failure: ${unrelatedBecause}`.slice(0, 600), item, bugDraft: draft }),
       );

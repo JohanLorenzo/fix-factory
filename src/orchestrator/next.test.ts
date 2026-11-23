@@ -4713,6 +4713,13 @@ describe("9. review comments", () => {
     const flag = sc.state().needsUser.find((n) => n.key === `follow-up-bug:${job}:0`)!;
     assert.equal(flag.detail, "Leaky helper (Core :: DOM). Unrelated to this failure: another test's helper");
     assert.equal(flag.bugDraft?.summary, "Leaky helper");
+    // A later run of its author, its fix changed, no longer suggests it: the draft goes.
+    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:continue:c-1";
+    sc.startJob(plan);
+    sc.complete("author:i-test-a:continue:c-1", { report: fixed([sha("2")]) });
+    assert.ok(!sc.state().needsUser.some((n) => n.key.startsWith("follow-up-bug:")));
   });
 
   it("classifies new comments, the author addresses them first, then the stack is rewritten and you resubmit", () => {
