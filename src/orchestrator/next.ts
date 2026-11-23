@@ -1309,27 +1309,47 @@ class Planner {
   // follow as before).
   private askedTests(): void {
     if (!this.s.askedTests?.length || this.s.step === "done") return;
-    const tests = this.knownTests();
-    let created = false;
-    const known = (t: string) => [...tests].some((k) => k.endsWith(t) || t.endsWith(k));
-    for (const j of this.view.jobs.filter((x) => x.name === "triage-try" && succeeded(x))) {
-      for (const c of this.rep<TriageTryReport>(j).cells) {
-        if (!c.test || tests.has(c.test) || !this.s.askedTests.some((t) => c.test!.endsWith(t) || t.endsWith(c.test!))) continue;
-        tests.add(c.test);
-        created = true;
-        this.createItem({ message: c.evidence.slice(0, 300), tests: [c.test], configs: c.config ? [c.config] : [], ...(c.taskId ? { taskIds: [c.taskId] } : {}) });
+    const same = (a: string, b: string) => a.endsWith(b) || b.endsWith(a);
+    const askedAt = (t: string) => Object.entries(this.s.askedTestsWhen ?? {}).find(([k]) => same(k, t))?.[1];
+    const fresh = [...this.newItems.values()].flatMap((g) => g.tests);
+    // Answered by an item still open, or made since you asked (from asks before their times were kept, by any).
+    const pending = this.s.askedTests.filter((t) => {
+      if (fresh.some((k) => same(k, t))) return false;
+      const at = askedAt(t);
+      return !Object.values(this.s.items).some((i) => i.group.tests.some((k) => same(k, t)) && (at === undefined || !TERMINAL.includes(i.state) || (i.createdAt ?? "") >= at));
+    });
+    let changed = false;
+    const created = new Set<string>();
+    for (const t of pending) {
+      const why = this.s.askedTestsWhy?.[t] ?? "You asked for it to be fixed";
+      // A closed item of that test whose author worked on it (left as-is, covered by another fix, closed by you) is
+      // reopened: its author goes on from what it knows, its worktree restored first.
+      const closed = Object.values(this.s.items)
+        .filter((i) => i.group.tests.some((k) => same(k, t)) && (i.state === "left as-is" || i.state === "handed back") && this.authorJobs(i.id).some(succeeded))
+        .at(-1);
+      if (closed) {
+        changed = true;
+        this.resumeAuthor(
+          closed.id,
+          `author:${closed.id}${this.itemEpoch(closed.id)}:continue:asked-${shortHash([askedAt(t) ?? ""]).slice(0, 6)}`,
+          "continue",
+          `The user asks for ${t} to be fixed again, and reopens this item for it (it was closed: ${closed.detail ?? closed.state}). Why:\n${why}\n\nWork on it from where you stopped, then end with the JSON report again.`,
+        );
+        continue;
       }
-    }
-    // Those no push of the factory's showed (a push of yours did): an item each, from why you asked.
-    for (const t of this.s.askedTests.filter((x) => !known(x))) {
-      tests.add(t);
-      created = true;
-      this.createItem({ message: (this.s.askedTestsWhy?.[t] ?? "You asked for it to be fixed").slice(0, 300), tests: [t], configs: [] });
+      if (created.has(t)) continue;
+      created.add(t);
+      changed = true;
+      // What a triage of the factory's pushes found for it, else (a push of yours showed it) why you asked.
+      const cells = this.view.jobs.filter((x) => x.name === "triage-try" && succeeded(x)).flatMap((j) => this.rep<TriageTryReport>(j).cells.filter((c) => c.test && same(c.test, t)));
+      const c = cells.at(-1);
+      this.createItem(c ? { message: c.evidence.slice(0, 300), tests: [c.test!], configs: c.config ? [c.config] : [], ...(c.taskId ? { taskIds: [c.taskId] } : {}) } : { message: why.slice(0, 300), tests: [t], configs: [] });
     }
     // Once on Phabricator, the request stays where it is: their patches go on top of the stack (newPatches).
     const submitted = Object.values(this.s.patches).some((p) => p.revision !== undefined);
-    if (created && !submitted && at(this.s.step) > at("investigate and fix")) this.setStep("investigate and fix");
+    if (changed && !submitted && at(this.s.step) > at("investigate and fix")) this.setStep("investigate and fix");
   }
+
 
   // Tests you asked to fix once the request was done reopen it: on to landing when it has patches on Phabricator (the
   // new ones go on top of its stack), otherwise back to fixing.

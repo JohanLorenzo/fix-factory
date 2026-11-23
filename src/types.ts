@@ -396,6 +396,7 @@ export interface ItemView {
   folder: string;
   group: FailureGroup;
   state: ItemState;
+  createdAt?: Iso; // its item-created event's
   detail?: string;
   coveredBy?: PatchId; // left as-is because that patch fixes it too
   jobs: JobId[]; // oldest first
@@ -558,6 +559,7 @@ export interface RequestState {
   metaDraftAsked?: boolean; // you asked for a meta bug draft
   askedTests?: string[]; // failures already on central, or a push of yours showed, you asked to fix too, by test path
   askedTestsWhy?: Record<string, string>; // why you asked, by test path
+  askedTestsWhen?: Record<string, Iso>; // when you last asked, by test path
   askedTestsAt?: Iso; // when you last asked
   queuedAuthors?: { item: ItemId; key: string; reason: string; message: string; plan?: JobPlan }[]; // your messages, and runs you retried, waiting for their author's worktree
   verifyAsked?: string[];

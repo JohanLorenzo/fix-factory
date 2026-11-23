@@ -144,6 +144,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           s.askedTests = [...new Set([...(s.askedTests ?? []), ...e.tests])];
           if (e.reason) s.askedTestsWhy = { ...s.askedTestsWhy, ...Object.fromEntries(e.tests.map((t) => [t, e.reason!])) };
           s.askedTestsAt = e.t;
+          s.askedTestsWhen = { ...s.askedTestsWhen, ...Object.fromEntries(e.tests.map((t) => [t, e.t])) };
           break;
         case "meta-draft-asked":
           s.metaDraftAsked = true;
@@ -169,7 +170,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
             existing.folder = e.folder;
             existing.group = e.group;
           } else {
-            s.items[e.item] = { id: e.item, folder: e.folder, group: e.group, state: "not started", jobs: [] };
+            s.items[e.item] = { id: e.item, folder: e.folder, group: e.group, state: "not started", jobs: [], createdAt: e.t };
           }
           break;
         }

@@ -3586,6 +3586,21 @@ describe("10. backouts", () => {
     assert.equal(sc.state().step, "landing");
   });
 
+  it("a test you ask to fix whose item was closed reopens it: its author goes on with why you asked", () => {
+    const sc = inReview();
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "covered by another fix" });
+    sc.now += 3_600_000;
+    sc.add({ type: "tests-asked", request: ID, tests: ["a/test_a.js"], reason: "still times out on try" });
+    const started = sc.settle();
+    const key = started.find((k) => k.startsWith("author:i-test-a:continue:asked-"))!;
+    assert.ok(key, started.join(", "));
+    assert.equal(sc.plan(key).agent?.resume, true);
+    assert.match(sc.plan(key).agent?.message ?? "", /fixed again[\s\S]*covered by another fix[\s\S]*still times out on try/);
+    assert.equal(Object.values(sc.state().items).filter((i) => i.group.tests.includes("a/test_a.js")).length, 1, "no new item");
+    sc.settle();
+    assert.equal(sc.view().jobs.filter((j) => j.purpose.key === key).length, 1, "once");
+  });
+
   it("a backout no poll saw land is found from Phabricator's reopen", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("accepted") });
