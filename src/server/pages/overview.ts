@@ -130,9 +130,10 @@ export function renderMain(requests: RequestState[], ctx: RenderContext): Html {
 
 // The pushes still running, one line each: what's on try right now, and which request it's for.
 export function renderRecentPushes(requests: RequestState[]): Html | null {
-  const pushes = requests.flatMap((r) =>
+  // Not a try-push request's own push (yours, read, never watched), nor those of a finished request: no result comes.
+  const pushes = requests.filter((r) => r.step !== "done").flatMap((r) =>
     Object.values(r.pushes)
-      .filter((p) => p.rev && p.result === undefined)
+      .filter((p) => p.rev && p.result === undefined && p.id !== "initial")
       .reverse()
       .map((p) => ({ r, p })),
   );

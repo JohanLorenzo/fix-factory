@@ -139,6 +139,11 @@ describe("overview", () => {
     for (const { r, p } of running) assert.ok(h.includes(`href="/requests/${r.id}#push-${p.id}"`), p.id);
     for (const p of done) assert.ok(!h.includes(`>${p.rev!.slice(0, 12)}<`), p.id);
     assert.match(h, /<h2>On try now<\/h2>/);
+    // A try-push request's own push and a finished request's pushes get no result: not listed.
+    const { r, p } = running[0];
+    const yours = { ...r, pushes: { initial: { ...p, id: "initial", rev: "c8d4699f7d2c798707aa" } } };
+    assert.equal(renderRecentPushes([yours]), null);
+    assert.equal(renderRecentPushes([{ ...r, step: "done" as const }]), null);
   });
 
   it("renders collapsed active requests with their rows, queued and finished ones without", () => {
