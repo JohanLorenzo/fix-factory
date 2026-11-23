@@ -163,6 +163,7 @@ const META_SECTIONS = 'under one section title per kind, each kind once, in this
 export const SUBMIT_IMPORT_MS = 2 * 60_000;
 export const SUBMIT_IMPORT_SOON_MS = 20_000; // the first minutes after you copy it, while moz-phab runs
 export const SUBMIT_WATCH_MS = 60 * 60_000; // after you copy the moz-phab command
+export const SUBMIT_HOLD_MS = 15 * 60_000; // no try push from its worktree meanwhile, while moz-phab may run
 export { ANNOTATIONS_ITEM };
 export const LINT_ROUNDS = 2;
 // src/state/job-wrapper.ts, when a job can't be spawned (CANNOT_START: its directory is gone).
@@ -1107,6 +1108,8 @@ class Planner {
         const commits = this.out<DryRunResult>(dry).commits;
         // A submitted group stays where its review is: the push is the stack's, not a step back for it.
         const items = stack ? (this.stackInfos.get(stack)?.patches.map((x) => x.item) ?? []).filter((i) => !this.submittedItem(i)) : [];
+        // mach try commits on top of the branch and moves HEAD back after: not while moz-phab rewrites it.
+        if (!this.view.byKey.has(`push:${push.id}`) && cwd === this.s.stacks[stack ?? ""]?.worktree && this.submitting(stack)) continue;
         const pushed = this.want(`push:${push.id}`, () =>
           this.cli("push", "try.ts", ["push", "--cwd", cwd, "--no-wait", "--expect-commits", commits.join(","), "--", ...args], {
             cwd,
@@ -3556,13 +3559,8 @@ class Planner {
       if (st.order.every((pid) => this.s.patches[pid].revision !== undefined)) continue;
       if (this.s.step !== "submit" && !after && this.stackInfos.get(st.id)?.ready) this.reviewers(st, this.stepEpoch("stack"));
       if (!st.submitCopied || this.ctx.now - Date.parse(st.submitCopied) > SUBMIT_WATCH_MS) continue;
+      if (this.submitDone(st)) continue;
       const imports = this.view.jobs.filter((j) => j.purpose.what === "import-submit" && j.purpose.stack === st.id);
-      // Done once what you submitted is there (revisions it didn't have when you copied it) and moz-phab is done with the
-      // branch (two reads in a row the same): the patches you didn't submit wouldn't get theirs.
-      const copied = Date.parse(st.submitCopied);
-      const reads = imports.filter((j) => j.startedAt >= copied && succeeded(j)).map((j) => JSON.stringify(this.out<ImportedCommit[]>(j).map((c) => [c.sha, c.revision])));
-      const gained = st.order.some((pid) => this.s.patches[pid].submittedAt !== undefined && Date.parse(this.s.patches[pid].submittedAt!) >= copied);
-      if (gained && reads.length >= 2 && reads.at(-1) === reads.at(-2)) continue;
       const last = imports.at(-1);
       const every = this.ctx.now - Date.parse(st.submitCopied) < 10 * 60_000 ? SUBMIT_IMPORT_SOON_MS : SUBMIT_IMPORT_MS;
       if (!last || (last.end && this.ctx.now - last.startedAt >= every)) {
@@ -3571,6 +3569,25 @@ class Planner {
         );
       }
     }
+  }
+
+  // Done once what you submitted is there (revisions it didn't have when you copied the command) and moz-phab is done
+  // with the branch (two reads in a row the same): the patches you didn't submit wouldn't get theirs.
+  private submitDone(st: StackView): boolean {
+    const copied = Date.parse(st.submitCopied!);
+    const imports = this.view.jobs.filter((j) => j.purpose.what === "import-submit" && j.purpose.stack === st.id);
+    const reads = imports.filter((j) => j.startedAt >= copied && succeeded(j)).map((j) => JSON.stringify(this.out<ImportedCommit[]>(j).map((c) => [c.sha, c.revision])));
+    const gained = st.order.some((pid) => this.s.patches[pid].submittedAt !== undefined && Date.parse(this.s.patches[pid].submittedAt!) >= copied);
+    return gained && reads.length >= 2 && reads.at(-1) === reads.at(-2);
+  }
+
+  // moz-phab may be rewriting the stack's branch, in its worktree: you copied its command, and what it submits isn't all
+  // there yet. A command copied but not run holds nothing up for long.
+  private submitting(stack: string | undefined): boolean {
+    const st = stack === undefined ? undefined : this.s.stacks[stack];
+    if (!st?.submitCopied || this.ctx.now - Date.parse(st.submitCopied) > SUBMIT_HOLD_MS) return false;
+    // Each with its revision: moz-phab rewrote them all already.
+    return !this.submitDone(st) && !st.order.every((pid) => this.s.patches[pid].revision !== undefined);
   }
 
   // Every patch gets a reviewer Phabricator knows: a missing r=, or one naming someone unknown (moz-phab refuses

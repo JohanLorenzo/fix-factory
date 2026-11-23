@@ -2749,6 +2749,23 @@ function verified(reportA?: object): Scenario {
   return sc;
 }
 
+describe("a try push from the stack's worktree", () => {
+  it("waits while you submit: moz-phab rewrites the branch mach try commits on and moves back", () => {
+    const sc = stacked();
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.add({ type: "submit-copied", request: ID, stack: "root" });
+    sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
+    assert.ok(!sc.settle().includes(`push:${push}`), "not while moz-phab may run");
+    // A command copied but not run holds it up for a while only.
+    sc.now += 16 * 60_000;
+    assert.ok(sc.settle().includes(`push:${push}`));
+  });
+});
+
 describe("patches submitted before the rest", () => {
   it("have their reviews read while the request still waits for bugs to file", () => {
     const sc = verified({ bugDraft });
