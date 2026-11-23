@@ -2951,8 +2951,7 @@ class Planner {
       // Not a push of DEBUG commits of their own: it verifies nothing.
       const pending = Object.values(this.s.pushes).some((p) => !DEBUG_PUSH.test(p.id) && (p.rev !== undefined ? p.result === undefined : this.view.done.has(`approve-push:${p.id}`) && p.declined === undefined));
       if (!pending) for (const item of Object.values(this.s.items)) if (item.state === "in try") this.setItem(item.id, this.submittedItem(item.id) ? "waiting for review" : "in stack");
-      this.changedSinceTry();
-      this.askedVerify(this.fixesToVerify());
+      this.askedVerify(new Set([...this.changedSinceTry(), ...this.fixesToVerify()]));
       return;
     }
     // An un-skip push may still add groups to the stack: verifying it waits for the work list to read its results, once
@@ -3073,12 +3072,25 @@ class Planner {
   // A patch try verified whose author changed its code since (for your review comment, its nits after), no push
   // having had that code: the stack goes to try again, its planner picking the jobs where its test failed. A reworded
   // commit has the same code (git patch-id).
-  private changedSinceTry(): void {
+  private changedSinceTry(): Set<string> {
+    const standing = new Set<string>();
     const made = Object.values(this.s.pushes).filter((x) => x.rev !== undefined && !DEBUG_PUSH.test(x.id));
+    // A pushed commit is also the one it was cherry-picked from onto its try branch (a push of an item's commits on
+    // today's central, say), or the conflicting commit its resolution stands for.
+    const from = new Map<string, string>();
+    for (const j of this.view.jobs.filter(succeeded)) {
+      if (j.purpose.what === "try-branch") for (const c of this.out<{ commits?: { sha: string; newSha: string }[] }>(j).commits ?? []) from.set(c.newSha, c.sha);
+      else if (j.purpose.what === "resolve" && j.purpose.sha && j.purpose.key.includes(":try-")) {
+        const r = this.rep<ResolveConflictReport>(j);
+        if (r.state === "resolved" && r.commit) from.set(r.commit, j.purpose.sha);
+      }
+    }
+    const same = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
     const pushed = (shas: string[]) =>
       made.some((x) => {
         const d = this.view.byKey.get(`dry-run:${x.id}`)?.find(succeeded);
-        return d !== undefined && this.out<DryRunResult>(d).commits.some((c) => shas.some((sha) => sha.startsWith(c) || c.startsWith(sha)));
+        const commits = d === undefined ? [] : this.out<DryRunResult>(d).commits.flatMap((c) => [c, ...[...from].filter(([n]) => same(n, c)).map(([, o]) => o)]);
+        return commits.some((c) => shas.some((sha) => same(sha, c)));
       });
     for (const st of this.liveStacks()) {
       for (const p of st.order.map((pid) => this.s.patches[pid])) {
@@ -3101,14 +3113,16 @@ class Planner {
 
         if (first === 0 || from < 0 || pushed(hist.slice(from)) || !pushed(hist.slice(0, from))) continue;
         const text = `Verify ${p.revision !== undefined ? `D${p.revision}` : p.title}, whose author changed its code since its last try push (${shortHash([runs[first].job]).slice(0, 4)}): the jobs where its test failed must be green.`;
+        standing.add(text);
         if (!(this.s.verifyAsked ?? []).includes(text)) this.event(this.ev("verify-asked", { text }));
       }
     }
+    return standing;
   }
 
   // You asked for a try push of the stack as it stands (verify-stack): planned at whatever step it's at, once per ask,
   // when its authors are done. Its failures are routed like any verification push's; the step stays.
-  private askedVerify(fixAsks: Set<string>): void {
+  private askedVerify(plannerAsks: Set<string>): void {
     const n = this.s.verifyAsked?.length ?? 0;
     if (!n || at(this.s.step) <= at("verify on try")) return;
     for (const info of this.stackInfos.values()) {
@@ -3116,7 +3130,9 @@ class Planner {
       // An ask is answered by its push or a later ask's.
       const answered = (k: number) => Array.from({ length: n - k + 1 }, (_, i) => k + i).some(answeredBy);
       // The latest ask's push carries the earlier ones no push answered (several fixes asking at once).
-      const stands = (t: string) => !/^Verify the fix of .* found broken by it \(/.test(t) || fixAsks.has(t);
+      // Those the planner asked for stand while their reason does: a later change of the same patch, or a push made
+      // with its code, answers one.
+      const stands = (t: string) => !(/^Verify the fix of .* found broken by it \(/.test(t) || /, whose author changed its code since its last try push \(/.test(t)) || plannerAsks.has(t);
       const texts = this.s.verifyAsked!.filter((t, i) => stands(t) && (i === n - 1 || !answered(i + 1)));
       if (!texts.length) continue;
       const ask = { n, text: texts.join("\n") };

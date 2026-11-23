@@ -4998,6 +4998,43 @@ describe("9. changes after submission", () => {
     assert.deepEqual(changedSince("verified"), []);
   });
 
+  it("a patch's changed code pushed on its own (its item's push, on today's central) needs no stack push", () => {
+    const run = (own: boolean) => {
+      const sc = inReview();
+      const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
+      const dry = sc.view().byKey.get(`dry-run:${verify.id}`)![0].job;
+      sc.outputs.set(dry, JSON.stringify({ ...JSON.parse(sc.outputs.get(dry)!), commits: sc.state().stacks.root.order.map((pid) => sc.state().patches[pid].sha.slice(0, 12)) }));
+      const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+      const imp = sc.view().byKey.get(`import:${first}`)![0].job;
+      sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
+      const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+      assert.ok(plan && plan !== "busy");
+      plan.purpose.key = "author:i-test-a:comment:c-1";
+      sc.startJob(plan);
+      const job = sc.complete(plan.purpose.key, { report: fixed([sha("7")]) });
+      sc.settle();
+      sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101, patchId: "changed" })) });
+      sc.settle();
+      if (own) {
+        // Its commit, cherry-picked onto its own try branch, is what that push had.
+        sc.startJob({ purpose: { key: "try-branch:asked:i-test-a-x", what: "try-branch" }, kind: "script", name: "stack.ts assemble", cwd: `/wt/${ID}-root`, cli: { tool: "stack.ts", args: [] } });
+        sc.complete("try-branch:asked:i-test-a-x", { output: { branch: "b", head: sha("9"), commits: [{ sha: sha("7"), newSha: sha("9") }] } });
+        sc.startJob({ purpose: { key: "dry-run:own", what: "dry-run", push: "own" }, kind: "script", name: "try.ts dry-run", cwd: `/wt/${ID}-root`, cli: { tool: "try.ts", args: [] } });
+        sc.complete("dry-run:own", { output: { command: ["./mach", "try", "fuzzy"], taskCount: 4, tasks: [], tryTaskConfig: {}, commits: [sha("9").slice(0, 12)], warnings: [] } });
+        sc.add({ type: "try-pushed", request: ID, push: "own", rev: "abc", url: "u" });
+      }
+      sc.complete(`msg:p-test-a:${sha("7")}`, { output: "m" });
+      sc.settle();
+      sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
+      sc.settle();
+      sc.complete(`review:p-test-a:${job}`, { report: ok });
+      // A stack push starts with what changed since the last one.
+      return sc.settle().filter((k) => k.startsWith("since:root:") || k.startsWith("plan:verify:"));
+    };
+    assert.equal(run(false).length, 1);
+    assert.deepEqual(run(true), []);
+  });
+
   it("a patch not submitted yet whose author fixed what try found goes to try again with the fix", () => {
     const sc = verified();
     const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
