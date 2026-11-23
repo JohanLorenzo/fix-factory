@@ -1,7 +1,7 @@
 // What stays of a removed worktree: its artifacts/ (agents' evidence, reproduction notes, widening patches,
 // logs and profiles up to KEEP_MAX_BYTES each) under <stateDir>/kept/<name>/, and its own commits under
 // refs/fix-factory/<name>/ in the main checkout, so a patch can be looked at again after a backout.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 export const KEEP_MAX_BYTES = 20 * 1024 * 1024;
@@ -45,6 +45,8 @@ export function copyArtifacts(root: string, to: string, maxBytes: number): { fil
         if (statSync(join(from, r)).size > maxBytes) out.skipped.push(r);
         else {
           mkdirSync(dirname(join(to, "artifacts", r)), { recursive: true });
+          // Kept by an earlier removal (the worktree restored since), maybe read-only (git's packs): replaced.
+          rmSync(join(to, "artifacts", r), { force: true });
           copyFileSync(join(from, r), join(to, "artifacts", r));
           out.files++;
         }
