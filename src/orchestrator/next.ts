@@ -3136,7 +3136,8 @@ class Planner {
   // commit has the same code (git patch-id).
   private changedSinceTry(): Set<string> {
     const standing = new Set<string>();
-    const made = Object.values(this.s.pushes).filter((x) => x.rev !== undefined && !DEBUG_PUSH.test(x.id));
+    // Made, or on its way (approved and being pushed, landing at Lando): what it has needs no other push.
+    const made = Object.values(this.s.pushes).filter((x) => !DEBUG_PUSH.test(x.id) && (x.rev !== undefined || this.view.byKey.get(`push:${x.id}`)?.some((j) => !j.end || succeeded(j))));
     // A pushed commit is also the one it was cherry-picked from onto its try branch (a push of an item's commits on
     // today's central, say), or the conflicting commit its resolution stands for.
     const from = new Map<string, string>();
@@ -3196,7 +3197,15 @@ class Planner {
       // with its code, answers one.
       const stands = (t: string) => !(/^Verify the fix of .* found broken by it \(/.test(t) || /, whose author changed its code since its last try push \(/.test(t)) || plannerAsks.has(t);
       const texts = this.s.verifyAsked!.filter((t, i) => stands(t) && (i === n - 1 || !answered(i + 1)));
-      if (!texts.length) continue;
+      if (!texts.length) {
+        // What it was planned for no longer stands (a push since had that code): still waiting for you, it goes.
+        for (const push of Object.values(this.s.pushes)) {
+          if (push.id.startsWith(`${info.id}-ask${n}-`) && this.s.needsUser.some((x) => x.key === `approve-push:${push.id}`)) {
+            this.event(this.ev("try-declined", { push: push.id, text: "not needed anymore: a push since has what it was asked for", by: "factory" }));
+          }
+        }
+        continue;
+      }
       const ask = { n, text: texts.join("\n") };
       const all = `${info.id}-ask${n}-`;
       // Made, or declined by you: that ask is answered, and a later change to the stack waits for your next one. One you

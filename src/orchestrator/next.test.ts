@@ -5093,6 +5093,44 @@ describe("9. changes after submission", () => {
     assert.deepEqual(run(true), []);
   });
 
+  it("a push planned for a patch's changed code waiting for you goes once a push being made has that code", () => {
+    const sc = inReview();
+    const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
+    const dry = sc.view().byKey.get(`dry-run:${verify.id}`)![0].job;
+    sc.outputs.set(dry, JSON.stringify({ ...JSON.parse(sc.outputs.get(dry)!), commits: sc.state().stacks.root.order.map((pid) => sc.state().patches[pid].sha.slice(0, 12)) }));
+    const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+    const imp = sc.view().byKey.get(`import:${first}`)![0].job;
+    sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
+    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:comment:c-1";
+    sc.startJob(plan);
+    const job = sc.complete(plan.purpose.key, { report: fixed([sha("7")]) });
+    sc.settle();
+    sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101, patchId: "changed" })) });
+    sc.settle();
+    sc.complete(`msg:p-test-a:${sha("7")}`, { output: "m" });
+    sc.settle();
+    sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
+    sc.settle();
+    sc.complete(`review:p-test-a:${job}`, { report: ok });
+    const since = sc.settle().find((k) => k.startsWith("since:root:"))!;
+    sc.complete(since, { output: { changes: [], removed: [] } });
+    const planKey = sc.settle().find((k) => k.startsWith("plan:verify:root:"))!;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const asked = sc.settle().find((k) => k.startsWith("dry-run:"))!;
+    const push = sc.purpose(asked).push!;
+    sc.complete(asked, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [sha("7")], warnings: [] } });
+    sc.settle();
+    assert.ok(sc.open().includes(`approve-push:${push}`));
+    // Another push with that code, approved, is being pushed (landing at Lando, no revision yet).
+    sc.startJob({ purpose: { key: "dry-run:other", what: "dry-run", push: "other" }, kind: "script", name: "try.ts dry-run", cwd: `/wt/${ID}-root`, cli: { tool: "try.ts", args: [] } });
+    sc.complete("dry-run:other", { output: { command: ["./mach", "try", "fuzzy"], taskCount: 4, tasks: [], tryTaskConfig: {}, commits: [sha("7").slice(0, 12)], warnings: [] } });
+    sc.startJob({ purpose: { key: "push:other", what: "push", push: "other" }, kind: "script", name: "try.ts push", cwd: `/wt/${ID}-root`, cli: { tool: "try.ts", args: [] } });
+    sc.settle();
+    assert.equal(sc.state().pushes[push].declined, "not needed anymore: a push since has what it was asked for");
+  });
+
   it("a patch not submitted yet whose author fixed what try found goes to try again with the fix", () => {
     const sc = verified();
     const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
