@@ -1228,7 +1228,7 @@ describe("4. investigate and fix", () => {
     assert.equal(sc.state().jobs[sc.view().byKey.get(`review:p-test-a:${job}`)![0].job].outcome, "findings: 1 nit");
     const nits = `author:i-test-a:nits:${job}`;
     assert.deepEqual(sc.settle(), [nits]);
-    assert.match(sc.plan(nits).agent?.message ?? "", /\[nit\] a.js:2 wordy comment[\s\S]*say in one line/);
+    assert.match(sc.plan(nits).agent?.message ?? "", /\[nit\] a.js:2 wordy comment[\s\S]*address those that make the patch better[\s\S]*in one line each/);
     assert.match(sc.plan(nits).agent?.message ?? "", /^A critical reviewer/, "no D number before it's submitted");
     assert.equal(sc.state().items["i-test-a"].state, "review findings");
     const second = linted(sc, nits, sha("2"));
@@ -4876,7 +4876,7 @@ it("an addressed commit that conflicts on today's central goes to resolve-confli
     assert.equal(landingState(sc.state(), sc.state().patches["p-test-a"]).commentsAddressed, true);
   });
 
-  it("nits on an answer to review comments go straight to the resubmit, with no author pass", () => {
+  it("nits on an answer to review comments get one author pass, with no review after it, then the resubmit", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-revision", [{ id: 7, author: "smaug", text: "Use waitForCondition", done: false, length: 1 }], "blocking") });
     const [classify] = sc.settle();
@@ -4892,7 +4892,20 @@ it("an addressed commit that conflicts on today's central goes to resolve-confli
     sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
     sc.settle();
     sc.complete(`review:p-test-a:${job}`, { report: { verdict: "findings", findings: [{ severity: "nit", text: "wordy" }], feedback: [] } });
-    assert.deepEqual(sc.settle(), [`rewrite-review:root:${job}:v2`]);
+    const [nits] = sc.settle();
+    assert.match(nits, /^author:i-test-a:nits:/);
+    assert.match(sc.plan(nits).agent?.message ?? "", /address those that make the patch better/);
+    sc.complete(nits, { report: fixed([sha("8")]) });
+    sc.settle();
+    const pass = sc.view().byKey.get(nits)!.at(-1)!.job;
+    sc.complete(`import:${pass}`, { output: imported(sha("8"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101 })) });
+    sc.settle();
+    sc.complete(`msg:p-test-a:${sha("8")}`, { output: "m" });
+    sc.settle();
+    sc.complete(`lint:p-test-a:${sha("8")}`, { output: lintOk });
+    const next = sc.settle();
+    assert.ok(!next.some((k) => k.startsWith("review:")), "no critical review of the nits pass");
+    assert.ok(next.some((k) => k.startsWith("rewrite-review:root:")), next.join(", "));
   });
 });
 

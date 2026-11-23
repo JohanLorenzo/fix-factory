@@ -1921,13 +1921,14 @@ class Planner {
     const keep = accepted.length ? `\n\nA reviewer accepted ${accepted.map((p) => `“${p.title}”`).join(", ")} on Phabricator: leave that commit exactly as it is unless a must-fix above is about it.` : "";
     // Nits alone get one author pass that isn't a round: counting them used up REVIEW_ROUNDS.
     const mustFix = findings.filter((f) => f.severity === "must-fix");
-    // Once submitted, nits aren't worth moving away from what reviewers have: they stay on the review's row.
-    if (mustFix.length === 0 && patches.some((p) => this.s.patches[p.id]?.revision !== undefined)) {
+    // Code its reviewers accepted on Phabricator isn't moved for nits.
+    if (mustFix.length === 0 && accepted.length === patches.length) {
       reviewed();
       return;
     }
+    // One pass, with no review after it: the author takes those worth it, so no ping-pong over small things.
     if (mustFix.length === 0) {
-      this.resumeAuthor(item.id, `author:${item.id}${e}:nits:${author.job}`, "nits", `A critical reviewer left these nits on your patch:\n${list}\n\nThey're nits: address each one by amending your commit, or say in one line in the report's summary why not.${keep}${REPLIES_TOO} Then end with the JSON report again.`, "review findings");
+      this.resumeAuthor(item.id, `author:${item.id}${e}:nits:${author.job}`, "nits", `A critical reviewer left these nits on your patch:\n${list}\n\nThey're nits: address those that make the patch better by amending your commit, and leave the others, saying in one line each in the report's summary why.${keep}${REPLIES_TOO} Then end with the JSON report again.`, "review findings");
       return;
     }
     const key = `author:${item.id}${e}:review:${author.job}`;

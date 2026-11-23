@@ -19,8 +19,9 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
   - A script is retried once. If it fails again, it's blocked and shows the error to you.
   - An agent report that doesn't match its schema gets one retry with the errors, then fails the same way.
 - **Round limits:** lint violations go back to the author at most twice. A critical review with must-fix findings sends all
-  its findings back, for at most 3 rounds; one with only nits gets a single author pass, then only the lint again,
-  and isn't a round. After that, it comes to you.
+  its findings back, for at most 3 rounds; one with only nits gets a single author pass (it takes those worth it),
+  then only the lint again, and isn't a round, even once submitted unless its reviewers accepted it. After that, it
+  comes to you.
 - **Authors** are resumed in their own session. They never push: a hook refuses any push from an agent.
 - **Follow-up bugs:** an author drafts one in `followUpBugs`: in address-review only for a reviewer comment that asks
   for it (by its id), in investigate-and-fix only with its fix and for an issue unrelated to the failure (else the
