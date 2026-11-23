@@ -455,7 +455,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     );
     const row = rowOf(renderRequest(r, ctx, true).value, "item-i-idle");
     const ask = row.slice(row.indexOf('<div class="ask-you">'));
-    assert.match(ask, /^<div class="ask-you"><p>Critical review failed:<\/p><div class="md"><p>API error<\/p><\/div><p>Retry it, or drop this item \(🗑\)\.<\/p>/);
+    assert.match(ask, /^<div class="ask-you"><p>Critical review failed:<\/p><div class="md"><p>API error<\/p><\/div><p>Retry it, or close it \(if you took care of it yourself\)\.<\/p>/);
     assert.match(ask, /title="Runs critical review again">Retry</);
     assert.doesNotMatch(ask, /Its author|Resume/);
     assert.ok(!ask.includes(cmd({ cmd: "continue", request: D, item: "i-idle" })), "its author has nothing to do with it");
@@ -526,7 +526,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.doesNotMatch(summary, /same bug/);
   });
 
-  it("asks you when its author disagrees with your message, with Tell it again, Go ahead and Drop", () => {
+  it("asks you when its author disagrees with your message, with Tell it again, Go ahead and Close", () => {
     const D = "r-20261015-downloads-stuck";
     const r = structuredClone(get(D));
     r.needsUser.push({ key: "disagrees:j-author-nits", action: "Its author disagrees with you", detail: "there is no product leak", job: "j-author-nits", item: "i-nits", since: r.createdAt });

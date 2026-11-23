@@ -246,9 +246,9 @@ export function renderRefused(r: RequestState, x: RefusedCommand): Html {
   return html`<div class="action" data-key="${x.key}"><span class="flag">${title}</span>${flagCopy(r, { ...x, action: `${title} (command ${x.command})` })}${dismissButton(r.id, x.key, requestUrl(r.id))}${why(x.detail)}</div>`;
 }
 
-// 🗑: the factory drops the group (its row stays, closed; Reopen brings it back).
-export function handBackButton(request: string, item: string, back: string, label?: string): Html {
-  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "hand-back", request, item }], back)}<button class="btn small${label ? null : " icon"}" title="Drop: the factory stops working on this group" aria-label="Drop">${label ?? "🗑"}</button></form>`;
+// Close: the factory stops working on the group, deleting nothing (its row stays, closed; Reopen brings it back).
+export function handBackButton(request: string, item: string, back: string): Html {
+  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "hand-back", request, item }], back)}<button class="btn small" title="The factory stops working on this item. Nothing is deleted: its notes and branch stay, and Reopen brings it back">Close</button></form>`;
 }
 
 // An author with a session is resumed where it stopped; anything else runs again.

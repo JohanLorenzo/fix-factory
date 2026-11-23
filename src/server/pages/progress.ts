@@ -113,7 +113,7 @@ export function itemSentence(r: RequestState, i: ItemView, ctx: RenderContext): 
       controls,
       detail: i.detail,
       ask: html`<p>The factory should be working on it, but nothing runs and nothing will on its own: a factory bug, or a job that was lost. ${
-        [retryable(r, i) ? "retry its last job" : null, hasAuthorSession(r, i.id) ? "tell its author what to do" : null, "drop it (🗑)"]
+        [retryable(r, i) ? "retry its last job" : null, hasAuthorSession(r, i.id) ? "tell its author what to do" : null, "close it, if you took care of it yourself"]
           .filter((x) => x !== null)
           .join(", ")
           .replace(/, (?=[^,]*$)/, ", or ")
@@ -155,18 +155,18 @@ export function flagAsk(r: RequestState, i: ItemView, n: NeedsUser): Html {
       return html`<p>You stopped ${job ? jobNoun(job.name) : "its job"}. Resume it, tell its author what to do instead, or dismiss this.</p>`;
     case "failed":
       if (job?.kind !== "agent") {
-        return html`${detail}<p>Retry it, tell its author what to do, or drop this item (🗑).</p>`;
+        return html`${detail}<p>Retry it, tell its author what to do, or close it (if you took care of it yourself).</p>`;
       }
       if (isAuthorJob(job) && untakenFix(r, i.id, n)) {
-        return html`<p>Its author couldn't reproduce the failure, but committed a fix:</p>${detail}<p>Take its patch as it is (critical review is told you took it without a reproduction), resume it where it stopped, tell it what to do, or drop this item (🗑).</p>`;
+        return html`<p>Its author couldn't reproduce the failure, but committed a fix:</p>${detail}<p>Take its patch as it is (critical review is told you took it without a reproduction), resume it where it stopped, tell it what to do, or close it (if you took care of it yourself).</p>`;
       }
       return isAuthorJob(job)
-        ? html`<p>Its author stopped without a fix:</p>${detail}<p>Resume it where it stopped, tell it what to do, or drop this item (🗑).</p>`
-        : html`<p>${jobNoun(job.name).replace(/^./, (c) => c.toUpperCase())} failed:</p>${detail}<p>Retry it, or drop this item (🗑).</p>`;
+        ? html`<p>Its author stopped without a fix:</p>${detail}<p>Resume it where it stopped, tell it what to do, or close it (if you took care of it yourself).</p>`
+        : html`<p>${jobNoun(job.name).replace(/^./, (c) => c.toUpperCase())} failed:</p>${detail}<p>Retry it, or close it (if you took care of it yourself).</p>`;
     case "question":
-      return html`<p>Its author leaves this to you:</p>${detail}<p>Answer it (its author gets your answer), go ahead with its patch as it is, or drop this item (🗑).</p>`;
+      return html`<p>Its author leaves this to you:</p>${detail}<p>Answer it (its author gets your answer), go ahead with its patch as it is, or close it (if you took care of it yourself).</p>`;
     case "disagrees":
-      return html`<p>Its author didn't do what you asked:</p>${detail}<p>Tell it again, go ahead with its patch as it is, or drop this item (🗑).</p>`;
+      return html`<p>Its author didn't do what you asked:</p>${detail}<p>Tell it again, go ahead with its patch as it is, or close it (if you took care of it yourself).</p>`;
     case "take-it":
       return html`${detail}<p>Fix it anyway, or leave it to them: the factory then stops working on this test.</p>`;
     default:

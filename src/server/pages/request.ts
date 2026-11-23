@@ -600,7 +600,7 @@ function talkBox(r: RequestState, i: ItemView, ctx: RenderContext, p?: PatchView
   }</div>`;
 }
 
-// Whether the factory may still be told to drop a group: the row's 🗑.
+// Whether the factory may still be told to stop working on a group: the row's Close.
 function closable(r: RequestState, i: ItemView, ctx: RenderContext): boolean {
   const s = itemSentence(r, i, ctx);
   return !s.ask && s.cls !== "run" && !["fixed", "landed", "left as-is", "handed back", "taken over"].includes(i.state);
@@ -1083,7 +1083,7 @@ function reviewText(p: PatchView): Html {
   return html`${what}${rv.reviewers.length ? html`: ${join(rv.reviewers.map((x) => html`<span class="rv ${x.status}" title="${x.name} ${REVIEWER_TIPS[x.status]}">${x.name}</span>`), " ")}` : null}`;
 }
 
-// On the row's first line, shown on hover: its review effort (why, in its title), its size, and the 🗑 to close it.
+// On the row's first line, shown on hover: its review effort (why, in its title), its size, and its Close.
 function hoverInfo(r: RequestState, p: PatchView, item: ItemView | undefined, ctx: RenderContext): Html | null {
   const why = Object.values(r.jobs).findLast((j) => j.purpose?.what === "effort" && j.purpose.patch === p.id)?.outcome;
   const stat = ctx.diffStat?.(p);
@@ -1101,7 +1101,7 @@ function rowMenu(r: RequestState, p: PatchView | undefined, item: ItemView | und
     p?.revision !== undefined && r.step !== "done" ? pollPhabButton(r.id, requestUrl(r.id)) : null,
     item ? debugPushEntry(r, item) : null,
     item ? terminalButton(r, item.id, ctx) : null,
-    p && item && closable(r, item, ctx) ? handBackButton(r.id, item.id, requestUrl(r.id), "Drop") : null,
+    p && item && closable(r, item, ctx) ? handBackButton(r.id, item.id, requestUrl(r.id)) : null,
   ].filter((x) => x !== null);
   return items.length ? html`<details class="menu"><summary class="btn small" title="More">⋯</summary><div class="menu-items">${items}</div></details>` : null;
 }
