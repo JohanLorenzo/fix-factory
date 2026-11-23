@@ -2355,6 +2355,26 @@ describe("5. stack", () => {
     sc.complete(rest, { output: { commits: [{ sha: sha("2"), newSha: sha("b") }] } });
     assert.ok(sc.settle().includes(`deps:root:${hash}`));
   });
+  it("a conflict an assembly in another order meets again gets a resolution of its own, not the earlier one's", () => {
+    const sc = twoReviewed();
+    sc.complete("wt:root", { output: { path: `/wt/${ID}-root` } });
+    sc.settle();
+    const key = sc.view().jobs.find((j) => j.purpose.what === "assemble")!.purpose.key;
+    const hash = key.split(":")[2];
+    sc.complete(key, { output: { commits: [], conflict: { sha: sha("1"), files: ["a/test_a.js"] }, remaining: [sha("2")] } });
+    sc.settle();
+    sc.complete(`resolve:root:${hash}:${sha("1")}`, { report: { state: "resolved", commit: sha("a"), explanation: "kept both", feedback: [] } });
+    sc.settle();
+    sc.complete(`${key}:after:${sha("1").slice(0, 12)}`, { output: { commits: [{ sha: sha("2"), newSha: sha("b") }] } });
+    sc.settle();
+    // test_a's patch needs test_b's: assembled again, test_b's first, and test_a's conflicts again.
+    sc.complete(`deps:root:${hash}`, { output: [{ patch: sha("a"), needs: sha("b"), kind: "hard", reason: "textual", source: "textual" }] });
+    const deps = sc.settle().find((k) => k.startsWith(`${key}:deps-`))!;
+    assert.ok(deps);
+    const rewrite = sc.complete(deps, { output: { mapping: { [sha("2")]: sha("c") }, conflict: { sha: sha("1"), files: ["a/test_a.js"] }, remaining: [], conflictLeft: true } });
+    const resolve = `resolve:root:${hash}:${sha("1")}:${rewrite}`;
+    assert.deepEqual(sc.settle(), [resolve], "the cherry-pick it left in progress is resolved, not taken as done");
+  });
   it("a patch whose fix is already there (an earlier stack patch, or the base): its author keeps only what isn't covered", () => {
     const sc = twoReviewed();
     sc.complete("wt:root", { output: { path: `/wt/${ID}-root` } });

@@ -2130,7 +2130,10 @@ class Planner {
       }
       if (!o.conflict) break;
       const conflict = o.conflict;
-      const res = this.wantAgent(`resolve:${id}:${hash}:${conflict.sha}`, "resolve", "resolve-conflict", { sha: conflict.sha, base: info.branch, files: conflict.files.join(", ") }, {
+      // A job under that key started before what it answers (the same conflict, met by an earlier assembly in another
+      // order): this one gets a key of its own.
+      const after = (k: string, since: JobRecord) => (this.view.byKey.get(k)?.some((j) => j.startedAt < (since.end?.at ?? Infinity)) ? `${k}:${since.job}` : k);
+      const res = this.wantAgent(after(`resolve:${id}:${hash}:${conflict.sha}`, cur), "resolve", "resolve-conflict", { sha: conflict.sha, base: info.branch, files: conflict.files.join(", ") }, {
         cwd: wt,
         purpose: { stack: id, sha: conflict.sha, patches: patchesOf([conflict.sha]) },
       });
@@ -2157,7 +2160,7 @@ class Planner {
       mapped.add(conflict.sha);
       const remaining = o.remaining ?? [];
       if (remaining.length === 0) break;
-      cur = this.want(`${key}:after:${conflict.sha.slice(0, 12)}`, () =>
+      cur = this.want(after(`${key}:after:${conflict.sha.slice(0, 12)}`, res), () =>
         this.cli("assemble", "stack.ts", ["assemble", "--cwd", wt, "--branch", info.branch, "--leave-conflict", ...remaining], { cwd: wt, purpose: { stack: id, patches: patchesOf(remaining) } }),
       );
     }
