@@ -552,7 +552,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.equal(runningSentence({ ...job, purpose: undefined }), "investigating");
     assert.equal(runningSentence({ ...job, name: "review-patch", model: "sonnet" }), "being reviewed by Sonnet");
     assert.equal(runningSentence({ ...job, name: "worktree.ts create --tests a" }), "building its worktree");
-    assert.equal(runningSentence({ ...job, name: "failures.ts cluster" }), "cluster failures");
+    assert.equal(runningSentence({ ...job, name: "failures.ts cluster" }), "group test failures by message");
   });
 
   it("a patch whose critical review hasn't passed has its patch row, without a bug to file", () => {
