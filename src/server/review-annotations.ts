@@ -71,7 +71,7 @@ export function commitAnnotation(r: RequestState, p: PatchView, sha: string, io:
     // Your unsent comments are kept under it: the patch's commit gets a new sha whenever the stack is rewritten.
     draftKey: `${r.id}:${p.id}`,
     ...(p.revision === undefined ? { status: { kind, label: REVIEW_STATUS_LABELS[kind], tooltip: REVIEW_STATUS_TOOLTIPS[kind] } } : {}),
-    sections: testPlan === undefined ? [] : [{ id: "test-plan", title: "Test plan", markdown: testPlan }],
+    sections: testPlan === undefined ? [] : [{ id: "test-plan", title: "Test plan", markdown: lonelyTildes(testPlan) }],
     // Its Bug XXXXXXX reads "Bug to file", as the request page has it, linked to the prefilled form.
     titleLinks: toFile && placeholder ? [{ text: placeholder, href: io.bugUrl(p.bugDraft!), label: "⚑ Bug to file", tone: "attention" as const, tooltip: "Opens Bugzilla's form, prefilled with the draft; back here, paste the bug's number below" }] : [],
     actions: [
@@ -357,4 +357,10 @@ export function gitIn(repo: string): AnnotationIo["git"] {
     const r = spawnSync("git", args, { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     return r.status === 0 ? r.stdout : undefined;
   };
+}
+
+// The viewer's markdown (marked, GFM) strikes out text between two single tildes; a test plan's tilde means "about"
+// (Phabricator strikes out only with two). Escaped, outside code spans, link targets and URLs, which it would break.
+export function lonelyTildes(md: string): string {
+  return md.replace(/(`+)[\s\S]*?\1|\]\([^)\s]*\)|<[^>\s]+>|https?:\/\/[^\s)]+|~~|~/g, (m) => (m === "~" ? "\\~" : m));
 }

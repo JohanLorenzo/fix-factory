@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { buildAnnotations, gitIn, lineMapper, parseEntries } from "./review-annotations.ts";
+import { buildAnnotations, gitIn, lineMapper, lonelyTildes, parseEntries } from "./review-annotations.ts";
 import { fingerprinter, normalizeMessage } from "../lib/fingerprint.ts";
 import { foldEvents } from "../state/fold.ts";
 import type { Event } from "../types.ts";
@@ -143,5 +143,14 @@ describe("buildAnnotations", () => {
     assert.deepEqual(yours.replies, [{ author: "its author", date: t, body: "Here, since the cache is filled there." }], "the answer of the run it started");
     assert.deepEqual([yours.id, yours.author, yours.anchor, yours.outdated, yours.state, yours.body, yours.responses], [r.patches["p-a"].yourComments![0].id, "you", { file: "a.js", line: 9, side: "new" }, false, "open", "Why here?", ["done", "reply"]]);
     assert.deepEqual([phab.id, phab.author, phab.outdated, phab.state, phab.draftReply, phab.sourceUrl, phab.responses], ["phab-41", "smaug (Phabricator)", true, "ignored", "Because.", "https://phabricator.services.mozilla.com/D7#inline-41", ["done", "address", "reply", "ignore"]]);
+  });
+});
+
+describe("a test plan in the viewer", () => {
+  it("keeps its tildes meaning 'about' from striking text out, and its links, URLs and code as they are", () => {
+    assert.equal(
+      lonelyTildes("~1 failure in 30 runs. [In the profile](https://p/a~b~c), `x ~y`, ~~gone~~, https://u/~v ~2"),
+      "\\~1 failure in 30 runs. [In the profile](https://p/a~b~c), `x ~y`, ~~gone~~, https://u/~v \\~2",
+    );
   });
 });
