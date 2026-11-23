@@ -12,6 +12,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { join, sep } from "node:path";
 
+const CODE_DIRS = ["src", "test", "schemas", "prompts", "docs"];
+
 // What the typecheck and the tests read: a version of the code.
 export function codeFingerprint(root: string): string {
   const hash = createHash("sha1");
@@ -22,7 +24,7 @@ export function codeFingerprint(root: string): string {
       else if (e.isFile()) hash.update(path).update(readFileSync(path));
     }
   };
-  for (const d of ["src", "test", "schemas", "prompts", "docs"]) if (statSync(join(root, d), { throwIfNoEntry: false })?.isDirectory()) walk(join(root, d));
+  for (const d of CODE_DIRS) if (statSync(join(root, d), { throwIfNoEntry: false })?.isDirectory()) walk(join(root, d));
   for (const f of ["package.json", "tsconfig.json"]) if (statSync(join(root, f), { throwIfNoEntry: false })) hash.update(f).update(readFileSync(join(root, f)));
   return hash.digest("hex");
 }
@@ -197,14 +199,17 @@ function main(): void {
 
   // Editors write a file in several steps, and edits come in bursts.
   let timer: NodeJS.Timeout | undefined;
-  watchTree(
-    join(root, "src"),
-    () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void restart(), 1000);
-    },
-    (e) => log(`watching: ${e.message}`),
-  );
+  // Everything the check reads: a change to a test fixture or a prompt is a new version too.
+  for (const d of CODE_DIRS.filter((d) => statSync(join(root, d), { throwIfNoEntry: false })?.isDirectory())) {
+    watchTree(
+      join(root, d),
+      () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void restart(), 1000);
+      },
+      (e) => log(`watching: ${e.message}`),
+    );
+  }
   // The child goes with supervise; start() won't start another during an in-flight restart.
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
     process.on(sig, () => {
