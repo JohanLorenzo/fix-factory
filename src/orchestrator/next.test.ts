@@ -5494,7 +5494,7 @@ function metaDrafted(sc: Scenario, description = "Reviewers: patch by patch."): 
 
 describe("burndown verification", () => {
   // A burndown whose stack was verified on try with the DEBUG commit on top, waiting for its meta bug.
-  const verified = (check = false, bug: number | null = null, result: "green" | "failures" = "green", conflict = false) => {
+  const verified = (check = false, bug: number | null = null, result: "green" | "failures" = "green", conflict = false, removedSignal = false) => {
     const sc = new Scenario("burndown", { folder: "a" });
     sc.step();
     sc.settle();
@@ -5543,6 +5543,11 @@ describe("burndown verification", () => {
     const tryBranch = started.find((k) => k.startsWith("try-branch:"))!;
     assert.equal(sc.state().step, "verify on try");
     metaDrafted(sc);
+    if (removedSignal) {
+      const name = `${ID}-signal`;
+      sc.startJob({ purpose: { key: `remove:${name}`, what: "remove" }, kind: "script", name: "worktree.ts remove", cwd: config.firefoxRepo, cli: { tool: "worktree.ts", args: ["remove", name] } });
+      sc.complete(`remove:${name}`, { output: { name, removed: true } });
+    }
     if (check) assert.match(sync, /^sync:a:/, "its reviewers are right before you may submit");
     reviewersChecked(sc);
     sc.complete("reviewers:a", { output: { files: [], suggestions: [] } });
@@ -5640,6 +5645,15 @@ describe("burndown verification", () => {
     sc.complete("checkout:a", { output: "" });
     reviewersChecked(sc);
     assert.ok(sc.view().jobs.some((j) => !j.end && j.purpose.key.startsWith("check:a:")));
+  });
+  it("the skip-ifs' author, its worktree freed, starts in it once restored, and it isn't freed again under it", () => {
+    const { sc } = verified(false, null, "green", false, true);
+    const name = `${ID}-signal`;
+    const restore = sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith(`wt-restore:${name}:`))!.purpose.key;
+    sc.complete(restore, { output: { name, path: `/wt/${name}` } });
+    const started = sc.settle();
+    assert.ok(started.includes("author:i-annotations:removal"));
+    assert.ok(!started.some((k) => k.startsWith(`remove:${name}`)), "kept for the author it was brought back for");
   });
   it("a DEBUG commit that conflicted on top of the stack: the removal starts from resolve-conflict's commit", () => {
     const { sc } = verified(false, null, "green", true);

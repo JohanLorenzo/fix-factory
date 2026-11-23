@@ -458,7 +458,6 @@ class Planner {
     // before the tools are checked (and updated) for the request; a failed check is a flag to retry.
     // Routing a request needs none.
     if (this.s.kind !== "unrouted" && !this.want("tools:v1", () => this.cli("tools", "tools.ts", ["update"]))) return;
-    this.pruneWorktrees();
     this.computeStacks();
     this.staleFileBugs();
     this.request();
@@ -501,6 +500,8 @@ class Planner {
     this.landing();
     this.testPlans();
     this.supersededFailures();
+    // Last: a worktree a job starts in this pass (an author resumed in the one just restored for it) stays.
+    this.pruneWorktrees();
   }
 
   // A ⚑ about a stack's job that failed, made moot by a later one of the same kind on the same stack that went
@@ -4264,8 +4265,11 @@ class Planner {
   // right away, once nothing runs in them; those of items that landed 4 hours after, when a backout gets unlikely (one
   // restores it from its kept branch).
   private pruneWorktrees(): void {
+    const used = (path: string) =>
+      this.view.jobs.some((r) => r.end === undefined && (r.cwd === path || r.cwd?.startsWith(`${path}/`))) ||
+      this.actions.some((a) => a.type === "start" && (a.plan.cwd === path || a.plan.cwd?.startsWith(`${path}/`)));
     // Picked by the loop to make room in the pool for an item that needs one, and still idle; a moved item's included.
-    for (const w of itemWorktrees(this.s, this.view, this.config.worktreesDir).filter((w) => w.idle && this.ctx.evicting?.has(w.name))) {
+    for (const w of itemWorktrees(this.s, this.view, this.config.worktreesDir).filter((w) => w.idle && this.ctx.evicting?.has(w.name) && !used(join(this.config.worktreesDir, w.name)))) {
       const restore = this.view.jobs.findLast((r) => r.purpose.key.startsWith(`wt-restore:${w.name}:`) && succeeded(r));
       this.want(restore ? `remove:${w.name}:after:${restore.job}` : `remove:${w.name}`, () => this.cli("remove", "worktree.ts", ["remove", w.name], { cwd: this.config.firefoxRepo, item: w.item, purpose: { item: w.item } }));
     }
@@ -4279,7 +4283,7 @@ class Planner {
       const closed = item !== undefined && (item.state === "left as-is" || item.state === "handed back" || landed(item));
       const replaced = j.purpose.key.startsWith("wt:signal") && j.purpose.key !== `wt:signal${this.annotationsEpoch()}`;
       if (!closed && !replaced) continue;
-      if (this.view.jobs.some((r) => r.end === undefined && (r.cwd === path || r.cwd?.startsWith(`${path}/`)))) continue;
+      if (used(path)) continue;
       // Brought back for an author you sent to it (a closed item you resume or restart): kept for it.
       if (item && waitedFor(this.s, this.view, item.id)) continue;
       // Restored since: the latest restore decides, and its removal has a key of its own.
