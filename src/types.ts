@@ -662,7 +662,7 @@ export interface RouteRequestReport {
   folder?: string;
   rev?: string;
   title?: string;
-  config?: { folders: string[]; tests: string[]; platforms: string[]; constraints: string[]; withPushCommits?: boolean };
+  config?: { folders: string[]; tests: string[]; platforms: string[]; constraints: string[]; ignoreFailures?: string[]; withPushCommits?: boolean };
   questions?: string[];
   feedback: Feedback[];
 }

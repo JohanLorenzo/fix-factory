@@ -52,6 +52,29 @@ function workList(groups: ReturnType<typeof group>[]): Scenario {
   return sc;
 }
 
+describe("failures the request says not to fix", () => {
+  const TIMEOUT = "This test exceeded the timeout threshold. It should be rewritten or split up. Test ran for <n>s";
+  it("make no item, single or not", () => {
+    const sc = tryPushFinished();
+    sc.add({ type: "config-set", request: ID, config: { ignoreFailures: ["this test exceeded  the timeout threshold"] } });
+    sc.step();
+    sc.complete("try-table:initial:final", { output: table() });
+    sc.complete("collect:initial:final", { output: [failure("a/test_a.js", TIMEOUT), failure("b/test_b.js", "boom")] });
+    sc.step();
+    sc.complete("cluster:initial:final", { output: { groups: [], singles: [group("ka", "a/test_a.js", TIMEOUT), group("kb", "b/test_b.js", "boom")] } });
+    sc.settle();
+    assert.deepEqual(Object.values(sc.state().items).map((i) => i.group.tests[0]), ["b/test_b.js"]);
+  });
+  it("close the items already made for them, before their author starts", () => {
+    const sc = workList([group("ka", "a/test_a.js", TIMEOUT)]);
+    sc.add({ type: "config-set", request: ID, config: { ...sc.state().config, ignoreFailures: ["This test exceeded the timeout threshold"] } });
+    sc.settle();
+    const item = Object.values(sc.state().items)[0];
+    assert.deepEqual([item.state, item.detail], ["left as-is", "The request says not to fix this failure"]);
+    assert.ok(!sc.view().jobs.some((j) => j.item === item.id && j.purpose.what === "author"));
+  });
+});
+
 // An item through prior art to its investigate-and-fix run.
 function investigating(sc: Scenario, item: string): void {
   sc.settle();

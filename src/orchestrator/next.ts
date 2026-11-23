@@ -467,7 +467,8 @@ class Planner {
     this.pushes();
     this.workList();
     this.mergeSameTest();
-    for (const item of Object.values(this.s.items)) this.item(item);
+    const ignored = this.ignoredItems();
+    for (const item of Object.values(this.s.items)) if (!ignored.has(item.id)) this.item(item);
     // Earlier, those DEBUG commits went to try in a push of their own, which could conflict.
     for (const n of this.s.needsUser) if (n.key.startsWith("repro-conflict:")) this.clear(n.key);
     this.stacks();
@@ -1247,7 +1248,11 @@ class Planner {
     if (this.out<CollectedFailure[]>(collect).length === 0) return [];
     const cluster = this.want(`cluster:${scope}:${run}`, () => this.cli("cluster", "failures.ts", ["cluster", outPath(this.config, collect.job)]));
     if (!cluster) return undefined;
-    const { groups, singles } = this.out<{ groups: ClusterGroup[]; singles: ClusterGroup[] }>(cluster);
+    // Failures the request says not to fix (its config's ignoreFailures) make no group: clusters share one message.
+    const kept = (g: ClusterGroup) => !this.ignoredFailure(g.message);
+    const out = this.out<{ groups: ClusterGroup[]; singles: ClusterGroup[] }>(cluster);
+    const groups = out.groups.filter(kept);
+    const singles = out.singles.filter(kept);
     const strip = ({ key: _, ...g }: ClusterGroup): FailureGroup => g;
     // A single's test that already has an item or is in a group is investigated there. Earlier
     // versions also sent singles to merge-clusters, which folded some into groups.
@@ -1279,6 +1284,24 @@ class Planner {
       };
     });
     return withSingles(merged);
+  }
+
+  // Whether the request says not to fix a failure with that message.
+  private ignoredFailure(message: string): boolean {
+    const phrases = Array.isArray(this.s.config.ignoreFailures) ? (this.s.config.ignoreFailures as unknown[]).filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+    const norm = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
+    return phrases.some((p) => norm(message).includes(norm(p)));
+  }
+
+  // Items made before the request said not to fix their failure (an edit-config since), no author run yet: closed.
+  private ignoredItems(): Set<ItemId> {
+    const closed = new Set<ItemId>();
+    for (const i of Object.values(this.s.items)) {
+      if (TERMINAL.includes(i.state) || this.authorJobs(i.id).length > 0 || !this.ignoredFailure(i.group.message)) continue;
+      this.setItem(i.id, "left as-is", "The request says not to fix this failure");
+      closed.add(i.id);
+    }
+    return closed;
   }
 
   private knownTests(): Set<string> {
