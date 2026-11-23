@@ -5675,6 +5675,33 @@ describe("burndown verification", () => {
     assert.ok(started.includes("author:i-annotations:removal"));
     assert.ok(!started.some((k) => k.startsWith(`remove:${name}`)), "kept for the author it was brought back for");
   });
+  it("the skip-ifs' author, its runs failed and its worktree freed, retried by you: its retry's report is the removal's", () => {
+    const { sc } = verified(false, null, "green", false, true);
+    const name = `${ID}-signal`;
+    const key = "author:i-annotations:removal";
+    sc.complete(sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith(`wt-restore:${name}:`))!.purpose.key, { output: { name, path: `/wt/${name}` } });
+    sc.settle();
+    sc.complete(key, { exitCode: 127, error: "no result line, the agent never started (exit code 127)" });
+    sc.settle();
+    const failed = sc.complete(key, { exitCode: 127, error: "no result line, the agent never started (exit code 127)" });
+    sc.settle();
+    assert.equal(sc.state().items["i-annotations"].state, "blocked");
+    sc.startJob({ purpose: { key: `remove:${name}:again`, what: "remove" }, kind: "script", name: "worktree.ts remove", cwd: config.firefoxRepo, cli: { tool: "worktree.ts", args: ["remove", name] } });
+    sc.complete(`remove:${name}:again`, { output: { name, removed: true } });
+    command(sc, { cmd: "retry", job: failed });
+    const queued = sc.state().queuedAuthors!.at(-1)!.key;
+    const restore = sc.settle().find((k) => k.startsWith(`wt-restore:${name}:`))!;
+    sc.complete(restore, { output: { name, path: `/wt/${name}` } });
+    assert.ok(sc.settle().includes(queued));
+    assert.equal(sc.plan(queued).purpose.retryOf, key);
+    sc.complete(queued, { report: { removal: sha("7"), summary: "removed one skip", feedback: [] } });
+    const before = sc.events.length;
+    sc.settle();
+    sc.settle();
+    const states = sc.events.slice(before).filter((e) => e.type === "item-state" && e.item === "i-annotations").map((e) => (e as { state: string }).state);
+    assert.ok(!states.includes("blocked"), states.join(", "));
+    assert.notEqual(sc.state().items["i-annotations"].state, "blocked");
+  });
   it("a DEBUG commit that conflicted on top of the stack: the removal starts from resolve-conflict's commit", () => {
     const { sc } = verified(false, null, "green", true);
     assert.match(sc.plan("author:i-annotations:removal").agent!.message!, new RegExp(`On top of the stack it became ${sha("b").slice(0, 12)} \\(branch ${ID}-a-try-`));

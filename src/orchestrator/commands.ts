@@ -592,7 +592,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       if (plan.agent?.resume && job.item !== undefined && removedWorktree(view, plan.cwd)) {
         const key = `author:${job.item}${itemEpochOf(view, job.item)}:retry:${c.id}`;
         // As it is: a run that died before its session saw its prompt (answering review comments) needs that prompt.
-        ev({ type: "author-queued", item: job.item, key, reason: "continue", message: plan.agent.message ?? "Try again: continue where you stopped, then end with the JSON report.", plan: { ...plan, purpose: { ...plan.purpose, key } } });
+        ev({ type: "author-queued", item: job.item, key, reason: "continue", message: plan.agent.message ?? "Try again: continue where you stopped, then end with the JSON report.", plan: { ...plan, purpose: { ...plan.purpose, key, retryOf: job.purpose.key } } });
         for (const k of [`failed:${c.job}`, `stopped:${c.job}`]) if (s.needsUser.some((n) => n.key === k)) ev({ type: "user-done", key: k });
         done(true);
         break;

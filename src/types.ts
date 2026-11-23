@@ -633,6 +633,7 @@ export interface JobPurpose {
   reason?: string; // why an author is resumed: "lint", "review", "try", "comment", ...; what you told recover or said on a bug draft
   replyTo?: JobId; // the recover run a reply-recovery answers
   retried?: boolean; // an agent's retry: its session resumed where it stopped
+  retryOf?: string; // a retry run under a key of its own (its worktree restored first): the key it retries
   requests?: RequestId[]; // the active requests a route-request run was given: its answer must be one of them
   items?: ItemId[]; // a DEBUG push's plan (plan:debug:…): the items whose DEBUG commits it carries
   onto?: string; // and what they go on top of: "the stack", "central", "try push <rev>'s commits"…

@@ -684,6 +684,15 @@ class Planner {
       return undefined;
     }
     if (!last.end) return undefined;
+    // Your retry of it, run under a key of its own once its worktree was restored: its outcome is this key's.
+    // (Retries queued before retryOf: the author's retry of the ⚑ you answered.)
+    const retry = this.view.jobs.findLast(
+      (j) =>
+        j.startedAt > last.startedAt &&
+        (j.purpose.retryOf === key || (j.purpose.retried && j.item === last.item && j.purpose.key.startsWith(`author:${last.item}`) && j.purpose.key.includes(":retry:c-") && this.view.done.has(`failed:${last.job}`))),
+    );
+    // Failed, it is retried or blocks under its own key.
+    if (retry) return retry.end && succeeded(retry) ? retry : undefined;
     if (succeeded(last)) {
       // What its earlier failures asked of you is moot.
       for (const j of jobs) if (j !== last) this.clear(`failed:${j.job}`);
