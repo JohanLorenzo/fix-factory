@@ -4607,7 +4607,8 @@ describe("9. review comments", () => {
     assert.throws(() => sc.complete(key, { report: { testPlan: "- Reproduced locally.\n- No try push has run this version; Windows is untested.\n", feedback: [] } }), /“No try push has run this version; Windows is untested”: a test plan says what was run/);
     assert.throws(() => sc.complete(key, { report: { testPlan: "- Reproduced locally. Debug builds were not tried.\n", feedback: [] } }), /“not tried\.?”|a test plan says what was run/);
     assert.throws(() => sc.complete(key, { report: { testPlan: "- Green on try; macOS was not in that push.\n", feedback: [] } }), /a test plan says what was run/);
-    sc.complete(key, { report: { testPlan: "- Reproduced by widening the race: 6/6 failures, 0/20 with the fix.\n- Green on try.\n", feedback: [] } });
+    // Its line breaks escaped once too often (a literal \\n): real ones.
+    sc.complete(key, { report: { testPlan: "- Reproduced by widening the race: 6/6 failures, 0/20 with the fix.\\n- Green on try.\n", feedback: [] } });
     assert.equal(sc.state().patches["p-test-a"].testPlan, "- Reproduced by widening the race: 6/6 failures, 0/20 with the fix.\n- Green on try.");
     assert.ok(!sc.settle().some((k) => k.startsWith("test-plan:p-test-a:")), "written once for the same investigation and try results");
     // Its bug set in its message, the stack rebased: a new sha, the same plan.

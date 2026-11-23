@@ -365,7 +365,7 @@ export function handleFinished(input: HandlerInput): HandlerResult {
       break;
     }
     case "test-plan": {
-      const text = (input.report as WriteTestPlanReport).testPlan.trim();
+      const text = literalNewlines((input.report as WriteTestPlanReport).testPlan).trim();
       // What wasn't done reads as doubt to a reviewer: those lines go.
       const doubt = DOUBT.exec(text);
       if (doubt) throw new InvalidReport(`“${doubt[0]}”: a test plan says what was run and what it showed, never what wasn't run, tested or confirmed. Drop that line, and any other like it.`);
@@ -591,4 +591,9 @@ export function handleWatchLines(s: RequestState, view: View, push: PushId, line
     }
   }
   return events;
+}
+
+// An agent's markdown with its line breaks escaped once too often (a literal \n): real ones, outside code spans.
+export function literalNewlines(md: string): string {
+  return md.replace(/(`+)[\s\S]*?\1|\\n/g, (m) => (m === "\\n" ? "\n" : m));
 }
