@@ -1157,6 +1157,10 @@ function replyRows(text: string): number {
 export function diff(text: string): Html {
   return html`<pre class="diff">${text.split("\n").map((line, i) => {
     const nl = i === 0 ? "" : "\n";
+    // An interdiff's line that changed only with the base (stack.ts interdiff): pale, as on Phabricator.
+    if (/^~[+-]/.test(line)) {
+      return html`${nl}<span class="${line[1] === "+" ? "a" : "r"} rebase" title="Changed by the new base, not by the patch">${line.slice(1)}</span>`;
+    }
     if (line.startsWith("@@")) {
       return html`${nl}<span class="h">${line}</span>`;
     }

@@ -7,7 +7,7 @@ import type { RequestState } from "../../types.ts";
 import { isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
-import { configTable, parseConfig, renderRequest, requestSummary } from "./request.ts";
+import { configTable, diff, parseConfig, renderRequest, requestSummary } from "./request.ts";
 import { flagText } from "./actions.ts";
 import { conversationOf, renderActivity } from "./activity.ts";
 import { ITEM_STATES } from "../commands.ts";
@@ -1828,5 +1828,14 @@ describe("request order", () => {
     const b = { ...structuredClone(get("r-20261005-newtab")), id: "r-b", createdAt: "2026-10-02T00:00:00.000Z", updatedAt: "2026-10-03T00:00:00.000Z", needsUser: [] };
     const h = renderOverview([a, b], ctx);
     assert.ok(h.indexOf('data-request="r-b"') < h.indexOf('data-request="r-a"'));
+  });
+});
+
+describe("interdiff", () => {
+  it("shows the lines that changed only with the base pale, without their ~", () => {
+    const out = diff(" ctx\n~+upstream\n+mine\n~-gone").value;
+    assert.match(out, /<span class="a rebase" title="Changed by the new base, not by the patch">\+upstream<\/span>/);
+    assert.match(out, /<span class="a">\+mine<\/span>/);
+    assert.match(out, /<span class="r rebase"[^>]*>-gone<\/span>/);
   });
 });

@@ -268,7 +268,7 @@ test("interdiff ignores what the base contributed", async (t) => {
   assert.doesNotMatch(r.diff, /^\+upstream$/m);
 });
 
-test("interdiff of a rebase over a conflicting upstream change shows how the conflict was resolved, not upstream's other changes", async (t) => {
+test("interdiff of a rebase over a conflicting upstream change shows how the conflict was resolved, what changed only with the base marked with ~, hunks of only that left out", async (t) => {
   const repo = await makeRepo();
   t.after(() => repo.cleanup());
   const base = await repo.commit({ "a.txt": lines(20) }, "base");
@@ -282,6 +282,22 @@ test("interdiff of a rebase over a conflicting upstream change shows how the con
   assert.match(r.diff, /^-old$\n^\+resolved$/m);
   assert.doesNotMatch(r.diff, /<<<<<<<|=======|>>>>>>>/);
   assert.doesNotMatch(r.diff, /elsewhere/);
+});
+
+test("interdiff of a conflicted file marks with ~ upstream's lines next to the patch's, not the patch's own", async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  const base = await repo.commit({ "a.txt": lines(20) }, "base");
+  const old = await repo.commit({ "a.txt": lines(20, { 10: "10\nmine" }) }, "Bug 1 - A, r=x.");
+  await repo.git(["checkout", "-q", "--detach", base]);
+  await repo.commit({ "a.txt": lines(20, { 10: "10\nupstream", 18: "elsewhere" }) }, "upstream");
+  const neu = await repo.commit({ "a.txt": lines(20, { 10: "10\nupstream\nmine, again", 18: "elsewhere" }) }, "Bug 1 - A, r=x.");
+  const r = await interdiff(repo.dir, old, neu);
+  assert.equal(r.method, "conflicts-resolved");
+  assert.match(r.diff, /^~\+upstream$/m, "upstream's line, next to the conflict");
+  assert.match(r.diff, /^-mine$/m);
+  assert.match(r.diff, /^\+mine, again$/m);
+  assert.doesNotMatch(r.diff, /elsewhere/, "a hunk of upstream's changes only");
 });
 
 test("interdiff starts with the commit message's changes, as a COMMIT_MSG file, its Differential Revision line aside", async (t) => {

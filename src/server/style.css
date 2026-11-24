@@ -148,7 +148,7 @@ details.row[open]:has(> .under) .patchline .pbug > .bug.tofile { align-self: str
 .box .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
 .box input { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); flex: 1 1 200px; min-width: 0; }
 pre.diff { margin: 0 0 8px; font: 12px/1.45 ui-monospace, Menlo, monospace; overflow-x: auto; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
-pre.diff .a { color: var(--good); } pre.diff .r { color: var(--critical); } pre.diff .h { color: var(--text-muted); }
+pre.diff .a { color: var(--good); } pre.diff .r { color: var(--critical); } pre.diff .h { color: var(--text-muted); } pre.diff .rebase { opacity: .45; }
 .comment { border-left: 3px solid var(--border); padding: 2px 8px; margin: 4px 0; font-size: 12px; }
 textarea { width: 100%; font: inherit; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; padding: 6px; background: var(--surface-1); color: var(--text-primary); }
 .res { white-space: nowrap; }

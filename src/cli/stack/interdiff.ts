@@ -10,27 +10,80 @@ export interface InterdiffResult {
   method: "same-parent" | "old-rebased" | "new-rebased" | "conflicts-resolved";
 }
 
-// Its commit message, when it changed, first, as a file COMMIT_MSG: resubmitting sends it too. Without the Differential
-// Revision line, which only one of them may have.
-async function messageDiff(cwd: string, oldMessage: string, newMessage: string): Promise<string> {
-  const bare = (m: string) => m.replace(/^Differential Revision: \S+\n?/m, "").trimEnd() + "\n";
-  if (bare(oldMessage) === bare(newMessage)) return "";
-  const dir = mkdtempSync(join(tmpdir(), "interdiff-msg-"));
+// git diff --no-index of two texts, shown as a diff of the file `name`.
+async function textDiff(a: string, b: string, name: string, args: string[] = []): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "interdiff-"));
   try {
-    writeFileSync(join(dir, "a"), bare(oldMessage));
-    writeFileSync(join(dir, "b"), bare(newMessage));
-    const r = await gitTry(dir, ["diff", "--no-index", "--no-color", "--no-ext-diff", "a", "b"]);
-    return r.stdout.replace(/^diff --git a\/a b\/b\n/, "diff --git a/COMMIT_MSG b/COMMIT_MSG\n").replace(/^--- a\/a$/m, "--- a/COMMIT_MSG").replace(/^\+\+\+ b\/b$/m, "+++ b/COMMIT_MSG").replace(/^index .*\n/m, "");
+    writeFileSync(join(dir, "a"), a);
+    writeFileSync(join(dir, "b"), b);
+    const r = await gitTry(dir, ["diff", "--no-index", "--no-color", "--no-ext-diff", ...args, "a", "b"]);
+    if (r.stdout === "") return "";
+    return `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n${r.stdout.slice(r.stdout.indexOf("\n@@") + 1)}`;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// Its commit message, when it changed, first, as a file COMMIT_MSG: resubmitting sends it too. Without the Differential
+// Revision line, which only one of them may have.
+async function messageDiff(oldMessage: string, newMessage: string): Promise<string> {
+  const bare = (m: string) => m.replace(/^Differential Revision: \S+\n?/m, "").trimEnd() + "\n";
+  return bare(oldMessage) === bare(newMessage) ? "" : textDiff(bare(oldMessage), bare(newMessage), "COMMIT_MSG");
+}
+
+// What a version of the patch does to a file: the lines it adds (their numbers in its result), the texts it removes.
+async function patchLines(cwd: string, c: Awaited<ReturnType<typeof readCommit>>, file: string): Promise<{ added: Set<number>; removed: Set<string> }> {
+  const added = new Set<number>();
+  const removed = new Set<string>();
+  let n = 0;
+  for (const line of (await git(cwd, ["diff", "--no-color", "--no-ext-diff", "-U0", c.parents[0], c.sha, "--", file])).split("\n")) {
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
+    if (h) n = Number(h[1]);
+    else if (n && line.startsWith("+")) added.add(n++);
+    // A blank line it removes would make any other the patch's.
+    else if (n && line.startsWith("-") && line.slice(1).trim()) removed.add(line.slice(1));
+  }
+  return { added, removed };
+}
+
+// A conflicted file, as Phabricator shows it: its old version against its new one, each changed line not the patch's
+// (neither version adds it, nor removes it) marked with a leading ~, as changed only by the base; hunks of nothing
+// else left out.
+async function conflictedFile(cwd: string, oldC: Awaited<ReturnType<typeof readCommit>>, newC: Awaited<ReturnType<typeof readCommit>>, file: string): Promise<string> {
+  const [oldP, newP] = [await patchLines(cwd, oldC, file), await patchLines(cwd, newC, file)];
+  const text = await git(cwd, ["diff", "--no-color", "--no-ext-diff", "-w", oldC.sha, newC.sha, "--", file]);
+  const start = text.search(/^@@/m);
+  if (start < 0) return text;
+  const hunks: string[] = [];
+  for (const hunk of text.slice(start).split(/^(?=@@)/m)) {
+    const [header, ...lines] = hunk.replace(/\n$/, "").split("\n");
+    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(header)!;
+    let [o, n] = [Number(m[1]), Number(m[2])];
+    let own = false;
+    const out = lines.map((l) => {
+      if (l.startsWith("+")) {
+        const mine = newP.added.has(n++) || oldP.removed.has(l.slice(1));
+        own ||= mine;
+        return mine ? l : `~${l}`;
+      }
+      if (l.startsWith("-")) {
+        const mine = oldP.added.has(o++) || newP.removed.has(l.slice(1));
+        own ||= mine;
+        return mine ? l : `~${l}`;
+      }
+      if (!l.startsWith("\\")) [o, n] = [o + 1, n + 1];
+      return l;
+    });
+    if (own) hunks.push([header, ...out].join("\n") + "\n");
+  }
+  return hunks.length ? text.slice(0, start) + hunks.join("") : "";
 }
 
 // What changed in a patch between two versions, ignoring what the base contributed.
 export async function interdiff(cwd: string, oldRef: string, newRef: string): Promise<InterdiffResult> {
   const [oldC, newC] = [await readCommit(cwd, oldRef), await readCommit(cwd, newRef)];
   const r = await codeInterdiff(cwd, oldC, newC);
-  return { ...r, diff: (await messageDiff(cwd, oldC.message, newC.message)) + r.diff };
+  return { ...r, diff: (await messageDiff(oldC.message, newC.message)) + r.diff };
 }
 
 async function codeInterdiff(cwd: string, oldC: Awaited<ReturnType<typeof readCommit>>, newC: Awaited<ReturnType<typeof readCommit>>): Promise<InterdiffResult> {
@@ -46,10 +99,11 @@ async function codeInterdiff(cwd: string, oldC: Awaited<ReturnType<typeof readCo
   if (newOnOld.ok) {
     return { diff: await diff(oldC.tree, newOnOld.tree), method: "new-rebased" };
   }
-  // Today's base conflicting with the old version: the old version applied onto the new base, its own side winning
-  // each conflict, against the new one, ignoring whitespace (a resolution often re-indents a block). What differs is
-  // how the conflict was resolved and anything else changed.
+  // Today's base conflicting with the old version. The files that merged: the old version applied onto the new base
+  // against the new one. Those that conflicted: as Phabricator shows them, what changed only with the base marked.
   const forced = (await git(cwd, ["merge-tree", "--write-tree", "--no-messages", "-X", "theirs", `--merge-base=${oldC.parents[0]}`, newC.parents[0], oldC.sha])).split("\n")[0].trim();
-  const resolved = await git(cwd, ["diff", "--no-color", "--no-ext-diff", "-w", forced, newC.tree]);
-  return { diff: `# ${oldOnNew.files.join(", ")} conflicted with the new base: compared with the old version applied onto it (its side of each conflict), ignoring whitespace\n${resolved}`, method: "conflicts-resolved" };
+  const merged = await git(cwd, ["diff", "--no-color", "--no-ext-diff", forced, newC.tree, "--", ".", ...oldOnNew.files.map((f) => `:(exclude,literal)${f}`)]);
+  let conflicted = "";
+  for (const f of oldOnNew.files) conflicted += await conflictedFile(cwd, oldC, newC, f);
+  return { diff: `# ${oldOnNew.files.join(", ")} conflicted with the new base: the old version against the new one, ignoring whitespace; a line starting with ~ changed only with the base\n${conflicted}${merged}`, method: "conflicts-resolved" };
 }
