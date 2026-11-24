@@ -3654,6 +3654,20 @@ describe("10. backouts", () => {
     assert.ok(!sc.settle().some((k) => k.startsWith("rewrite-land:")));
   });
 
+  it("once done, removes a worktree restored after an earlier removal", () => {
+    const sc = inReview();
+    const name = `${ID}-i-test-a`;
+    const cli = (key: string, args: string[]) => sc.startJob({ purpose: { key, what: key.startsWith("remove:") ? "remove" : "worktree", item: "i-test-a" }, kind: "script", name: `worktree.ts ${args[0]}`, item: "i-test-a", cwd: config.firefoxRepo, cli: { tool: "worktree.ts", args } });
+    cli(`remove:${name}`, ["remove", name]);
+    const removal = sc.complete(`remove:${name}`, { output: { name, removed: true } });
+    cli(`wt-restore:${name}:${removal}:v2`, ["create", name]);
+    const restore = sc.complete(`wt-restore:${name}:${removal}:v2`, { output: { name, path: `/wt/${name}` } });
+    sc.complete("poll:0", { output: polled("published") });
+    sc.settle();
+    assert.equal(sc.state().step, "done");
+    assert.ok(sc.view().byKey.has(`remove:${name}:after:${restore}`), "its removal is one of its own, not the earlier one");
+  });
+
   it("tests you ask to fix once it's done reopen it, an item each from why you asked, even unseen by its pushes", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("published") });

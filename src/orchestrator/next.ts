@@ -450,6 +450,7 @@ class Planner {
       this.pollPhab();
       this.backouts();
       this.cleanup();
+      this.evictPicked();
       this.testPlans();
       return;
     }
@@ -4442,15 +4443,25 @@ class Planner {
   // Each worktree is ~6 GB: those of groups closed without a fix, and the signal worktrees a redo replaced, go
   // right away, once nothing runs in them; those of items that landed 4 hours after, when a backout gets unlikely (one
   // restores it from its kept branch).
-  private pruneWorktrees(): void {
-    const used = (path: string) =>
+  private worktreeUsed(path: string): boolean {
+    return (
       this.view.jobs.some((r) => r.end === undefined && (r.cwd === path || r.cwd?.startsWith(`${path}/`))) ||
-      this.actions.some((a) => a.type === "start" && (a.plan.cwd === path || a.plan.cwd?.startsWith(`${path}/`)));
-    // Picked by the loop to make room in the pool for an item that needs one, and still idle; a moved item's included.
-    for (const w of itemWorktrees(this.s, this.view, this.config.worktreesDir).filter((w) => w.idle && this.ctx.evicting?.has(w.name) && !used(join(this.config.worktreesDir, w.name)))) {
+      this.actions.some((a) => a.type === "start" && (a.plan.cwd === path || a.plan.cwd?.startsWith(`${path}/`)))
+    );
+  }
+
+  // Picked by the loop to make room in the pool for an item that needs one, and still idle; a moved item's included.
+  // A finished request's too: the loop picks those unused the longest, and theirs would stay picked, never removed.
+  private evictPicked(): void {
+    for (const w of itemWorktrees(this.s, this.view, this.config.worktreesDir).filter((w) => w.idle && this.ctx.evicting?.has(w.name) && !this.worktreeUsed(join(this.config.worktreesDir, w.name)))) {
       const restore = this.view.jobs.findLast((r) => r.purpose.key.startsWith(`wt-restore:${w.name}:`) && succeeded(r));
       this.want(restore ? `remove:${w.name}:after:${restore.job}` : `remove:${w.name}`, () => this.cli("remove", "worktree.ts", ["remove", w.name], { cwd: this.config.firefoxRepo, item: w.item, purpose: { item: w.item } }));
     }
+  }
+
+  private pruneWorktrees(): void {
+    const used = (path: string) => this.worktreeUsed(path);
+    this.evictPicked();
     for (const j of this.view.jobs.filter((j) => j.purpose.what === "worktree" && succeeded(j))) {
       const { name, path } = this.out<{ name: string; path: string }>(j);
       const item = j.purpose.item === undefined ? undefined : this.s.items[j.purpose.item];
@@ -4474,18 +4485,19 @@ class Planner {
   // Once a request is done, its worktrees go, except those of groups you took over: yours now. The cwd is the main
   // checkout: worktree.ts remove kills every process under the worktree, which would include a job running inside it.
   private cleanup(): void {
-    const names = new Set(
-      this.view.jobs
-        // A split request's groups went to the new requests, with their worktrees.
-        .filter((j) => j.purpose.what === "worktree" && succeeded(j) && !(j.purpose.item !== undefined && (this.s.splitInto || this.s.items[j.purpose.item]?.state === "taken over")))
-        .map((j) => this.out<{ name: string }>(j).name),
-    );
+    // Each name's latest: one restored after a removal has a removal of its own (as in pruneWorktrees).
+    const latest = new Map<string, JobRecord>();
+    for (const j of this.view.jobs) {
+      // A split request's groups went to the new requests, with their worktrees.
+      if (j.purpose.what === "worktree" && succeeded(j) && !(j.purpose.item !== undefined && (this.s.splitInto || this.s.items[j.purpose.item]?.state === "taken over"))) latest.set(this.out<{ name: string }>(j).name, j);
+    }
     // The stack's stays while its landings are watched (a backout comes back to it).
     const watched = this.s.finishedAt !== undefined && this.ctx.now - Date.parse(this.s.finishedAt) <= 3 * 24 * HOUR;
     const stacks = new Set(Object.values(this.s.stacks).map((st) => basename(st.worktree)));
-    for (const name of names) {
+    for (const [name, j] of latest) {
       if (watched && stacks.has(name)) continue;
-      this.want(`remove:${name}`, () => this.cli("remove", "worktree.ts", ["remove", name], { cwd: this.config.firefoxRepo }));
+      const key = j.purpose.key.startsWith("wt-restore:") ? `remove:${name}:after:${j.job}` : `remove:${name}`;
+      this.want(key, () => this.cli("remove", "worktree.ts", ["remove", name], { cwd: this.config.firefoxRepo }));
     }
   }
 }
