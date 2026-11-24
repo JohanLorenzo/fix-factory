@@ -427,6 +427,8 @@ export function injectSendButton(
   // Annotated, Send is each commit's own action, at the end of its page.
   const snippet =
     (cfg.annotations ? "" : `<button id="ff-send" type="button" style="position:fixed;right:12px;bottom:12px;z-index:1000;padding:6px 12px;border-radius:6px;border:1px solid #2a78d6;background:#2a78d6;color:#fff;font:13px system-ui,sans-serif;cursor:pointer">${SEND_LABEL}</button>`) +
+    // A version changed since you approved it: a lighter green than an approved one's stripe, not stack-viewer's yellow.
+    (cfg.annotations ? `<style>.sv-status-changed { background: color-mix(in srgb, var(--accent) 40%, var(--bg)); }</style>` : "") +
     `<script type="application/json" id="ff-review-config">${jsonForScript(cfg)}</script>` +
     (cfg.annotations ? `<script src="/bug-watch.js"></script><script>${REVIEW_SCRIPT}</script>` : `<script>${SEND_SCRIPT}</script>`);
   const i = page.lastIndexOf("</body>");

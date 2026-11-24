@@ -161,6 +161,21 @@ describe("a submitted patch in the viewer", () => {
     assert.equal(a.status?.kind, "approved");
     assert.deepEqual(a.actions.map((x) => x.id), ["send"]);
   });
+
+  it("says you approved an earlier version when it changed since", () => {
+    const t = "2026-11-17T10:00:00.000Z";
+    const e = (x: object) => ({ v: 1, t, request: "r-1", ...x }) as Event;
+    const r = foldEvents([
+      e({ type: "request-created", kind: "burndown", text: "" }),
+      e({ type: "item-created", item: "i-a", folder: "a", group: { message: "m", tests: ["a.js"], configs: [] } }),
+      e({ type: "patch", patch: "p-a", item: "i-a", sha: v1, worktree: dir, title: "Bug 123 - Fix a, r=smaug.", bug: 123 }),
+      e({ type: "patch-approved", patch: "p-a", sha: v1, fingerprint: fingerprinter(dir)(v1) }),
+      e({ type: "patch", patch: "p-a", item: "i-a", sha: v2, worktree: dir, title: "Bug 123 - Fix a, r=smaug.", bug: 123, revision: 1 }),
+    ]);
+    const a = buildAnnotations(r, { [v2]: "p-a" }, { git: gitIn(dir), fingerprint: fingerprinter(dir), report: () => undefined, bugUrl: () => "" }, "s").commits[v2];
+    assert.deepEqual([a.status?.kind, a.status?.label], ["changed", "You approved an earlier version"]);
+    assert.deepEqual(a.actions.map((x) => x.id), ["send"], "no Approve once submitted");
+  });
 });
 
 describe("a test plan in the viewer", () => {
