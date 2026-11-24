@@ -1835,13 +1835,15 @@ class Planner {
       if (!["RESOLVED", "VERIFIED", "CLOSED"].includes(bug.status)) return;
       this.raise(`reopen-bug:${bug.id}`, { action: `Reopen bug ${bug.id}`, detail: `“${bug.summary}” is ${bug.status} ${bug.resolution}, and ${pv.title.replace(/,\s*r=.*$/, "")} lands under it`.slice(0, 500), patch: pv.id, item: item.id });
     });
-    const lints: { job: JobRecord; what: string; skip?: string }[] = [];
+    const lints: { job: JobRecord; what: string; skip?: string[] }[] = [];
     let pending = false;
     for (const p of patches) {
       const msg = this.want(`msg:${p.id}:${p.sha}`, () => this.cli("msg", "git", ["log", "-1", "--format=%B", p.sha], { cwd: this.config.firefoxRepo, item: item.id, priority, purpose: { item: item.id, patch: p.id } }));
       const lint = msg && this.want(`lint:${p.id}:${p.sha}`, () => this.cli("lint", "lint-text.ts", ["--kind", "commit", outPath(this.config, msg.job)], { item: item.id, priority, purpose: { item: item.id, patch: p.id } }));
-      // Once submitted, its reviewers are the stack's, which replaces the commit's.
-      if (lint) lints.push({ job: lint, what: `the commit message of ${p.sha.slice(0, 12)}`, ...(this.s.patches[p.id]?.revision !== undefined ? { skip: "unknownReviewer" } : {}) });
+      // Once submitted, its reviewers are the stack's, which replaces the commit's. A reviewer's suggested edit, the
+      // message's wording maybe, is followed as it is, however long that makes it.
+      const skip = [...(this.s.patches[p.id]?.revision !== undefined ? ["unknownReviewer"] : []), ...(this.s.patches[p.id]?.review?.comments.some((c) => c.kind === "suggested edit") ? ["bodyLength"] : [])];
+      if (lint) lints.push({ job: lint, what: `the commit message of ${p.sha.slice(0, 12)}`, ...(skip.length ? { skip } : {}) });
       else pending = true;
     }
     const report = this.rep<InvestigateReport & AddressReviewReport>(author);
@@ -1868,7 +1870,7 @@ class Planner {
       }
     }
     if (pending) return;
-    const found = lints.flatMap(({ job, what, skip }) => this.out<{ violations: { rule: string; line?: number; text: string }[] }>(job).violations.filter((v) => v.rule !== skip).map((v) => ({ ...v, what, job })));
+    const found = lints.flatMap(({ job, what, skip }) => this.out<{ violations: { rule: string; line?: number; text: string }[] }>(job).violations.filter((v) => !skip?.includes(v.rule)).map((v) => ({ ...v, what, job })));
     const exhausted = this.roundsSinceStart(item.id, "lint") >= LINT_ROUNDS && !this.view.byKey.has(`author:${item.id}${e}:lint:${author.job}`);
     // After its rounds, a text a little long isn't worth asking you: it goes on as it is, for you to trim in review.
     const violations = exhausted ? found.filter((v) => !SOFT_LINT_RULES.includes(v.rule)) : found;

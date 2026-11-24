@@ -4824,6 +4824,25 @@ describe("9. review comments", () => {
     assert.ok(!sc.state().needsUser.some((n) => n.key.startsWith("follow-up-bug:")));
   });
 
+  it("lets a commit message a reviewer's suggested edit made long stay long", () => {
+    const sc = inReview();
+    const comment = { id: 7, author: "smaug", text: "Something like this would be clearer: > a longer paragraph", done: false };
+    sc.complete("poll:0", { output: polled("needs-revision", [comment], "blocking") });
+    const [classify] = sc.settle();
+    sc.complete(classify, { report: { comments: [{ id: 7, kind: "suggested edit", impliesChange: true }], feedback: [] } });
+    const [address] = sc.settle();
+    const job = sc.complete(address, { report: { state: "addressed", summary: "s", commits: [sha("7")], replies: [], feedback: [] } });
+    sc.settle();
+    sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101 })) });
+    sc.settle();
+    sc.complete(`msg:p-test-a:${sha("7")}`, { output: "m" });
+    sc.settle();
+    sc.complete(`lint:p-test-a:${sha("7")}`, { output: { ok: false, violations: [{ rule: "bodyLength", text: "body has 12 lines, max 8" }] } });
+    const keys = sc.settle();
+    assert.ok(!keys.some((k) => k.startsWith("author:i-test-a:lint:")), keys.join(", "));
+    assert.ok(keys.includes(`review:p-test-a:${job}`), keys.join(", "));
+  });
+
   it("classifies new comments, the author addresses them first, then the stack is rewritten and you resubmit", () => {
     const sc = inReview();
     const comment = { id: 7, author: "smaug", file: "a/test_a.js", line: 3, length: 1, text: "Use waitForCondition", done: false };
