@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { delivered, sendToInbox } from "./inbox.ts";
 
-test("the hook hands a session its new messages once, after a tool call, and records when", () => {
+test("the hook hands a session its new messages once, after a tool call, and counts them delivered after the next one", () => {
   const state = mkdtempSync(join(tmpdir(), "inbox-"));
   try {
     const hook = (session: string) => execFileSync(process.execPath, [join(import.meta.dirname, "inbox.ts"), state], { input: JSON.stringify({ session_id: session, hook_event_name: "PostToolUse" }) }).toString();
@@ -15,9 +15,10 @@ test("the hook hands a session its new messages once, after a tool call, and rec
     const out = JSON.parse(hook("s-1"));
     assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse");
     assert.match(out.hookSpecificOutput.additionalContext, /^A message from the user, sent while you were working:\nAlso check macOS\./);
+    assert.ok(!delivered(state, "s-1").has("c1"), "not yet: handed over with what may be its last tool call");
     assert.equal(hook("s-1"), "", "once");
     assert.equal(hook("s-2"), "", "another session's");
-    assert.ok(delivered(state, "s-1").has("c1"));
+    assert.ok(delivered(state, "s-1").has("c1"), "a tool call after it");
   } finally {
     rmSync(state, { recursive: true, force: true });
   }

@@ -881,7 +881,7 @@ describe("4. investigate and fix", () => {
     const key = started.find((k) => k.includes(":message:"))!;
     assert.equal(key, "author:i-test-a:message:c1");
     assert.equal(sc.plan(key).agent?.sessionId, run.sessionId);
-    assert.match(sc.plan(key).agent?.message ?? "", /^A message from the user, sent while you were working, that reached you only now:\nAlso check macOS\.\n\nDo what it says/);
+    assert.match(sc.plan(key).agent?.message ?? "", /^A message from the user, sent while you were working, that reached you only as your run ended, or not at all:\nAlso check macOS\.\n\nDo what it says/);
     sc.complete(key, { report: fixed(["c1"]) });
     assert.ok(!sc.settle().some((k) => k.includes(":message:")), "once");
   });

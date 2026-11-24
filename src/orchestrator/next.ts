@@ -1471,7 +1471,7 @@ class Planner {
         item,
         `author:${item}${this.itemEpoch(item)}:message:${pending[0].msg}`,
         "continue",
-        `${one ? "A message" : "Messages"} from the user, sent while you were working, that reached you only now:\n${pending.map((m) => m.text).join("\n\n")}\n\nDo what ${one ? "it says" : "they say"}, amending your commit if your fix changes, then end with the JSON report again. If you think ${one ? "it is" : "they are"} wrong, don't do it: leave your commits as they are and say why in \`disagreement\`.`,
+        `${one ? "A message" : "Messages"} from the user, sent while you were working, that reached you only as your run ended, or not at all:\n${pending.map((m) => m.text).join("\n\n")}\n\nDo what ${one ? "it says" : "they say"}, amending your commit if your fix changes, then end with the JSON report again. If you think ${one ? "it is" : "they are"} wrong, don't do it: leave your commits as they are and say why in \`disagreement\`.`,
       );
     }
   }
