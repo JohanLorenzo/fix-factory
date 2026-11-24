@@ -44,6 +44,7 @@ function loadPage(visibilityState: "visible" | "hidden", fields: Field[] = []) {
       }
     },
     fetch(url: string, init: { body: string; keepalive?: boolean }) {
+      if (url === "/api/pending") return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
       sent.push({ url, body: JSON.parse(init.body), keepalive: init.keepalive });
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
     },

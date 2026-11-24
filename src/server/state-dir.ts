@@ -2,7 +2,7 @@
 // and commands.jsonl appended to.
 import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
-import { appendCommand, type CommandInput } from "../state/commands.ts";
+import { appendCommand, loadCursor, readCommands, type CommandInput } from "../state/commands.ts";
 import { listRequests, readEventsFrom, tailEvents } from "../state/events.ts";
 import { foldEvents } from "../state/fold.ts";
 import { checkId } from "../state/jsonl.ts";
@@ -183,5 +183,10 @@ export class StateDirCommandSink implements CommandSink {
   }
   append(command: CommandInput): void {
     appendCommand(this.stateDir, command);
+  }
+  pending(): object[] {
+    return readCommands(this.stateDir, loadCursor(this.stateDir))
+      .commands.filter((c) => c.cmd !== "presence")
+      .map(({ id: _id, v: _v, t: _t, ...rest }) => rest);
   }
 }

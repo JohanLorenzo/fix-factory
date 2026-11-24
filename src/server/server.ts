@@ -445,6 +445,10 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
     if (path === "/fragments/strip") {
       return send(res, 200, "text/html; charset=utf-8", renderStrip(opts.state.listRequests(), ctx(req)).value);
     }
+    // What the page shows as sent: clicked, not run yet.
+    if (path === "/api/pending") {
+      return send(res, 200, "application/json", JSON.stringify(opts.sink.pending?.() ?? []));
+    }
     if (path === "/fragments/on-try") {
       return send(res, 200, "text/html; charset=utf-8", renderOnTry(opts.state.listRequests()).value);
     }

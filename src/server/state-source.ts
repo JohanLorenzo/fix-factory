@@ -21,6 +21,8 @@ export interface StateSource {
 // which adds id, v and t.
 export interface CommandSink {
   append(command: CommandInput): void;
+  // The commands sent that the orchestrator hasn't run yet, without their id, v and t.
+  pending?(): object[];
 }
 
 export class MemoryStateSource implements StateSource {

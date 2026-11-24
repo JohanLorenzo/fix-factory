@@ -18,7 +18,59 @@
         e.status = r.status;
         throw e;
       }
+      // What it put on the page may hold buttons you clicked that haven't run yet.
+      setTimeout(refreshPending, 0);
       return r.text();
+    });
+  }
+
+  // The commands you sent that the orchestrator hasn't run yet: their buttons say "Sent" until it has (it can take a
+  // few seconds, and a refresh in between would give the button back). Forms with text you type stay usable.
+  var pendingCommands = [];
+  var pendingSeq = 0;
+  function refreshPending() {
+    var s = ++pendingSeq;
+    return fetch("/api/pending", { headers: { Accept: "application/json" } })
+      .then(function (r) {
+        return r.ok ? r.json() : [];
+      })
+      .then(function (list) {
+        if (s !== pendingSeq) return;
+        pendingCommands = list;
+        markSent();
+      }, function () {});
+  }
+  function isPending(c) {
+    return pendingCommands.some(function (p) {
+      return Object.keys(c).every(function (k) {
+        return JSON.stringify(p[k]) === JSON.stringify(c[k]);
+      });
+    });
+  }
+  function markSent() {
+    document.querySelectorAll("form.cmd").forEach(function (form) {
+      if (form.querySelector("input[type=text], textarea:not([hidden])")) return;
+      var button = form.querySelector("button");
+      if (!button || button.dataset.copy) return;
+      var inputs = form.querySelectorAll("input[name=command]");
+      var sent = inputs.length > 0 && Array.prototype.every.call(inputs, function (i) {
+        try {
+          return isPending(JSON.parse(i.value));
+        } catch (e) {
+          return false;
+        }
+      });
+      if (sent && button.dataset.sent === undefined) {
+        button.dataset.sent = button.textContent;
+        button.style.minWidth = button.offsetWidth + "px";
+        button.textContent = "Sent";
+        button.disabled = true;
+      } else if (!sent && button.dataset.sent !== undefined) {
+        button.textContent = button.dataset.sent;
+        delete button.dataset.sent;
+        button.style.minWidth = "";
+        button.disabled = false;
+      }
     });
   }
 
@@ -442,7 +494,8 @@
         var dismissed = /"cmd":"dismiss"/.test((form.querySelector("input[name=command]") || {}).value || "");
         var flag = dismissed && form.closest("[data-key]");
         if (flag) flag.remove();
-        else if (button) say(button, "Sent", 3000);
+        else if (button && form.querySelector("input[type=text], textarea:not([hidden])")) say(button, "Sent", 3000);
+        else if (button) refreshPending();
         flushPending();
       })
       .catch(function (e) {
@@ -688,4 +741,5 @@
     });
   }
   connect();
+  refreshPending();
 })();

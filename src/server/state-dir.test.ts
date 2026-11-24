@@ -203,4 +203,14 @@ describe("StateDirCommandSink", () => {
     assert.match(commands[0].id, /^c-/);
     assert.match(readFileSync(join(stateDir, "commands.jsonl"), "utf8"), /"visible":true/);
   });
+
+  it("lists the commands the orchestrator hasn't run yet, without presence", () => {
+    const sink = new StateDirCommandSink(stateDir);
+    assert.deepEqual(sink.pending(), []);
+    sink.append({ cmd: "dismiss", request: "r-a", key: "k1" });
+    writeFileSync(join(stateDir, "commands.cursor.json"), JSON.stringify({ offset: readFileSync(join(stateDir, "commands.jsonl")).length }));
+    sink.append({ cmd: "presence", visible: true });
+    sink.append({ cmd: "dismiss", request: "r-a", key: "k2" });
+    assert.deepEqual(sink.pending(), [{ cmd: "dismiss", request: "r-a", key: "k2" }]);
+  });
 });
