@@ -106,7 +106,7 @@ export function renderMain(requests: RequestState[], ctx: RenderContext): Html {
   const finished = byCreation.filter((r) => sectionOf(r) === "finished").sort((a, b) => (b.finishedAt ?? b.updatedAt).localeCompare(a.finishedAt ?? a.updatedAt));
   return html`<form class="ask cmd joined" method="post" action="/api/commands">${commandFields([{ cmd: "tell-factory" }], "/")}<textarea class="oneline" name="text" required rows="1" placeholder="New request, or more for an active one: tell the factory… (e.g. “burn down dom/base/test”, or “Lando was down this morning, re-push what failed”)"></textarea><button class="btn">Send</button></form>
 
-  ${renderRecentPushes(requests)}
+  ${renderOnTry(requests)}
 
   ${queued.length ? html`<h2>Queued requests <span class="count">${queued.length}</span></h2>
   <div class="simple" id="section-queued">${queued.map(
@@ -126,6 +126,11 @@ export function renderMain(requests: RequestState[], ctx: RenderContext): Html {
     (r) =>
       html`<div class="row" data-request="${r.id}" data-section="finished"><span class="grow"><b>${requestName(r)}</b> <span class="sub">· ${routeOutcome(r)}</span></span>${requestCost(r) > 0 ? html`<a class="cost" href="${profileUrl(ctx, r.id)}" target="_blank" rel="noopener" title="What its agents cost: its profile">${formatCost(requestCost(r))}</a>` : null}</div>`,
   )}</div>` : null}` : null}`;
+}
+
+// Its own box, refreshed on every change: a request's refresh redraws only that request.
+export function renderOnTry(requests: RequestState[]): Html {
+  return html`<div id="on-try">${renderRecentPushes(requests)}</div>`;
 }
 
 // The pushes still running, one line each: what's on try right now, and which request it's for.

@@ -239,6 +239,14 @@
       if (strip) strip.replaceWith(parse(text));
     });
   }
+  // What's on try now: pushes of several requests, so no request's refresh redraws it.
+  function refreshOnTry() {
+    if (!document.getElementById("on-try")) return;
+    return fetchText("/fragments/on-try").then(function (text) {
+      var box = document.getElementById("on-try");
+      if (box) box.replaceWith(parse(text));
+    });
+  }
 
   // Refreshes held while you typed, once you're done: you left the field, or sent it (which leaves focus there).
   function flushPending() {
@@ -676,6 +684,7 @@
     source.addEventListener("changed", function (event) {
       scheduleRefresh(JSON.parse(event.data));
       refreshStrip();
+      refreshOnTry();
     });
   }
   connect();

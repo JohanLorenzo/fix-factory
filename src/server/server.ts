@@ -14,7 +14,7 @@ import { commandsFromForm, validateCommand } from "./commands.ts";
 import { conversationOf, jobUrl, renderActivity, type Activity } from "./pages/activity.ts";
 import { AGENT_PATH, enterBugUrl, type RenderContext } from "./pages/common.ts";
 import { readFeedback, renderFeedback } from "./pages/feedback.ts";
-import { renderMain, renderOverview, renderStrip } from "./pages/overview.ts";
+import { renderMain, renderOnTry, renderOverview, renderStrip } from "./pages/overview.ts";
 import { renderRequest } from "./pages/request.ts";
 import { buildRequestProfile } from "./request-profile.ts";
 import type { NetEntry } from "../lib/netlog.ts";
@@ -443,6 +443,9 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
     }
     if (path === "/fragments/strip") {
       return send(res, 200, "text/html; charset=utf-8", renderStrip(opts.state.listRequests(), ctx(req)).value);
+    }
+    if (path === "/fragments/on-try") {
+      return send(res, 200, "text/html; charset=utf-8", renderOnTry(opts.state.listRequests()).value);
     }
     if (path === "/events") {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
