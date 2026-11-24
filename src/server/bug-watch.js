@@ -85,11 +85,35 @@
   function record(m) {
     remove([m.key]);
     return post("/api/commands", { cmd: "set-bug", request: m.request, patch: m.patch, bug: m.bug }).then(function () {
-      // A page showing its patch (stack-viewer's) says so there, cancelling the event; otherwise a notice.
-      var shown = !window.dispatchEvent(new CustomEvent("ff-bug-recorded", { cancelable: true, detail: { request: m.request, patch: m.patch, bug: m.bug } }));
-      if (!shown) notice(m, m.bug);
+      // A page showing its patch (stack-viewer's) says so there, cancelling the event: this one, or another of the
+      // factory's tabs, which any of them may have found it for. Otherwise a notice, here.
+      if (shownHere(m)) return;
+      var id = m.key + "\n" + Date.now();
+      var answered = false;
+      var wait = function (e) {
+        if (e.data && e.data.shown === id) answered = true;
+      };
+      if (channel) {
+        channel.addEventListener("message", wait);
+        channel.postMessage({ recorded: id, request: m.request, patch: m.patch, bug: m.bug });
+      }
+      setTimeout(function () {
+        if (channel) channel.removeEventListener("message", wait);
+        if (!answered) notice(m, m.bug);
+      }, channel ? SHOWN_MS : 0);
     });
   }
+  function shownHere(m) {
+    return !window.dispatchEvent(new CustomEvent("ff-bug-recorded", { cancelable: true, detail: { request: m.request, patch: m.patch, bug: m.bug } }));
+  }
+  // The factory's tabs, for a bug one of them recorded: the one showing its patch says so.
+  var SHOWN_MS = 500;
+  var channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("ff-bug-recorded") : null;
+  if (channel)
+    channel.addEventListener("message", function (e) {
+      var d = e.data;
+      if (d && d.recorded && shownHere(d)) channel.postMessage({ shown: d.recorded });
+    });
 
   // "Bug N recorded for <title>", with a field to give the right number instead, and a close button. One at a time: the
   // next replaces it, and it goes after a minute, unless the pointer is on it or you're typing the right number.
