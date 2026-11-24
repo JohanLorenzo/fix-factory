@@ -407,6 +407,7 @@ export interface ItemView {
   // title, not position, so dropping a commit doesn't move the others to another patch. A run not imported: positions.
   patchIds?: Record<JobId, PatchId[]>;
   latestPatchIds?: PatchId[]; // its latest imported run's
+  redoneBecause?: string; // what you said redoing it (redo-step), for what its next runs plan
   investigation?: InvestigateReport; // the latest investigate-and-fix report: cause, evidence, reproduction
 }
 

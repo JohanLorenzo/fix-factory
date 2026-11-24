@@ -948,15 +948,17 @@ class Planner {
       return;
     }
     const e = this.annotationsEpoch();
+    const told = item.redoneBecause ? ` The user redid this step saying: “${item.redoneBecause}”: the pushes follow that.` : "";
     const planned = this.planPushes(
       `plan:unskip${e}`,
       {
         // test-verify-path (bug 2086055): test-verify of every test under the path, in chunks sized to it; --rebuild applies
         // to a whole push, so it goes in one of its own.
-        goal: `reproduce the failures hidden by the flakiness skip-ifs of ${this.s.folder} that the DEBUG commit removes, and find the folder's tests that fail test-verify: besides the push for the skip-ifs' failures, plan a separate push of \`-q "'test-verify-path"\` with ${this.s.folder} as its only path and no \`--rebuild\` (each test-verify-path task verifies every test under the path, the un-skipped ones too; it needs no \`--full\`)`,
+        goal: `reproduce the failures hidden by the flakiness skip-ifs of ${this.s.folder} that the DEBUG commit removes, and find the folder's tests that fail test-verify: besides the push for the skip-ifs' failures, plan a separate push of \`-q "'test-verify-path"\` with ${this.s.folder} as its only path and no \`--rebuild\` (each test-verify-path task verifies every test under the path, the un-skipped ones too; it needs no \`--full\`).${told}`,
         failuresFile: dataPath(this.config, this.s.id, "annotations.json"),
         initialPushFile: dataPath(this.config, this.s.id, "no-initial-push.json"),
-        branch: wt.branch,
+        // The DEBUG commit itself: its author may have made it on a branch of its own, not the worktree's.
+        branch: debug,
         worktree: wt.path,
         base: this.config.baseRef,
         since: "",
@@ -965,6 +967,12 @@ class Planner {
       (i, count) => `unskip${e.replaceAll("@", "-")}${count === 1 ? "" : `-${i + 1}`}`,
       wt.path,
     );
+    // The un-skip pushes of an earlier time (you redid it) still waiting for you: what this plan makes replaces them.
+    const plan = this.view.byKey.get(`plan:unskip${e}`)?.[0];
+    for (const id of Object.keys(this.s.pushes).filter((x) => x.startsWith("unskip"))) {
+      const dry = this.view.byKey.get(`dry-run:${id}`)?.[0];
+      if (plan && dry && dry.startedAt < plan.startedAt && this.s.needsUser.some((n) => n.key === `approve-push:${id}`)) this.event(this.ev("try-declined", { push: id, text: "replaced: the un-skip step was redone", by: "factory" }));
+    }
     if (!planned) return;
     if (planned.made.every((id) => this.s.pushes[id]?.rev)) setStep("work list");
   }

@@ -277,12 +277,12 @@ describe("2. first signal", () => {
     assert.deepEqual(sc.settle(), []);
     assert.equal(sc.state().items["i-annotations"].state, "reviewed");
     const plan = sc.plan("plan:unskip");
-    assert.equal(plan.agent?.vars?.branch, `${ID}-signal`);
+    assert.equal(plan.agent?.vars?.branch, sha("2"), "its DEBUG commit, whatever branch its author made it on");
     assert.equal(plan.agent?.vars?.failuresFile, "/state/requests/r-20261015-test/data/annotations.json");
 
     sc.complete("plan:unskip", { report: { pushes: [{ purpose: "reproduce", tryArgs: ["fuzzy", "-q", "xpcshell"], rebuild: 10 }], feedback: [] } });
     assert.deepEqual(sc.settle(), ["dry-run:unskip"]);
-    assert.deepEqual(sc.plan("dry-run:unskip").cli?.args, ["dry-run", "--cwd", `/wt/${ID}-signal`, "--ref", `${ID}-signal`, "--pending", `/state/requests/${ID}/data/pending-unskip.json`, "--", "fuzzy", "-q", "xpcshell", "--rebuild", "10"], "its rebuild count, which its arguments didn't say");
+    assert.deepEqual(sc.plan("dry-run:unskip").cli?.args, ["dry-run", "--cwd", `/wt/${ID}-signal`, "--ref", sha("2"), "--pending", `/state/requests/${ID}/data/pending-unskip.json`, "--", "fuzzy", "-q", "xpcshell", "--rebuild", "10"], "its rebuild count, which its arguments didn't say");
     sc.complete("dry-run:unskip", { output: { command: ["./mach", "try", "fuzzy", "-q", "xpcshell"], taskCount: 40, tasks: [], tryTaskConfig: {}, commits: ["c2", "c1"], warnings: ["artifact push"] } });
     sc.settle();
     assert.deepEqual(sc.open(), ["approve-push:unskip"]);
@@ -404,7 +404,7 @@ describe("2. first signal", () => {
     assert.ok(["left as-is", "fixed", "handed back", "landed"].includes(closed), closed);
     const steps = sc.of("step").length;
 
-    sc.add({ type: "item-state", request: ID, item: "i-annotations", state: "not started", detail: "redone with today's skip-ifs" });
+    sc.add({ type: "item-state", request: ID, item: "i-annotations", state: "not started", detail: "Keep the tsan skip; no wayland" });
     // A fresh worktree: the first one is as old as the request.
     assert.ok(sc.settle().includes("wt:signal@1"));
     sc.complete("wt:signal@1", { output: { name: `${ID}-signal-1`, path: `/wt/${ID}-signal-1`, branch: `${ID}-signal-1` } });
@@ -421,7 +421,8 @@ describe("2. first signal", () => {
     assert.equal(JSON.parse(author.files![0].content).length, 2);
     sc.complete("author:i-annotations@1:initial", { report: { debug: sha("9"), summary: "un-skip", feedback: [] } });
     assert.ok(sc.settle().includes("plan:unskip@1"));
-    assert.equal(sc.plan("plan:unskip@1").agent?.vars?.branch, `${ID}-signal-1`);
+    assert.equal(sc.plan("plan:unskip@1").agent?.vars?.branch, sha("9"));
+    assert.match(String(sc.plan("plan:unskip@1").agent?.vars?.goal ?? ""), /The user redid this step saying: “Keep the tsan skip; no wayland”/);
     sc.complete("plan:unskip@1", { report: { pushes: [{ purpose: "reproduce", tryArgs: ["fuzzy", "-q", "xpcshell"], rebuild: 10 }], feedback: [] } });
     assert.ok(sc.settle().includes("dry-run:unskip-1"));
     sc.complete("dry-run:unskip-1", { output: { command: ["./mach", "try", "fuzzy"], taskCount: 4, tasks: [], tryTaskConfig: {}, commits: [sha("9")], warnings: [] } });
