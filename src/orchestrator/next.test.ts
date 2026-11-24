@@ -2593,7 +2593,7 @@ describe("6. verify on try", () => {
     assert.deepEqual([sc.state().patches["p-test-b"].sha, sc.state().patches["p-test-b"].worktree], [inStack.sha, inStack.worktree]);
     const n = sc.state().needsUser.find((x) => x.key === `disowned:${push}:i-test-b`)!;
     assert.equal(n.action, "Its author says these try failures aren't its patch's");
-    assert.match(n.detail ?? "", /z\/test_z.js on linux: submenu closed .* its author: Not mine/);
+    assert.match(n.detail ?? "", /^- z\/test_z.js on linux: submenu closed.*\n\nIts author: Not mine/s);
   });
 
   it("a push whose only failures are pre-existing or infra passes, and the request moves on", () => {

@@ -3425,7 +3425,7 @@ class Planner {
         const [disowned, theirs] = disowns(late) ? [late, cells] : disowns(early) ? [early, earlyTriage ? cells.filter((c) => toldCells.has(`${c.test} ${c.config}`)) : cells] : [undefined, []];
         if (final && disowned && theirs.length && !this.view.done.has(`disowned:${push}:${item}`)) {
           const rep = this.rep<{ summary?: string; disagreement?: string }>(disowned);
-          this.raise(`disowned:${push}:${item}`, { action: "Its author says these try failures aren't its patch's", detail: `${lines(theirs).join(" ").slice(0, 400)} · its author: ${(rep.disagreement ?? rep.summary ?? "").slice(0, 500)}`, job: disowned.job, item });
+          this.raise(`disowned:${push}:${item}`, { action: "Its author says these try failures aren't its patch's", detail: `${lines(theirs).join("\n")}\n\nIts author: ${rep.disagreement ?? rep.summary ?? ""}`, job: disowned.job, item });
         }
       }
       this.itemsFromTriage(report);

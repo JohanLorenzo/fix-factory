@@ -187,6 +187,8 @@ export function flagControls(r: RequestState, n: NeedsUser, ctx: RenderContext):
       return buttons(talk, commandButton(r.id, { cmd: "dismiss", key: n.key }, "Go ahead with its patch", back, false, "Its patch goes on as it is, the question left unanswered"), handBack);
     case "disagrees":
       return buttons(talk, commandButton(r.id, { cmd: "dismiss", key: n.key }, "Go ahead with its patch", back, false, "Its patch goes on to critical review as it is"), handBack);
+    case "disowned":
+      return buttons(commandButton(r.id, { cmd: "dismiss", key: n.key }, "Its author is right", back, false, "Its patch goes on as it is, these failures not pinned on it"), talk);
     case "recovery":
     case "other":
       break;

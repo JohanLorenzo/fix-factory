@@ -167,6 +167,12 @@ export function flagAsk(r: RequestState, i: ItemView, n: NeedsUser): Html {
       return html`<p>Its author leaves this to you:</p>${detail}<p>Answer it (its author gets your answer), go ahead with its patch as it is, or close it (if you took care of it yourself).</p>`;
     case "disagrees":
       return html`<p>Its author didn't do what you asked:</p>${detail}<p>Tell it again, go ahead with its patch as it is, or close it (if you took care of it yourself).</p>`;
+    case "disowned": {
+      // The failures, one per line, then its author's answer (earlier flags had both on one line).
+      const [failures, said] = n.detail.split(/\n\nIts author: | · its author: /);
+      const list = failures.split(/\n|\s(?=- \S+ on )/).map((l) => l.replace(/^- /, ""));
+      return html`<p>The triage of its try push pins these failures on its patch:</p><ul class="findings">${list.map((l) => html`<li>${linkify(l, i.group.tests)}</li>`)}</ul><p>Its author left its commits as they were, and says:</p>${md(said ?? "", i.group.tests, itemFileLink(r.id, i.id))}<p>If its author is right, its patch goes on as it is; else tell it what to fix.</p>`;
+    }
     case "take-it":
       return html`${detail}<p>Fix it anyway, or leave it to them: the factory then stops working on this test.</p>`;
     default:
