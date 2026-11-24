@@ -169,8 +169,13 @@ export interface PolledComment extends InlineComment {
   replyTo?: number;
 }
 
+// How a poll reads a revision: a result read otherwise (an older version of this file) is read again, unmodified or not.
+// 2: an inline comment ticked Done is done only once a newer diff came.
+export const POLL_READING = 2;
+
 export interface PollResult {
   revision: number;
+  reading?: number; // POLL_READING when read
   phid: string;
   title: string;
   author?: string; // who submitted it: your own comments aren't review comments
@@ -232,7 +237,7 @@ export async function poll(revisions: number[], conduit: Conduit = makeConduit()
   if (missing.length) {
     throw new Error(`not found: ${missing.map((id) => "D" + id).join(", ")}`);
   }
-  const kept = new Map(previous.filter((p) => p.modified !== undefined && all.some((r) => r.id === p.revision && r.fields.dateModified === p.modified)).map((p) => [p.revision, p]));
+  const kept = new Map(previous.filter((p) => p.modified !== undefined && p.reading === POLL_READING && all.some((r) => r.id === p.revision && r.fields.dateModified === p.modified)).map((p) => [p.revision, p]));
   const changed = revisions.filter((id) => !kept.has(id));
   if (changed.length === 0) return revisions.map((id) => kept.get(id)!);
   const fresh = await pollChanged(changed, all.filter((r) => changed.includes(r.id)), all, conduit);
@@ -272,6 +277,7 @@ async function pollChanged(revisions: number[], revs: any[], all: any[], conduit
   return revisions.map((id) => {
     const r = byId.get(id);
     const inlines = (txnsByRev.get(id) ?? []).filter((t) => t.type === "inline");
+    const latestDiff: number | undefined = latest.get(r.phid)?.id;
     const idOfPhid = new Map<string, number>();
     for (const t of inlines) for (const c of t.comments) idOfPhid.set(c.phid, c.id);
     const comments: PolledComment[] = [];
@@ -286,7 +292,9 @@ async function pollChanged(revisions: number[], revs: any[], all: any[], conduit
           line: f.line,
           length: f.length,
           text: stripBadge(c.content.raw),
-          done: Boolean(f.isDone),
+          // Done only once a diff came after the one it's on: a reviewer can tick Done on their own comment as they
+          // accept (r=me but see comment), before anyone answered it.
+          done: Boolean(f.isDone) && f.diff?.id !== undefined && latestDiff !== undefined && f.diff.id !== latestDiff,
         };
         // suggestionText alone is not a signal: it is pre-filled with the original line.
         if (f.hasSuggestion) comment.suggestion = f.suggestionText;
@@ -337,6 +345,7 @@ async function pollChanged(revisions: number[], revs: any[], all: any[], conduit
       ...(closed && reopened > closed ? { reopenedAt: new Date(reopened * 1000).toISOString() } : {}),
       ...(idOfRev.has(parentOf.get(r.phid) ?? "") ? { parent: idOfRev.get(parentOf.get(r.phid)!) } : {}),
       modified: r.fields.dateModified,
+      reading: POLL_READING,
     };
   });
 }

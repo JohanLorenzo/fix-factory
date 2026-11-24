@@ -241,3 +241,15 @@ test("calls Phabricator as the factory, versioned by its latest commit's time, w
   assert.equal(userAgent(() => "20261124081627"), "fix-factory/20261124081627 (Firefox test-fix automation)");
   assert.match(userAgent(), /^fix-factory\/\d{14} \(Firefox test-fix automation\)$/);
 });
+
+test("poll: an inline comment ticked Done on the diff Phabricator has now still waits: nobody answered it with a new diff", async () => {
+  const recorded = recordedConduit();
+  // Its reviewer ticked Done on it as they accepted ("r=me but see comment"): on the latest diff, 1404076.
+  const onLatest: Conduit = async (method, params) => {
+    const out = (await recorded(method, params)) as { data: { type?: string; comments?: { id: number }[]; fields?: { diff?: { id: number } } }[] };
+    if (method !== "transaction.search") return out;
+    return { ...out, data: out.data.map((t) => (t.type === "inline" && t.comments?.some((c) => c.id === 1767043) ? { ...t, fields: { ...t.fields, diff: { ...t.fields?.diff, id: 1404076 } } } : t)) };
+  };
+  const [d333041] = await poll([333041, 329684], onLatest);
+  assert.equal(d333041.comments.find((c) => c.id === 1767043)?.done, false);
+});
