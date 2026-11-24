@@ -104,6 +104,9 @@ describe("pages", () => {
     assert.doesNotMatch(alone, /<!--fold-->|data-request=/);
     const cookie = `opened=${encodeURIComponent(encodeURIComponent(`r-20261005-newtab ${decodeURIComponent(src[2])}`))}`;
     assert.ok((await (await fetch(`${base}/fragments/requests/r-20261005-newtab?open=1`, { headers: { cookie } })).text()).includes(alone));
+    // What the tab asking has open wins over the cookie, which another tab may have written.
+    const closedHere = await (await fetch(`${base}/fragments/requests/r-20261005-newtab?open=1`, { headers: { cookie, "x-opened": "" } })).text();
+    assert.ok(!closedHere.includes(alone));
     // Told the folds on the way to it (none here), the same, without rendering the others' contents.
     assert.equal(await (await fetch(`${base}${src[1]}?within=`)).text(), alone);
     assert.equal((await fetch(`${base}/fragments/requests/r-20261005-newtab/folds/nope`)).status, 404);

@@ -19,6 +19,7 @@ function loadPage(visibilityState: "visible" | "hidden", fields: Field[] = []) {
   let reloads = 0;
   const document = {
     visibilityState,
+    cookie: "",
     body: { dataset: { boot: "1" } },
     activeElement: null as Field | null,
     documentElement: { style: { setProperty() {} } },

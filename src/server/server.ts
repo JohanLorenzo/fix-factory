@@ -318,10 +318,13 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
   }
   const allowedOrigin = profilerOrigin;
 
-  // What the page had open, from the cookie client.js keeps ("r <request>" and "<request> <fold>", comma-separated).
+  // What the page had open ("r <request>" and "<request> <fold>", comma-separated): for a fragment, what its tab
+  // sends (X-Opened); for a page, the cookie client.js keeps, which every tab writes.
   function openedOf(req: IncomingMessage): { requests: string[]; folds: Map<string, Set<string>> } {
+    const header = req.headers["x-opened"];
     const cookie = /(?:^|;\s*)opened=([^;]*)/.exec(req.headers.cookie ?? "")?.[1];
-    const keys = cookie ? decodeURIComponent(cookie).split(",").filter(Boolean).map(decodeURIComponent) : [];
+    const text = typeof header === "string" ? header : cookie ? decodeURIComponent(cookie) : "";
+    const keys = text.split(",").filter(Boolean).map(decodeURIComponent);
     const folds = new Map<string, Set<string>>();
     for (const k of keys.filter((x) => !x.startsWith("r "))) {
       const [request, ...fold] = k.split(" ");

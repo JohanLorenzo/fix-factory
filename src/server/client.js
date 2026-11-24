@@ -9,8 +9,10 @@
     return t.content;
   }
 
+  // What this tab has open goes with each fragment it asks for: the cookie, for a reload, is shared by every tab on
+  // the factory, and another tab's would open again what you closed here.
   function fetchText(url) {
-    return fetch(url, { headers: { Accept: "text/html" } }).then(function (r) {
+    return fetch(url, { headers: { Accept: "text/html", "X-Opened": openedText() } }).then(function (r) {
       if (!r.ok) {
         var e = new Error(r.statusText);
         e.status = r.status;
@@ -94,15 +96,19 @@
       }
     });
   }
+  function openedText() {
+    return Array.from(opened).map(encodeURIComponent).join(",");
+  }
   function saveOpened() {
     pruneOpened(document);
+    var text = openedText();
+    var hash = text ? "#" + text : "";
     // Only on a change: re-rendered parts call this on every update, and browsers throttle history calls.
-    var hash = opened.size ? "#" + Array.from(opened).map(encodeURIComponent).join(",") : "";
-    if (hash !== location.hash) {
-      history.replaceState(null, "", location.pathname + location.search + hash);
-      // And for the server: a reload then comes with them open, rather than collapsed until this script reopens them.
-      document.cookie = "opened=" + encodeURIComponent(hash.slice(1)) + "; path=/; SameSite=Lax";
-    }
+    if (hash !== location.hash) history.replaceState(null, "", location.pathname + location.search + hash);
+    // And for the server: a reload then comes with them open, rather than collapsed until this script reopens them.
+    // Every time: another tab may have written its own since.
+    var cookie = "opened=" + encodeURIComponent(text);
+    if (document.cookie.split("; ").indexOf(cookie) < 0) document.cookie = cookie + "; path=/; SameSite=Lax";
   }
   function reopenFolds(root) {
     pasteFields(false);
@@ -625,6 +631,16 @@
     else location.reload();
   }
 
+  // A page loaded with a hash (a reload) has what this tab had open; the server rendered the cookie's, maybe another
+  // tab's: what the hash doesn't have closes, but a request's own page keeps it open. Without a hash (a new tab),
+  // the cookie's are adopted.
+  var ownRequest = /^\/requests\/([^/]+)/.exec(location.pathname);
+  document.querySelectorAll("details.req[open], details[data-fold][open]").forEach(function (d) {
+    var key = keyOf(d);
+    if (!key || opened.has(key)) return;
+    if (!location.hash || (ownRequest && key === "r " + decodeURIComponent(ownRequest[1]))) opened.add(key);
+    else d.open = false;
+  });
   reopenFolds(document);
 
   // A connection that went dead without an error (a machine that slept) gets no more events: one silent for
