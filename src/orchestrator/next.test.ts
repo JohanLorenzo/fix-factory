@@ -4287,6 +4287,39 @@ describe("9. a try push of a submitted stack", () => {
     assert.equal(landingState(sc.state(), sc.state().patches["p-test-a"]).accepted, sc.state().patches["p-test-a"].review!.reviewers.every((r) => r.status === "accepted"));
   });
 
+  it("a new patch on top of a submitted stack, changed after your comment, is put in the stack again", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    sc.settle();
+    sc.add({ type: "item-created", request: ID, item: "i-test-c", folder: "a", group: { message: "crash", tests: ["a/test_c.js"], configs: [] } });
+    investigating(sc, "i-test-c");
+    reviewed(sc, "i-test-c", sha("3"), "a/test_c.js", { title: "Bug 33 - Fix test_c, r=smaug.", bug: 33 });
+    const first = sc.view().jobs.find((j) => j.purpose.key.startsWith("append:root:"))!.purpose.key;
+    sc.complete(first, { output: { mapping: { [sha("3")]: sha("9") } } });
+    sc.settle();
+    assert.equal(sc.state().patches["p-test-c"].sha, sha("9"));
+    // Your comment on it, answered with an amended commit.
+    command(sc, { cmd: "comment-fix", patch: "p-test-c", text: "reword it" });
+    const answer = sc.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-c:comment:"))?.purpose.key;
+    assert.ok(answer);
+    const job = sc.complete(answer!, { report: fixed([sha("a")]) });
+    sc.settle();
+    sc.complete(`import:${job}`, { output: imported(sha("a"), "Bug 33 - Fix test_c better, r=smaug.", ["a/test_c.js"], 33) });
+    for (let i = 0; i < 4; i++)
+      for (const k of sc.settle()) {
+        if (k.startsWith("msg:")) sc.complete(k, { output: "m" });
+        else if (k.startsWith("lint:")) sc.complete(k, { output: lintOk });
+        else if (k.startsWith("review:")) sc.complete(k, { report: ok });
+      }
+    const again = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("append:root:"))!;
+    assert.notEqual(again.purpose.key, first, "the stack is rewritten with its new commit");
+    assert.ok(sc.plan(again.purpose.key).cli!.args.join(" ").includes(sha("a")));
+    sc.complete(again.purpose.key, { output: { mapping: { [sha("a")]: sha("b") } } });
+    sc.settle();
+    assert.equal(sc.state().patches["p-test-c"].sha, sha("b"));
+    assert.equal(sc.view().jobs.filter((j) => j.purpose.key.startsWith("append:root:")).length, 2, "once");
+  });
+
   it("new patches on top of a submitted stack: a conflict goes to resolve-conflict, and one flag asks to submit them all", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });

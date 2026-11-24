@@ -4051,11 +4051,15 @@ class Planner {
       if (st.order.every((pid) => this.s.patches[pid].revision !== undefined)) for (const n of this.s.needsUser) if (n.key.startsWith(`submit-new:${st.id}:`)) this.clear(n.key);
       // A group's own new commit counts too: an answer after submission that adds a commit to its submitted one (its other
       // patches rewritten, it waits for review again).
-      const fresh = items.filter((i) => i.state === "reviewed" || i.state === "waiting for review").flatMap(own).filter((p) => !stacked.has(p.id) && p.revision === undefined);
-      if (!fresh.length) continue;
+      const ready = items.filter((i) => i.state === "reviewed" || i.state === "waiting for review").flatMap(own);
+      const fresh = ready.filter((p) => !stacked.has(p.id) && p.revision === undefined);
+      // One of the stack's not submitted yet that its author changed since (your comments on it answered): its commit is
+      // its author's again, until the rewrite puts it in the stack.
+      const amended = ready.filter((p) => st.order.includes(p.id) && p.revision === undefined && p.worktree !== st.worktree);
+      if (!fresh.length && !amended.length) continue;
       const all = [...st.order.map((pid) => this.s.patches[pid]), ...fresh];
       // By their authors' runs, not their shas, which the rewrite changes.
-      const h = shortHash(fresh.map((p) => `${p.id}:${p.item ? this.latestAuthor(p.item)?.job : ""}`)).slice(0, 10);
+      const h = shortHash([...fresh, ...amended].map((p) => `${p.id}:${p.item ? this.latestAuthor(p.item)?.job : ""}`)).slice(0, 10);
       // An earlier attempt's conflict: this one, with the new patches since, stands for it.
       const conflicted = (n: NeedsUser) => n.stack === st.id && n.key.startsWith("failed:") && n.action === "Conflict while adding new patches on top of the stack";
       const key = `append:${st.id}:${h}:v2`;
@@ -4084,7 +4088,7 @@ class Planner {
         if (r.state !== "resolved" || !r.commit) {
           if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: st.worktree, purpose: { stack: st.id } }))) continue;
           // What it fixes the stack does already: its author keeps only what isn't covered, or drops it, as in an assembly.
-          const item = fresh.find((p) => conflict.sha.startsWith(p.sha.slice(0, 12)) || p.sha.startsWith(conflict.sha.slice(0, 12)))?.item;
+          const item = [...fresh, ...amended].find((p) => conflict.sha.startsWith(p.sha.slice(0, 12)) || p.sha.startsWith(conflict.sha.slice(0, 12)))?.item;
           if (r.state === "already fixed" && item) {
             this.clear(`failed:${res.job}`);
             this.resumeAuthor(
@@ -4108,7 +4112,7 @@ class Planner {
       }
       const { id, ...rest } = st;
       this.event(this.ev("stack", { stack: id, ...rest, order: all.map((p) => p.id) }));
-      for (const i of new Set(fresh.map((p) => p.item!))) this.setItem(i, "in stack");
+      for (const i of new Set([...fresh, ...amended].map((p) => p.item!))) this.setItem(i, "in stack");
       // One flag for every patch of the stack not on Phabricator yet: those an earlier one asked for too.
       const unsent = all.filter((p) => this.s.patches[p.id].revision === undefined);
       for (const n of this.s.needsUser) if (n.key.startsWith(`submit-new:${st.id}:`) && n.key !== `submit-new:${st.id}:${h}`) this.clear(n.key);
