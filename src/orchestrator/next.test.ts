@@ -4051,6 +4051,18 @@ describe("10. an answer after submission adding a commit", () => {
     assert.throws(() => sc.complete("author:i-test-a:continue:c-7", { report: fixed([sha("f"), sha("7")], { bugDrafts: [{ commits: [sha("7")], draft }] }) }), (e: Error) => e instanceof InvalidReport && /first commit is on Bug 999/.test(e.message));
   });
 
+  it("puts a commit that's a fix of its own, as you asked, on a bug of its own when its draft says why", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    sc.settle();
+    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "and fail fast, in a new bug" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:continue:c-7";
+    sc.startJob(plan);
+    const draft = { product: "Firefox", component: "General", bugType: "defect", summary: "s", description: "d" };
+    sc.complete("author:i-test-a:continue:c-7", { report: fixed([sha("f"), sha("7")], { bugDrafts: [{ commits: [sha("7")], draft, separateBecause: "You asked for it in a new bug: it changes the harness, not this test." }] }) });
+  });
+
   it("ignores a bug draft its author carried over from an earlier report, naming none of its commits", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });

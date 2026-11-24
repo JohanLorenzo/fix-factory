@@ -339,7 +339,7 @@ export interface InvestigateReport {
   profiles?: { profile: string; finding: string }[]; // the failing jobs' profiles read, and what each shows
   profileGap?: string; // with "needs a try repro": what those profiles lack, and why its commits get it (log or marker)
   commits: string[]; // shas in the agent's worktree, oldest first
-  bugDrafts?: { commits: string[]; draft: BugDraft }[]; // one per bug to file, with the commits it's for
+  bugDrafts?: { commits: string[]; draft: BugDraft; separateBecause?: string }[]; // one per bug to file, with the commits it's for
   bugDraft?: BugDraft; // reports from before 2026-10-23: one draft, for its first commit without a bug
   tryRequest?: string; // a try push it needs: what to run and why; the factory plans it and asks you
   tryCommits?: string[]; // the commits that push carries, oldest first, when not its reported commits

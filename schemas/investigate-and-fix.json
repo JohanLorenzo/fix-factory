@@ -166,6 +166,10 @@
             },
             "description": "The shas, as in commits, of the commits this bug is for."
           },
+          "separateBecause": {
+            "type": "string",
+            "description": "When your first commit is already on a bug: why these commits are a fix of their own, not part of that one (you were asked for them in a bug of their own, or they fix another issue). Without it they share the first commit's bug."
+          },
           "draft": {
             "type": "object",
             "properties": {
