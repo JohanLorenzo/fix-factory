@@ -233,7 +233,7 @@ export type Event =
   | (EventBase & { type: "review-status"; patch: PatchId; revision: number; status: string; reviewers: ReviewerStatus[]; comments: InlineComment[]; diff?: PhabDiff; author?: string; reopenedAt?: Iso; parent?: number })
   | (EventBase & { type: "reply-draft"; patch: PatchId; commentId: number; text: string })
   | (EventBase & { type: "needs-user"; key: string; action: string; detail: string; item?: ItemId; patch?: PatchId; push?: PushId; stack?: string; job?: JobId; bugDraft?: BugDraft })
-  | (EventBase & { type: "user-done"; key: string; byFactory?: true; reorg?: true; text?: string }) // clears a needs-user with the same key; byFactory: the factory found it moot, not your answer; reorg: you copied the moz-phab reorg command; text: what you said with your answer
+  | (EventBase & { type: "user-done"; key: string; byFactory?: true; reorg?: true; dismissed?: true; text?: string }) // clears a needs-user with the same key; byFactory: the factory found it moot, not your answer; dismissed: your dismiss (a question: go ahead with its patch); reorg: you copied the moz-phab reorg command; text: what you said with your answer
   | (EventBase & { type: "command-executed"; command: string; ok: boolean; detail?: string; cmd?: Command["cmd"]; item?: ItemId; job?: JobId })
   | (EventBase & { type: "recovery-plan"; job: JobId; text: string; answer?: string; plan: PlannedCommand[]; cannotDo: string[]; questions: string[] })
   | (EventBase & { type: "note"; text: string });
@@ -567,6 +567,7 @@ export interface RequestState {
   reopened: Record<PatchId, Iso>; // when its revision went from closed (landed) back to open: a backout
   landedAt: Record<PatchId, Iso>; // when a poll first saw its revision closed (landed), until a backout reopens it
   answers: Record<string, string>; // what you said with your answer to a ⚑, by its key (take-it: what its author should do)
+  wentAhead: Record<ItemId, string[]>; // the questions its author asked that you dismissed ("go ahead with its patch"), by their first line
   followUps: string[]; // "<push> <item>": failures you left as follow-ups, which neither go to its author nor hold its patch back
   // Your messages to running agents, with when each got it; one it never got (its run ended first) resumes its session.
   agentMessages: { msg: string; item: ItemId; job: JobId; session: string; text: string; t: Iso; delivered?: Iso }[];

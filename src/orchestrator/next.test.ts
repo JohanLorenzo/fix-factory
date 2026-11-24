@@ -1215,6 +1215,26 @@ describe("4. investigate and fix", () => {
     assert.ok(!sc.open().includes(`question:${job}`), "answered");
   });
 
+  it("an author's later report replaces its earlier question, and one you let its patch go ahead past isn't asked again", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    const question = "Do you want the harness refactor? 6 of its callers would need changes.\n- No\n- Yes";
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1")], { question }) });
+    const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+    command(sc, { cmd: "continue", item: "i-test-a", text: "Study all the callers." });
+    const asked = sc.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-a:continue:"))!;
+    sc.complete(asked.purpose.key, { report: fixed([sha("1")], { question: "Do you want the harness refactor? 6 of its 89 callers finish late." }) });
+    const flags = () => sc.state().needsUser.filter((n) => n.key.startsWith("question:")).map((n) => n.key);
+    assert.deepEqual(flags(), [`question:${asked.job}`], `the earlier run's, question:${first}, is withdrawn`);
+    command(sc, { cmd: "dismiss", key: `question:${asked.job}` });
+    sc.settle();
+    command(sc, { cmd: "continue", item: "i-test-a", text: "Reword the comment." });
+    const again = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("author:i-test-a:continue:"))!;
+    assert.notEqual(again.job, asked.job);
+    sc.complete(again.purpose.key, { report: fixed([sha("2")], { question: "Do you want the harness refactor? 6 of its 89 callers finish late." }) });
+    assert.deepEqual(flags(), [], "you went ahead without it");
+  });
+
   // The author's commit through import and a clean lint; returns the author job.
   function linted(sc: Scenario, author: string, commit: string): string {
     sc.complete(author, { report: fixed([commit]) });

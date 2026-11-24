@@ -664,7 +664,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
         done(false, `${c.key} is answered by its own buttons`);
         break;
       }
-      ev({ type: "user-done", key: c.key });
+      ev({ type: "user-done", key: c.key, dismissed: true });
       done(true);
       break;
     case "cancel-job":

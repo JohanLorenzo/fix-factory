@@ -10,6 +10,7 @@ import type { DryRunResult, WatchLine } from "../cli/try.ts";
 import type { CommandInput } from "../state/commands.ts";
 import type { EventInput } from "../state/events.ts";
 import { sameBugDraft } from "../state/meta-bug.ts";
+import { firstLine } from "../state/fold.ts";
 import type {
   AddressReviewReport,
   Dep,
@@ -496,12 +497,15 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
         const p = Object.values(input.state.patches).find((x) => x.item === item && x.review?.comments.some((c) => c.id === reply.commentId));
         if (p) ev("reply-draft", { patch: p.id, commentId: reply.commentId, text: reply.text.slice(0, 2500) });
       }
+      // Its latest report's question and refusal are the ones that stand: an earlier run's go.
+      for (const n of input.state.needsUser) if (n.item === item && n.job !== job.job && (n.key.startsWith("question:") || n.key.startsWith("disagrees:"))) ev("user-done", { key: n.key, byFactory: true });
       // A refusal of what you told it waits for you.
       if (r.disagreement && YOUR_MESSAGES.includes(job.purpose?.reason ?? "")) {
         ev("needs-user", { key: `disagrees:${job.job}`, action: "Its author disagrees with you", detail: r.disagreement.slice(0, 1000), job: job.job, item });
       }
       // A decision it leaves to you: answered on its group's row, which resumes it.
-      if (r.question) ev("needs-user", { key: `question:${job.job}`, action: "Its author asks you", detail: r.question.slice(0, 1500), job: job.job, item });
+      // Not one you already let its patch go ahead without answering.
+      if (r.question && !(input.state.wentAhead?.[item] ?? []).includes(firstLine(r.question))) ev("needs-user", { key: `question:${job.job}`, action: "Its author asks you", detail: r.question.slice(0, 1500), job: job.job, item });
       if (reported !== "fix verified locally") return;
       const patch = patchId(item, Math.max(0, r.commits.length - 1));
       // Each report says what its commits need now: what an earlier one said and this one doesn't is gone.

@@ -17,6 +17,13 @@ const MAX_REFUSED = 5;
 
 type Review = NonNullable<PatchView["review"]>;
 
+// What a question asks, to know it again: its first sentence ending in "?", else its first line, spaces collapsed.
+export function firstLine(question: string): string {
+  const line = question.trim().split("\n")[0];
+  const asked = /^.*?\?(?=\s|$)/.exec(line)?.[0] ?? line;
+  return asked.replace(/\s+/g, " ").trim();
+}
+
 export function foldEvents(events: readonly Event[]): RequestState {
   if (events.length === 0) {
     throw new Error("foldEvents: no events");
@@ -48,6 +55,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
     followUps: [],
     agentMessages: [],
     answers: {},
+    wentAhead: {},
     patchShas: {},
     pushChanges: {},
     jobs: {},
@@ -456,6 +464,9 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           // Only a copy of the reorg command: other answers to a land ⚑ (the factory's, earlier ones) say nothing of the order.
           const reorg = e.reorg ? /^land:([^:]+):/.exec(e.key)?.[1] : undefined;
           if (reorg && s.stacks[reorg]) s.stacks[reorg].submittedOrder = [...s.stacks[reorg].order];
+          // A question you dismissed: its patch goes ahead, and the same question from a later run of its author isn't asked again.
+          const asked = e.dismissed && e.key.startsWith("question:") ? s.needsUser.find((n) => n.key === e.key) : undefined;
+          if (asked?.item) s.wentAhead[asked.item] = [...(s.wentAhead[asked.item] ?? []), firstLine(asked.detail)];
           s.needsUser = s.needsUser.filter((n) => n.key !== e.key);
           refused = refused.filter((x) => x.key !== e.key);
           if (e.text !== undefined) s.answers[e.key] = e.text;
