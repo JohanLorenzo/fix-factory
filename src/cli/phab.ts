@@ -23,7 +23,7 @@
 // Token: ~/.arcrc. Suggested edits come from transaction.search, which now exposes hasSuggestion and
 // suggestionText, so the changeset AJAX scraping of phab-suggestions.py is no longer needed.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { netLog } from "../lib/netlog.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -51,12 +51,23 @@ export function arcToken(arcrc = join(homedir(), ".arcrc")): string {
   return token;
 }
 
-// Phabricator's CDN answers 429 to one kind of client at a time (Node's TLS connection, then curl's), whatever the
+// The factory's own User-Agent, versioned like a Firefox build id by the time of its latest commit: Phabricator's CDN
+// refuses a bare name/version (curl's and Node's own, among others).
+export function userAgent(commitTime: () => string = factoryCommitTime): string {
+  return `fix-factory/${commitTime()} (Firefox test-fix automation)`;
+}
+function factoryCommitTime(): string {
+  return execFileSync("git", ["-C", join(import.meta.dirname, "../.."), "log", "-1", "--format=%cd", "--date=format-local:%Y%m%d%H%M%S"], { encoding: "utf8", env: { ...process.env, TZ: "UTC" } }).trim();
+}
+let agent: string | undefined;
+const ua = () => (agent ??= userAgent());
+
+// Phabricator's CDN has answered 429 to one kind of client at a time (Node's TLS connection, then curl's), whatever the
 // token, and not to the others: a call refused through one goes through the other, which the next calls use. The body
 // goes on curl's stdin: the token stays out of the process list.
 const curlFetch = ((url: string, init: RequestInit) =>
   new Promise<Response>((resolve, reject) => {
-    const curl = spawn("curl", ["-sS", "--data-binary", "@-", "-H", "content-type: application/x-www-form-urlencoded", "-w", "\n%{http_code}", url]);
+    const curl = spawn("curl", ["-sS", "-A", ua(), "--data-binary", "@-", "-H", "content-type: application/x-www-form-urlencoded", "-w", "\n%{http_code}", url]);
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     curl.stdout.on("data", (c: Buffer) => out.push(c));
@@ -80,7 +91,7 @@ const curlFetch = ((url: string, init: RequestInit) =>
   })) as typeof fetch;
 
 type Client = "curl" | "node";
-const CLIENTS: Record<Client, typeof fetch> = { curl: curlFetch, node: ((url: string, init: RequestInit) => fetch(url, init)) as typeof fetch };
+const CLIENTS: Record<Client, typeof fetch> = { curl: curlFetch, node: ((url: string, init: RequestInit) => fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), "user-agent": ua() } })) as typeof fetch };
 
 // The client the last refused call switched to, for every job: in the factory's state directory.
 function clientFile(): string | undefined {

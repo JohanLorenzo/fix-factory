@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { arcToken, makeConduit, switchingFetch, parseFileInfoReviewers, parseRevision, poll, reviewerStatus, reviewersCommand, setTestPlan, stripBadge, unknownReviewers, type Conduit } from "./phab.ts";
+import { arcToken, makeConduit, switchingFetch, parseFileInfoReviewers, parseRevision, poll, reviewerStatus, reviewersCommand, setTestPlan, stripBadge, unknownReviewers, userAgent, type Conduit } from "./phab.ts";
 
 const fixtures = new URL("../../test/fixtures/phab/", import.meta.url);
 
@@ -235,4 +235,9 @@ test("a call refused (429) through one client goes through the other, which late
   assert.equal((await both("u", { body: "b" })).status, 429);
   assert.equal(readFileSync(file, "utf8").trim(), "curl");
   rmSync(dir, { recursive: true });
+});
+
+test("calls Phabricator as the factory, versioned by its latest commit's time, which its CDN doesn't refuse as a bare name/version", () => {
+  assert.equal(userAgent(() => "20261124081627"), "fix-factory/20261124081627 (Firefox test-fix automation)");
+  assert.match(userAgent(), /^fix-factory\/\d{14} \(Firefox test-fix automation\)$/);
 });
