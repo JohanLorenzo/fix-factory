@@ -1,7 +1,7 @@
 // What stays of a removed worktree: its artifacts/ (agents' evidence, reproduction notes, widening patches,
 // logs and profiles up to KEEP_MAX_BYTES each) under <stateDir>/kept/<name>/, and its own commits under
 // refs/fix-factory/<name>/ in the main checkout, so a patch can be looked at again after a backout.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 export const KEEP_MAX_BYTES = 20 * 1024 * 1024;
@@ -32,7 +32,7 @@ export function itemDir(stateDir: string, request: string, item: string): string
   return join(stateDir, "requests", request, "items", item);
 }
 
-// root's artifacts/ into to/artifacts/, without files over maxBytes (listed in skipped.txt) or symlinks.
+// root's artifacts/ into to/artifacts/, with their times, without files over maxBytes (listed in skipped.txt) or symlinks.
 export function copyArtifacts(root: string, to: string, maxBytes: number): { files: number; skipped: string[] } {
   const from = join(root, "artifacts");
   const out = { files: 0, skipped: [] as string[] };
@@ -42,12 +42,15 @@ export function copyArtifacts(root: string, to: string, maxBytes: number): { fil
       const r = join(rel, e.name);
       if (e.isDirectory()) walk(r);
       else if (e.isFile()) {
-        if (statSync(join(from, r)).size > maxBytes) out.skipped.push(r);
+        const st = statSync(join(from, r));
+        if (st.size > maxBytes) out.skipped.push(r);
         else {
           mkdirSync(dirname(join(to, "artifacts", r)), { recursive: true });
           // Kept by an earlier removal (the worktree restored since), maybe read-only (git's packs): replaced.
           rmSync(join(to, "artifacts", r), { force: true });
           copyFileSync(join(from, r), join(to, "artifacts", r));
+          // Its time too: which logs ran against which version of a patch is read from them.
+          utimesSync(join(to, "artifacts", r), st.atime, st.mtime);
           out.files++;
         }
       }
