@@ -3604,6 +3604,35 @@ function backedOutAndAsked(): Scenario {
   return sc;
 }
 
+describe("10. an author dropping a patch of its fix", () => {
+  it("keeps each remaining commit on its own patch, drops the other from the stack, and asks you to abandon its revision", () => {
+    const sc = backedOutAndAsked();
+    assert.ok(sc.state().stacks.root.order.includes("p-test-b") && sc.state().stacks.root.order.includes("p-test-b-2"));
+    command(sc, { cmd: "comment-fix", patch: "p-test-b", text: "Abandon the test fix, keep the product fix in a new bug" });
+    const answer = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("author:i-test-b:comment:"))!.purpose.key;
+    // "left as-is" with a changed commit is a new version: refused.
+    assert.throws(() => sc.complete(answer, { report: { ...fixed([sha("c")]), state: "left as-is" } }), (e: Error) => e instanceof InvalidReport && /report "fix verified locally"/.test(e.message));
+    const job = sc.complete(answer, { report: fixed([sha("c")], { bugDrafts: [{ commits: [sha("c")], draft: bugDraft, separateBecause: "You asked for a new bug." }] }) });
+    sc.settle();
+    sc.complete(`import:${job}`, { output: imported(sha("c"), "Bug XXXXXXX - Fix the product race, r=smaug.", ["a/b.mjs"], null) });
+    for (let i = 0; i < 4; i++)
+      for (const k of sc.settle()) {
+        if (k.startsWith("msg:")) sc.complete(k, { output: "m" });
+        else if (k.startsWith("lint")) sc.complete(k, { output: lintOk });
+        else if (k.startsWith("review:")) sc.complete(k, { report: ok });
+      }
+    const b2 = sc.state().patches["p-test-b-2"];
+    assert.equal(b2.sha, sha("c"), "the product fix's commit stays on its patch");
+    assert.ok(b2.bugDraft, "with its bug to file");
+    assert.equal(sc.state().patches["p-test-b"].sha, sha("6"), "the dropped patch keeps its last version");
+    assert.ok(!sc.state().stacks.root.order.includes("p-test-b"), "out of the stack");
+    const flag = sc.state().needsUser.find((n) => n.key === "abandon:p-test-b");
+    assert.equal(flag?.action, "Abandon D100 on Phabricator");
+    sc.settle();
+    assert.ok(sc.open().includes("abandon:p-test-b"), "until you abandon it");
+  });
+});
+
 describe("10. backouts", () => {
   it("an author's question still waiting for you keeps the request open after its patches landed, and reopens one already done", () => {
     const sc = inReview();

@@ -172,6 +172,14 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           s.step = e.step;
           if (e.step === "done") s.finishedAt = e.t;
           break;
+        case "item-patches": {
+          const item = s.items[e.item];
+          if (item) {
+            item.patchIds = { ...item.patchIds, [e.job]: e.patches };
+            item.latestPatchIds = e.patches;
+          }
+          break;
+        }
         case "item-created": {
           const existing = s.items[e.item];
           if (existing) {

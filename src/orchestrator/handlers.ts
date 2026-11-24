@@ -17,6 +17,7 @@ import type {
   FactoryConfig,
   InlineComment,
   InvestigateReport,
+  ItemId,
   JobId,
   PatchId,
   PatchView,
@@ -27,7 +28,7 @@ import type {
   WriteHandOffReport,
   WriteTestPlanReport,
 } from "../types.ts";
-import { patchId } from "./next.ts";
+import { droppedPatch, patchAt, patchId } from "./next.ts";
 import { dataPath } from "./plan.ts";
 import type {
   BugDraft,
@@ -158,8 +159,10 @@ export function handleFinished(input: HandlerInput): HandlerResult {
       const draftIndex = commits.findIndex((c) => c.bug === null);
       const draftOf = (c: ImportedCommit, i: number) =>
         report.bugDrafts?.find((d) => d.commits.some((x) => c.sha.startsWith(x) || x.startsWith(c.sha.slice(0, 12))))?.draft ?? (!report.bugDrafts && i === draftIndex ? report.bugDraft : undefined);
+      const ids = patchIdsFor(s, purpose.item!, commits);
+      if (author) ev("item-patches", { item: purpose.item!, job: author.job, patches: ids });
       commits.forEach((c, i) => {
-        const id = patchId(purpose.item!, i);
+        const id = ids[i];
         const existing = s.patches[id];
         // A commit it had before, rebased since (into the stack): a run that left it as it was doesn't move it back.
         const moved = existing && existing.sha !== c.sha && (s.patchShas[id] ?? []).includes(c.sha);
@@ -440,7 +443,7 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       // One failure's fix is on one bug: a commit added after its first one had a bug doesn't get a bug of its own, unless
       // its draft says why it's a fix of its own (separateBecause: you asked for it in a new bug, say). A first commit
       // that is to file replaces the one that had it (a fix redone elsewhere, on a bug of its own).
-      const first = input.state.patches[patchId(item, 0)];
+      const first = input.state.patches[patchAt(input.state, item, undefined, 0)];
       const names = (x: string, c: string | undefined) => c !== undefined && (c.startsWith(x) || x.startsWith(c.slice(0, 12)));
       // A draft naming none of its commits is an earlier report's, carried over: ignored like at import.
       if (first?.bug && !r.bugDrafts?.some((d) => d.commits.some((x) => names(x, r.commits[0]))) && r.bugDrafts?.some((d) => !d.separateBecause?.trim() && (d.commits.length === 0 || d.commits.some((x) => r.commits.some((c) => names(x, c)))))) {
@@ -490,6 +493,16 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       // Its patch on Phabricator and its commits kept: nothing to change (a try failure that isn't its own), so it waits for
       // review; "left as-is" closes a group whose fix is dropped.
       const submitted = Object.values(input.state.patches).some((p) => p.item === item && p.revision !== undefined);
+      // "left as-is" after submission is an answer that changes nothing: commits it changed or dropped since are a new
+      // version of its fix, which has to be checked and resubmitted.
+      if (r.state === "left as-is" && submitted && r.commits.length > 0) {
+        const stacked = new Set(Object.values(input.state.stacks).flatMap((st) => st.order));
+        const own = Object.values(input.state.patches).filter((p) => p.item === item && stacked.has(p.id) && !droppedPatch(input.state, p));
+        const known = (c: string) => own.some((p) => [p.sha, ...(input.state.patchShas[p.id] ?? [])].some((x) => x.startsWith(c.slice(0, 12)) || c.startsWith(x.slice(0, 12))));
+        if (r.commits.some((c) => !known(c)) || r.commits.length < own.length) {
+          throw new InvalidReport(`You changed or dropped commits of your fix since it was submitted: report "fix verified locally" with your commits now, so the new version is checked and goes to Phabricator ("left as-is" is an answer that changes nothing). A dropped commit is left out of \`commits\`; its revision gets abandoned. Then end with the JSON report again.`);
+        }
+      }
       const state = reported === "left as-is" && submitted && r.commits.length > 0 ? "waiting for review" : reported;
       ev("item-state", { item, state, detail: r.summary.slice(0, 300), ...(coveredBy ? { coveredBy } : {}) });
       // Draft replies it changed: on the patch whose revision has that comment.
@@ -507,7 +520,7 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       // Not one you already let its patch go ahead without answering.
       if (r.question && !(input.state.wentAhead?.[item] ?? []).includes(firstLine(r.question))) ev("needs-user", { key: `question:${job.job}`, action: "Its author asks you", detail: r.question.slice(0, 1500), job: job.job, item });
       if (reported !== "fix verified locally") return;
-      const patch = patchId(item, Math.max(0, r.commits.length - 1));
+      const patch = patchAt(input.state, item, undefined, Math.max(0, r.commits.length - 1));
       // Each report says what its commits need now: what an earlier one said and this one doesn't is gone.
       for (const p of Object.values(input.state.patches).filter((x) => x.item === item)) {
         for (const d of p.deps.filter((d) => d.source === "agent" && !(p.id === patch && r.landsAfter.some((l) => l.what === d.reported)))) ev("dep-removed", { patch: p.id, needs: d.reported! });
@@ -601,4 +614,28 @@ export function handleWatchLines(s: RequestState, view: View, push: PushId, line
 // An agent's markdown with its line breaks escaped once too often (a literal \n): real ones, outside code spans.
 export function literalNewlines(md: string): string {
   return md.replace(/(`+)[\s\S]*?\1|\\n/g, (m) => (m === "\\n" ? "\n" : m));
+}
+
+// Which of the item's patches each of its author's commits is: the one with its revision, else the one with its title
+// (bug number and reviewers aside), else the one at its position that no other commit is; else a new one. So a commit
+// dropped before others doesn't give theirs its patch, and its revision.
+export function patchIdsFor(s: RequestState, item: ItemId, commits: Pick<ImportedCommit, "title" | "revision">[]): PatchId[] {
+  const mine = Object.values(s.patches).filter((p) => p.item === item);
+  const norm = (t: string) => t.replace(/^Bug\s+\S+\s*-\s*/i, "").replace(/,\s*r[=?].*$/, "").trim().toLowerCase();
+  const taken = new Set<PatchId>();
+  const ids: (PatchId | undefined)[] = commits.map((c) => {
+    const byRevision = c.revision !== undefined ? mine.find((p) => p.revision === c.revision && !taken.has(p.id)) : undefined;
+    const byTitle = mine.filter((p) => !taken.has(p.id) && norm(p.title) === norm(c.title));
+    const m = byRevision ?? (byTitle.length === 1 ? byTitle[0] : undefined);
+    if (m) taken.add(m.id);
+    return m?.id;
+  });
+  for (let i = 0; i < ids.length; i++) {
+    if (ids[i] !== undefined) continue;
+    let n = i;
+    while (taken.has(patchId(item, n))) n++;
+    ids[i] = patchId(item, n);
+    taken.add(ids[i]!);
+  }
+  return ids as PatchId[];
 }

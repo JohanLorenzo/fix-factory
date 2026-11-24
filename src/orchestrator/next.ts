@@ -232,10 +232,8 @@ export function next(s: RequestState, ctx: Ctx): Action[] {
 }
 
 // Ids and names other modules derive the same way.
-export function patchId(item: ItemId, index: number): PatchId {
-  const base = `p-${item.replace(/^i-/, "")}`;
-  return index === 0 ? base : `${base}-${index + 1}`;
-}
+import { droppedPatch, outOfLatestFix, patchAt, patchId, patchIndex } from "../state/patch-ids.ts";
+export { droppedPatch, patchAt, patchId, patchIndex };
 
 // Not file-bug:<patch>, which earlier versions raised too early, and with the step's epoch: a
 // needs-user key is raised once, and a redone step 7 asks again.
@@ -494,6 +492,7 @@ class Planner {
     this.skipRemoval();
     this.metaDraft();
     this.metaBug();
+    this.droppedPatches();
     this.submit();
     this.submitted();
     this.reviewComments();
@@ -544,7 +543,7 @@ class Planner {
       // A plan already written (shown on its row) is kept up to date whatever the step.
       if (!item || !TEST_PLAN_STATES.has(item.state) || (!verified && p.revision === undefined && p.testPlan === undefined)) continue;
       // A patch beyond its author's commits is one it dropped.
-      if (item.commitCount !== undefined && Number(/-(\d+)$/.exec(p.id.slice(patchId(item.id, 0).length))?.[1] ?? 1) > item.commitCount) continue;
+      if (outOfLatestFix(this.s, p)) continue;
       const author = item.jobs.map((j) => this.s.jobs[j]).findLast((j) => j?.name === "investigate-and-fix");
       const inv = item.investigation ?? null;
       // Only the pushes that had this patch: a plan may cite no other.
@@ -1800,7 +1799,7 @@ class Planner {
       this.cli("import", "stack.ts", ["import", "--cwd", cwd, `${commits[0]}^..${commits.at(-1)}`], { cwd, item: item.id, priority, purpose: { item: item.id } }),
     );
     if (!imp) return;
-    const patches = commits.map((sha, i) => ({ id: patchId(item.id, i), sha }));
+    const patches = commits.map((sha, i) => ({ id: patchAt(this.s, item.id, author.job, i), sha }));
     // Only annotation patches go under the meta bug: any other needs a bug of its own, an open one or a draft.
     const bugless = patches.filter((p) => this.s.patches[p.id] && lacksBug(this.s.patches[p.id]));
     if (bugless.length && item.id !== ANNOTATIONS_ITEM && author.purpose.reason !== "bug") {
@@ -2070,7 +2069,8 @@ class Planner {
         if (!WITH_PATCHES.includes(item.state)) continue;
         const author = this.authorReport(item.id);
         author?.commits.forEach((source, i) => {
-          if (this.s.patches[patchId(item.id, i)] && !submittedElsewhere.has(patchId(item.id, i))) patches.push({ id: patchId(item.id, i), source, item: item.id });
+          const id = patchAt(this.s, item.id, author.job.job, i);
+          if (this.s.patches[id] && !submittedElsewhere.has(id)) patches.push({ id, source, item: item.id });
         });
       }
       if (patches.length === 0) continue;
@@ -2451,7 +2451,7 @@ class Planner {
   private versionShas(pid: PatchId): string[] {
     const p = this.s.patches[pid];
     const author = p.item ? this.authorReport(p.item) : undefined;
-    const source = author?.commits.find((_, i) => patchId(p.item!, i) === pid);
+    const source = author?.commits[patchIndex(this.s, p.item!, author.job.job, pid)];
     const hist = this.s.patchShas[pid] ?? [];
     const from = source === undefined ? -1 : hist.findIndex((x) => x.startsWith(source) || source.startsWith(x));
     return from >= 0 ? hist.slice(from) : [p.sha];
@@ -2462,7 +2462,7 @@ class Planner {
     const author = p.item ? this.authorReport(p.item) : undefined;
     const imp = author && this.view.byKey.get(`import:${author.job.job}`)?.find(succeeded);
     if (!imp) return undefined;
-    const index = author.commits.findIndex((_, i) => patchId(p.item!, i) === p.id);
+    const index = patchIndex(this.s, p.item!, author.job.job, p.id);
     return this.out<ImportedCommit[]>(imp)[index]?.patchId || undefined;
   }
 
@@ -2481,10 +2481,9 @@ class Planner {
   // accepted: its critical reviews passed, or only nits were left, which its nits pass addressed.
   // The same code as a version of that patch a critical review accepted, the author's runs between not changing it.
   private acceptedPatch(item: ItemId, author: JobRecord, pid: PatchId, phab?: string): boolean {
-    const index = Number(/-(\d+)$/.exec(pid.slice(patchId(item, 0).length))?.[1] ?? 1) - 1;
     const code = (j: JobRecord) => {
       const imp = this.view.byKey.get(`import:${j.job}`)?.find(succeeded);
-      return imp ? this.out<ImportedCommit[]>(imp)[index]?.patchId : undefined;
+      return imp ? this.out<ImportedCommit[]>(imp)[patchIndex(this.s, item, j.job, pid)]?.patchId : undefined;
     };
     const mine = code(author);
     if (!mine) return false;
@@ -2536,7 +2535,7 @@ class Planner {
     const author = this.authorReport(p.item);
     const imp = author && this.view.byKey.get(`import:${author.job.job}`)?.find(succeeded);
     if (!imp) return [];
-    const index = author.commits.findIndex((_, i) => patchId(p.item!, i) === p.id);
+    const index = patchIndex(this.s, p.item!, author.job.job, p.id);
     return this.out<ImportedCommit[]>(imp)[index]?.files ?? [];
   }
 
@@ -3077,7 +3076,7 @@ class Planner {
       const push = /:try:([^:]+)/.exec(j.purpose.key)?.[1];
       const r = this.rep<{ state?: string; commits?: string[] }>(j);
       if (!push || !this.s.pushes[push] || r.state !== "fix verified locally" || !r.commits?.length) continue;
-      const own = r.commits.map((_, n) => this.s.patches[patchId(j.item!, n)]).filter((p) => p !== undefined);
+      const own = r.commits.map((_, n) => this.s.patches[patchAt(this.s, j.item!, j.job, n)]).filter((p) => p !== undefined);
       // No run of its author since the push changed its commits ("no change: not mine"): nothing new to verify. A change
       // made since (by an earlier run, for your message) is, even when this answer only points at it.
       const pushed = this.view.pushedAt.get(push) ?? 0;
@@ -3149,7 +3148,7 @@ class Planner {
     const t = this.s.tryNeeded[pid];
     const job = t && this.view.jobs.find((j) => j.job === t.job);
     const p = this.s.patches[pid];
-    const reported = job && p.item ? this.rep<{ commits?: string[] }>(job).commits?.find((_, i) => patchId(p.item!, i) === pid) : undefined;
+    const reported = job && p.item ? this.rep<{ commits?: string[] }>(job).commits?.[patchIndex(this.s, p.item, job.job, pid)] : undefined;
     const hist = this.s.patchShas[pid] ?? [];
     const from = reported ? hist.findIndex((sha) => sha.startsWith(reported)) : -1;
     const shas = [...(from >= 0 ? hist.slice(from) : []), ...(t?.shas ?? []), p.sha];
@@ -3183,11 +3182,11 @@ class Planner {
     for (const st of this.liveStacks()) {
       for (const p of st.order.map((pid) => this.s.patches[pid])) {
         if (!p.item || this.s.landedAt[p.id] || (this.s.tryNeeded[p.id] && !this.s.tryNeeded[p.id].verified)) continue;
-        const index = Number(/-(\d+)$/.exec(p.id.slice(patchId(p.item, 0).length))?.[1] ?? 1) - 1;
-        const runs = this.authorJobs(p.item).filter((j) => succeeded(j) && this.jobCommits(j)[index] !== undefined);
+        const index = (j: JobRecord) => patchIndex(this.s, p.item!, j.job, p.id);
+        const runs = this.authorJobs(p.item).filter((j) => succeeded(j) && this.jobCommits(j)[index(j)] !== undefined);
         const code = (j: JobRecord) => {
           const imp = this.view.byKey.get(`import:${j.job}`)?.find(succeeded);
-          return imp ? this.out<ImportedCommit[]>(imp)[index]?.patchId : undefined;
+          return imp ? this.out<ImportedCommit[]>(imp)[index(j)]?.patchId : undefined;
         };
         const last = runs.at(-1);
         // A fix for what try found, once on Phabricator: fixesToVerify asks for its push.
@@ -3196,7 +3195,7 @@ class Planner {
         let first = runs.length - 1;
         while (first > 0 && code(runs[first - 1]) === code(last)) first--;
         const hist = this.s.patchShas[p.id] ?? [p.sha];
-        const since = this.jobCommits(runs[first])[index];
+        const since = this.jobCommits(runs[first])[index(runs[first])];
         const from = hist.findIndex((x) => x.startsWith(since) || since.startsWith(x));
 
         if (first === 0 || from < 0 || pushed(hist.slice(from)) || !pushed(hist.slice(0, from))) continue;
@@ -3766,7 +3765,7 @@ class Planner {
   // The full commit message of a patch's author commit, read by the lint step.
   private sourceMessage(p: PatchView): string | undefined {
     const author = p.item ? this.authorReport(p.item) : undefined;
-    const index = author?.commits.findIndex((_, i) => patchId(p.item!, i) === p.id) ?? -1;
+    const index = author ? patchIndex(this.s, p.item!, author.job.job, p.id) : -1;
     const msg = author && index >= 0 ? this.view.byKey.get(`msg:${p.id}:${author.commits[index]}`)?.find(succeeded) : undefined;
     return msg && this.ctx.output(msg.job);
   }
@@ -3833,6 +3832,8 @@ class Planner {
       const raised = this.view.raised.get(n.key) ?? Infinity;
       if (diff ? Date.parse(diff.created) > raised : lastPoll && lastPoll.startedAt > raised) this.clear(n.key);
     }
+    // Abandoned on Phabricator: done.
+    for (const n of this.s.needsUser) if (n.key.startsWith("abandon:") && n.patch !== undefined && this.s.patches[n.patch]?.review?.status === "abandoned") this.clear(n.key);
     // Landed: nothing left to resubmit or reply to.
     for (const n of this.s.needsUser) {
       if (n.patch !== undefined && /^(resubmit|reply):/.test(n.key) && this.s.patches[n.patch]?.review?.status === "published") this.clear(n.key);
@@ -3873,7 +3874,8 @@ class Planner {
       }
     }
     for (const p of revisions) {
-      if (!p.review || !p.item) continue;
+      // One its author dropped: nothing more of it to answer, its revision to abandon.
+      if (!p.review || !p.item || droppedPatch(this.s, p)) continue;
       const item = p.item;
       const handled = new Set(this.view.jobs.filter((j) => j.purpose.patch === p.id && j.purpose.comments).flatMap((j) => j.purpose.comments!));
       const fresh = p.review.comments.filter((c) => !c.done && isReviewComment(p, c) && !handled.has(c.id));
@@ -3927,10 +3929,12 @@ class Planner {
     const fresh = (j: JobRecord) => (j.purpose.reason === "initial" || j.purpose.reason === "start") && !(p.submittedAt && j.startedAt > Date.parse(p.submittedAt));
     if (!author || !answer || fresh(answer) || item.state !== "reviewed") return;
     if (answer.name !== "address-review" && !(p.submittedAt && answer.startedAt > Date.parse(p.submittedAt))) return;
+    if (droppedPatch(this.s, p)) return;
     const st = Object.values(this.s.stacks).find((x) => x.order.includes(p.id));
     if (!st) return;
+    if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) return;
     const previous = this.authorJobs(item.id).filter((j) => succeeded(j) && j.startedAt < answer.startedAt && this.jobCommits(j).length > 0).at(-1);
-    const index = author.commits.findIndex((_, i) => patchId(item.id, i) === p.id);
+    const index = patchIndex(this.s, item.id, author.job.job, p.id);
     // Against what Phabricator had when it was answered (what the reviewer saw), not the author's previous commit (which
     // may never have been sent), nor a moz-phab command copied since.
     const sentBefore = (this.s.patchSent[p.id] ?? []).filter((x) => Date.parse(x.t) < answer.startedAt && this.knownCommit(p, x.sha)).at(-1)?.sha;
@@ -4039,12 +4043,33 @@ class Planner {
     }
   }
 
+  // Patches their authors dropped (a new version of their fix without them, reviewed) leave their stacks, which are
+  // then rebuilt without them; on Phabricator, you abandon them.
+  private droppedPatches(): void {
+    for (const st of this.liveStacks()) {
+      const dropped = st.order.filter((pid) => {
+        const p = this.s.patches[pid];
+        return p.item !== undefined && droppedPatch(this.s, p) && this.s.items[p.item].state === "reviewed";
+      });
+      if (!dropped.length) continue;
+      const { id, ...rest } = st;
+      this.event(this.ev("stack", { stack: id, ...rest, order: st.order.filter((pid) => !dropped.includes(pid)) }));
+      for (const pid of dropped) {
+        const d = this.s.patches[pid];
+        if (d.revision !== undefined) this.raise(`abandon:${pid}`, { action: `Abandon D${d.revision} on Phabricator`, detail: `Its author dropped it: ${d.title.replace(/,\s*r=.*$/, "")}`.slice(0, 500), stack: id, patch: pid, ...(d.item ? { item: d.item } : {}) });
+      }
+    }
+  }
+
   // After submission, fixes made since (tests you asked to fix, failures a push found) go on top of the stack once
   // reviewed, for you to submit; the step stays. Once on Phabricator, they wait for review like the others.
   private newPatches(): void {
     if (this.s.step !== "review comments" && this.s.step !== "landing") return;
     const stacked = new Set(Object.values(this.s.stacks).flatMap((st) => st.order));
-    const own = (i: ItemView) => (this.authorReport(i.id)?.commits ?? []).map((_, n) => this.s.patches[patchId(i.id, n)]).filter((p) => p !== undefined);
+    const own = (i: ItemView) => {
+      const author = this.authorReport(i.id);
+      return (author?.commits ?? []).map((_, n) => this.s.patches[patchAt(this.s, i.id, author!.job.job, n)]).filter((p) => p !== undefined);
+    };
     for (const st of this.liveStacks()) {
       const items = Object.values(this.s.items).filter((i) => this.stackFolder(i) === st.folder);
       for (const i of items) if (i.state === "in stack" && own(i).length && own(i).every((p) => p.revision !== undefined && st.order.includes(p.id))) this.setItem(i.id, "waiting for review");
@@ -4057,6 +4082,8 @@ class Planner {
       // its author's again, until the rewrite puts it in the stack.
       const amended = ready.filter((p) => st.order.includes(p.id) && p.revision === undefined && p.worktree !== st.worktree);
       if (!fresh.length && !amended.length) continue;
+      // A dropped patch leaves the stack first (droppedPatches).
+      if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) continue;
       const all = [...st.order.map((pid) => this.s.patches[pid]), ...fresh];
       // By their authors' runs, not their shas, which the rewrite changes.
       const h = shortHash([...fresh, ...amended].map((p) => `${p.id}:${p.item ? this.latestAuthor(p.item)?.job : ""}`)).slice(0, 10);

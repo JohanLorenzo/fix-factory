@@ -168,6 +168,7 @@ export type Event =
   | (EventBase & { type: "patch-approved"; patch: PatchId; sha: string; fingerprint: string })
   | (EventBase & { type: "config-set"; config: Record<string, unknown> })
   | (EventBase & { type: "step"; step: RequestStep })
+  | (EventBase & { type: "item-patches"; item: ItemId; job: JobId; patches: PatchId[] }) // the patch of each commit of that author run, in its order
   | (EventBase & { type: "item-created"; item: ItemId; folder: string; group: FailureGroup })
   | (EventBase & { type: "item-state"; item: ItemId; state: ItemState; detail?: string; coveredBy?: PatchId }) // coveredBy: the patch that fixes it too
   | (EventBase & {
@@ -402,6 +403,10 @@ export interface ItemView {
   jobs: JobId[]; // oldest first
   lastReport?: { prompt: string; report: unknown; job: JobId };
   commitCount?: number; // its latest fix's commits (patches p-<item>, p-<item>-2…)
+  // The patch of each commit of its author's runs, oldest first, by run, from their imports: matched by revision or
+  // title, not position, so dropping a commit doesn't move the others to another patch. A run not imported: positions.
+  patchIds?: Record<JobId, PatchId[]>;
+  latestPatchIds?: PatchId[]; // its latest imported run's
   investigation?: InvestigateReport; // the latest investigate-and-fix report: cause, evidence, reproduction
 }
 

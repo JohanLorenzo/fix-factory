@@ -5,6 +5,7 @@ import { html, join, type Html } from "../html.ts";
 import { needsMetaBug as stackNeedsMetaBug } from "../../state/meta-bug.ts";
 import { landingState } from "../../state/landing.ts";
 import { unapproved, type Fingerprint } from "../../state/approval.ts";
+import { outOfLatestFix } from "../../state/patch-ids.ts";
 
 // What the pages need besides the state.
 export interface RenderContext {
@@ -175,9 +176,8 @@ export function hasBug(p: { bug: number | null }): p is { bug: number } {
 export function isDropped(r: RequestState, p: PatchView): boolean {
   const item = itemOf(r, p);
   if (item === undefined) return false;
-  const index = p.id === `p-${item.id.replace(/^i-/, "")}` ? 0 : Number(p.id.slice(`p-${item.id.replace(/^i-/, "")}-`.length)) - 1;
   // Patches you took over are yours to go on with, not dropped.
-  return (stateClass(item.state) === "closed" && item.state !== "taken over") || (item.commitCount !== undefined && index >= item.commitCount);
+  return (stateClass(item.state) === "closed" && item.state !== "taken over") || outOfLatestFix(r, p);
 }
 
 const REVIEWED_OR_LATER: ItemState[] = ["reviewed", "in stack", "in try", "waiting for review", "addressing review comments", "fixed", "landed"];
