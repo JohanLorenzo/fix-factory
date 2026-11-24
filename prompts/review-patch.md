@@ -11,6 +11,7 @@ Look for:
 - a new polling wait (`waitForCondition`, `promiseWaitForCondition`, `TestUtils.waitForCondition`, timers) where an event, a promise or a mutation could say when the thing happened: a hidden timeout papering over the race. Fine in a test that already waits that way, or with a brief comment saying nothing better can be waited for;
 - a wait for animation frames without a comment saying what it waits for (typically the tested code itself waiting for a frame);
 - a wait, delay or ordering change whose reason neither the code nor the message gives, or a comment that only makes sense to someone who read the investigation ("only check it now", "this is the perma-failure");
+- a comment written against the code it replaced ("rather than the host", "no longer", "now"), which a reader of the file doesn't see: it should say what this code does and why, naming any alternative it sets aside and why that fails;
 - a skip-if kept, or narrowed, without saying from which try failure and profile it still fails, and why that failure isn't fixed here;
 - an annotation change split from the fix that makes it possible: it belongs in that fix's commit;
 - a fix not verified by the checks it claims;

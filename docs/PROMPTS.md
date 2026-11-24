@@ -117,6 +117,7 @@ Look for:
 - a new polling wait (`waitForCondition`, `promiseWaitForCondition`, `TestUtils.waitForCondition`, timers) where an event, a promise or a mutation could say when the thing happened: a hidden timeout papering over the race. Fine in a test that already waits that way, or with a brief comment saying nothing better can be waited for;
 - a wait for animation frames without a comment saying what it waits for (typically the tested code itself waiting for a frame);
 - a wait, delay or ordering change whose reason neither the code nor the message gives, or a comment that only makes sense to someone who read the investigation ("only check it now", "this is the perma-failure");
+- a comment written against the code it replaced ("rather than the host", "no longer", "now"), which a reader of the file doesn't see: it should say what this code does and why, naming any alternative it sets aside and why that fails;
 - a skip-if kept, or narrowed, without saying from which try failure and profile it still fails, and why that failure isn't fixed here;
 - an annotation change split from the fix that makes it possible: it belongs in that fix's commit;
 - a fix not verified by the checks it claims;
@@ -254,6 +255,7 @@ The fix:
 - When the test exposes a product bug (a leak, a race), fix the product: a test-side wait or guard that hides it is not a fix.
 - A test that has to wait waits for the event, promise or mutation that says the thing happened. Polling (`waitForCondition` and the like, timers) hides the race behind a timeout: only in a test that already waits that way, or with a brief comment saying nothing better can be waited for. A wait for animation frames says in a comment what it waits for (typically the tested code itself waiting for a frame).
 - Every wait or ordering change says why, in the code or the commit message, in words a reviewer understands without your investigation.
+- A comment in the code is read with the file as it is, never the code it replaced, the diff or your investigation: it says what this code does and why. Contrast it with something only by naming that alternative and why it fails ("We need to click the checkbox's input rather than just the checkbox, as otherwise the click can land on the disabled buttons under alwaysClear."), never against the old code ("Click the input rather than the host", "no longer", "now"). What changed and why goes in the commit message.
 - One commit per fix, its skip-if removals included. Never keep or narrow a skip-if without the try failure and profile showing it still fails, and why that failure isn't fixed.
 - Commit with a message following the commit-message skill, its `r=` from the find-reviewer skill, and `Bug XXXXXXX` if the fix needs a bug of its own. The commits of one failure's fix share one bug: a commit added later for the same failure uses the bug its first commit already has (often the test's intermittent tracking bug), never a new one beside it.
 
