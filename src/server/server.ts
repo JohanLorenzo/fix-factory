@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { parseStreamJson, transcriptPath } from "../agents/run.ts";
+import { findTranscript, parseStreamJson } from "../agents/run.ts";
 import { toolsBin, viewerCommand } from "../cli/tools.ts";
 import { jobDir } from "../state/jobs.ts";
 import type { FactoryConfig, JobView, PatchView, RequestState } from "../types.ts";
@@ -271,7 +271,9 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
     }
     try {
       const root = realpathSync(join(homeDir, ".claude", "projects"));
-      const file = realpathSync(transcriptPath(homeDir, job.cwd, job.sessionId));
+      const found = findTranscript(homeDir, job.cwd, job.sessionId);
+      if (!found) return undefined;
+      const file = realpathSync(found);
       const rel = relative(root, file);
       return rel.startsWith("..") || isAbsolute(rel) ? undefined : file;
     } catch {

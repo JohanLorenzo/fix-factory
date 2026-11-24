@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   appendFeedback,
   AGENT_PLUGIN_DIR,
   buildAgentCommand,
+  findTranscript,
   parseStreamJson,
   promptVersion,
   renderPrompt,
@@ -220,4 +221,25 @@ test("repairSwallowedParameters reads back the parameters Haiku's call swallowed
   const input = { verdict: "reuse", bug: 2011566, quote: '{"id":2011566,"status":"NEW"}</quote>\n<parameter name="feedback">[{"target":"inputs","text":"t"}]' };
   assert.deepEqual(repairSwallowedParameters(input), { verdict: "reuse", bug: 2011566, quote: '{"id":2011566,"status":"NEW"}', feedback: [{ target: "inputs", text: "t" }] });
   assert.equal(repairSwallowedParameters({ verdict: "none", quote: "assigned to X", feedback: [] }), undefined, "nothing to repair");
+});
+
+test("finds a session's transcript under its worktree's slot, or wherever it started", () => {
+  const home = mkdtempSync(join(tmpdir(), "transcript-"));
+  try {
+    const slot = join(home, "slots", "opt-artifact-5");
+    mkdirSync(slot, { recursive: true });
+    const wt = join(home, "wt");
+    symlinkSync(slot, wt);
+    const filed = transcriptPath(home, realpathSync(slot), "s-1");
+    mkdirSync(dirname(filed), { recursive: true });
+    writeFileSync(filed, "{}\n");
+    assert.equal(findTranscript(home, wt, "s-1"), filed, "under the slot the link points to");
+    const elsewhere = transcriptPath(home, "/build/worktrees/slots/opt-artifact-9", "s-2");
+    mkdirSync(dirname(elsewhere), { recursive: true });
+    writeFileSync(elsewhere, "{}\n");
+    assert.equal(findTranscript(home, wt, "s-2"), elsewhere, "a slot it started in before");
+    assert.equal(findTranscript(home, wt, "s-3"), undefined);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

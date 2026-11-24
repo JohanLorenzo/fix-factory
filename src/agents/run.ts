@@ -2,7 +2,7 @@
 // report validation, feedback files and transcript paths. Starting the process is src/state/jobs.ts's job.
 
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { toolsBin } from "../cli/tools.ts";
 import type { FactoryConfig, Feedback, JobId } from "../types.ts";
@@ -318,6 +318,26 @@ export function appendFeedback(stateDir: string, jobId: JobId, feedback: Feedbac
 // "-build-worktrees-test-2-conformance2--extensions--x").
 export function transcriptPath(homeDir: string, cwd: string, sessionId: string): string {
   return join(homeDir, ".claude", "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"), `${sessionId}.jsonl`);
+}
+
+// Where a session's transcript is: Claude Code files it under the directory it ran in, resolved: a worktree is a link
+// to a pool slot, and a session resumed after its worktree came back elsewhere has it under the slot it started in.
+export function findTranscript(homeDir: string, cwd: string, sessionId: string): string | undefined {
+  const real = (() => {
+    try {
+      return realpathSync(cwd);
+    } catch {
+      return undefined;
+    }
+  })();
+  for (const dir of [cwd, real]) if (dir && existsSync(transcriptPath(homeDir, dir, sessionId))) return transcriptPath(homeDir, dir, sessionId);
+  const projects = join(homeDir, ".claude", "projects");
+  if (!existsSync(projects)) return undefined;
+  for (const d of readdirSync(projects)) {
+    const f = join(projects, d, `${sessionId}.jsonl`);
+    if (existsSync(f)) return f;
+  }
+  return undefined;
 }
 
 // A tool call whose string parameter swallowed the parameters after it, as Haiku writes one when the string holds JSON:

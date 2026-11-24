@@ -2,7 +2,7 @@
 // write-hand-off turns into a prompt. Pure, apart from the home directory transcripts live in.
 import { homedir } from "node:os";
 import { basename } from "node:path";
-import { transcriptPath } from "../agents/run.ts";
+import { findTranscript, transcriptPath } from "../agents/run.ts";
 import { keptDir } from "../lib/kept.ts";
 import type { FactoryConfig, ItemId, RequestState } from "../types.ts";
 import { reportPath } from "./plan.ts";
@@ -38,7 +38,7 @@ export function handOffReferences(config: Pick<FactoryConfig, "stateDir" | "fire
             error: j.error,
             sessionId: j.sessionId,
             cwd: j.cwd,
-            transcript: transcriptPath(homedir(), j.cwd, j.sessionId!),
+            transcript: findTranscript(homedir(), j.cwd, j.sessionId!) ?? transcriptPath(homedir(), j.cwd, j.sessionId!),
             report: reportPath(config, s.id, j.job),
           })),
       };
