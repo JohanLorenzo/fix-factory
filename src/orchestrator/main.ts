@@ -339,7 +339,11 @@ export class Orchestrator {
   // -------------------------------------------------------------------------
   // Finished jobs
 
+  // The try watches running: their out.log's lines are a push's progress.
+  private tryWatches = new Set<JobId>();
+
   private async collect(): Promise<void> {
+    this.tryWatches = new Set(this.requests().flatMap((id) => Object.values(this.load(id).s.jobs).filter((j) => j.kind === "try-watch" && j.endedAt === undefined).map((j) => j.job)));
     for (const id of this.requests()) {
       // Your messages its agents got since (inbox.ts): before their runs' ends, which resume them with the others.
       for (const m of this.load(id).s.agentMessages.filter((x) => x.delivered === undefined)) {
@@ -389,7 +393,8 @@ export class Orchestrator {
       if (!this.load(request).s.notes.some((n) => n.text === text)) appendEventSafe(this.config.stateDir, { type: "note", request, text });
       return;
     }
-    startPlan(this.deps, request, this.dryRun ? withDryRun(plan) : plan);
+    const job = startPlan(this.deps, request, this.dryRun ? withDryRun(plan) : plan);
+    if (plan.kind === "try-watch") this.tryWatches.add(job);
   }
 
   private planningFailed(request: RequestId, e: unknown): void {
@@ -513,7 +518,12 @@ export class Orchestrator {
       this.tick().catch((e: unknown) => process.stderr.write(`tick failed: ${e instanceof Error ? e.stack : String(e)}\n`));
     };
     this.watchers.push(watch(this.config.stateDir, (_t, name) => name === "commands.jsonl" && kick()));
-    this.watchers.push(watch(join(this.config.stateDir, "jobs"), { recursive: true }, (_t, name) => (name?.endsWith("exit.json") || name?.endsWith("out.log")) && kick()));
+    // A job's end, and a try watch's progress lines; not an agent's output, which streams all along: a pass at each of
+    // its lines kept the loop planning without a break, and your clicks waited for it.
+    this.watchers.push(watch(join(this.config.stateDir, "jobs"), { recursive: true }, (_t, name) => (name?.endsWith("exit.json") || (name?.endsWith("out.log") && this.tryWatches.has(dirname(name)))) && kick()));
+    // An agent that got your message: the page says so.
+    mkdirSync(join(this.config.stateDir, "inbox"), { recursive: true });
+    this.watchers.push(watch(join(this.config.stateDir, "inbox"), (_t, name) => name?.endsWith(".delivered") && kick()));
     this.timer = setInterval(kick, TICK_MS);
     kick();
   }
