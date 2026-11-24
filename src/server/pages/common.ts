@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import type { PlanningPass } from "../../state/planning-pass.ts";
 import type { BugDraft, Command, ItemId, ItemState, ItemView, JobView, NeedsUser, PatchView, PushView, RefusedCommand, Regression, RequestId, RequestState, StackView } from "../../types.ts";
 import { REQUEST_STEPS } from "../commands.ts";
 import { html, join, type Html } from "../html.ts";
@@ -17,6 +18,7 @@ export interface RenderContext {
   maxBuilds?: number;
   runningBuilds?: number; // across requests, for "waiting for a build slot (N builds running)"
   runningAgents?: number; // across requests, for "waiting for an agent (N/M running)"
+  planning?: PlanningPass; // the orchestrator's last planning pass: an item it hasn't planned from yet isn't stalled
   open?: string[]; // ids of the requests to show expanded
   bugzillaEmail?: string; // bugs to file are assigned to you
   mozPhab?: string; // the moz-phab the commands you copy run (config mozPhabCommand)

@@ -1,11 +1,12 @@
 // The real StateSource and CommandSink: requests/<id>/events.jsonl folded and tailed,
 // and commands.jsonl appended to.
-import { existsSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { appendCommand, type CommandInput } from "../state/commands.ts";
 import { listRequests, readEventsFrom, tailEvents } from "../state/events.ts";
 import { foldEvents } from "../state/fold.ts";
 import { checkId } from "../state/jsonl.ts";
+import { planningPassPath, readPlanningPass, type PlanningPass } from "../state/planning-pass.ts";
 import type { Event, RequestId, RequestState } from "../types.ts";
 import type { CommandSink, StateSource } from "./state-source.ts";
 
@@ -40,7 +41,9 @@ export class StateDirSource implements StateSource {
     this.timer = setInterval(() => {
       this.ensureWatcher();
       this.scan();
+      this.readPlanning();
     }, this.pollMs);
+    this.readPlanning();
     this.ensureWatcher();
   }
 
@@ -60,6 +63,32 @@ export class StateDirSource implements StateSource {
       if (r.state) out.push(r.state);
     }
     return out;
+  }
+
+  planning(): PlanningPass | undefined {
+    return this.pass;
+  }
+  private pass?: PlanningPass;
+  private passMtime = 0;
+
+  // A new pass changes a request's page only where an item's next job is held back, or where it saw the request's
+  // latest event: those requests are told, the others aren't (a pass runs at every job's output).
+  private readPlanning(): void {
+    const path = planningPassPath(this.stateDir);
+    const mtime = existsSync(path) ? statSync(path).mtimeMs : 0;
+    if (mtime === this.passMtime) return;
+    this.passMtime = mtime;
+    let pass: PlanningPass | undefined;
+    try {
+      pass = readPlanningPass(this.stateDir);
+    } catch {
+      return; // replaced as it was read: the next poll reads it
+    }
+    const sign = (p: PlanningPass | undefined, r: RequestState) =>
+      `${p !== undefined && r.updatedAt <= p.seenAt} ${(p?.held ?? []).filter((h) => h.request === r.id).map((h) => `${h.item} ${h.why}`).join()}`;
+    const before = this.pass;
+    this.pass = pass;
+    for (const r of this.listRequests()) if (sign(before, r) !== sign(pass, r)) this.notify(r.id);
   }
 
   getRequest(id: RequestId): RequestState | undefined {

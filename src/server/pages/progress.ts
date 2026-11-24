@@ -103,8 +103,13 @@ export function itemSentence(r: RequestState, i: ItemView, ctx: RenderContext): 
   const idle = IDLE[i.state];
   if (idle.active) {
     // At the agent cap, next() is only waiting for a slot.
-    if (ctx.maxAgents !== undefined && ctx.runningAgents !== undefined && ctx.runningAgents >= ctx.maxAgents) {
+    const held = ctx.planning?.held.find((h) => h.request === r.id && h.item === i.id);
+    if (held?.why === "agent cap" || (ctx.maxAgents !== undefined && ctx.runningAgents !== undefined && ctx.runningAgents >= ctx.maxAgents)) {
       return { text: html`waiting for an agent (${ctx.runningAgents}/${ctx.maxAgents} running)`, cls: "wait", controls: null, detail: i.detail };
+    }
+    // Its next job is planned and about to start, or planning hasn't seen its latest event yet: not stalled.
+    if (held || (ctx.planning && r.updatedAt > ctx.planning.seenAt)) {
+      return { text: html`starting its next job`, cls: "wait", controls: null, detail: i.detail };
     }
     const controls = stalledControls(r, i);
     return {

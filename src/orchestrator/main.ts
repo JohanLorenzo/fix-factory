@@ -19,6 +19,8 @@ import { execOk } from "../lib/exec.ts";
 import { fingerprinter } from "../lib/fingerprint.ts";
 import type { Fingerprint } from "../state/approval.ts";
 import { processNewCommands, readCommands } from "../state/commands.ts";
+import { writeFileAtomic } from "../state/jsonl.ts";
+import { planningPassPath, type PlanningPass } from "../state/planning-pass.ts";
 import { eventsPath, listRequests, readEvents, readEventsFrom } from "../state/events.ts";
 import { folder } from "../state/fold.ts";
 import { cancelJob, jobDir, jobStatus, reconcile, type ExitInfo } from "../state/jobs.ts";
@@ -405,8 +407,11 @@ export class Orchestrator {
   plan(only?: RequestId): void {
     const demand = this.openPool();
     let starts: { request: RequestId; plan: JobPlan }[] = [];
+    // When the round that saw every request's events as they are began: an event after it, planning hasn't seen yet.
+    let seenAt = this.now();
     for (let round = 0; round < MAX_PLANNING_ROUNDS; round++) {
       starts = [];
+      seenAt = this.now();
       let wrote = false;
       for (const id of only ? [only] : this.requests()) {
         try {
@@ -442,16 +447,29 @@ export class Orchestrator {
     let agents = running.filter((j) => j.kind === "agent").length;
     let builds = running.filter((j) => j.kind === "build").length;
     starts.sort((a, b) => (a.plan.priority ?? DEFAULT_PRIORITY) - (b.plan.priority ?? DEFAULT_PRIORITY));
+    // The jobs planned but not started this pass, and why: the page tells those from an item nothing will start for.
+    const held: PlanningPass["held"] = this.deferred.map((d) => ({ request: d.request, item: d.plan.item, key: d.plan.purpose.key, why: "worktree busy" }));
+    const hold = (request: RequestId, plan: JobPlan, why: PlanningPass["held"][number]["why"]) => held.push({ request, item: plan.item, key: plan.purpose.key, why });
     for (const { request, plan } of starts) {
-      if (!only && plan.kind === "agent" && agents >= this.config.maxAgents) continue;
+      if (!only && plan.kind === "agent" && agents >= this.config.maxAgents) {
+        hold(request, plan, "agent cap");
+        continue;
+      }
       if (!only && plan.kind === "build" && builds >= this.config.maxBuilds) {
         if (plan.item && this.load(request).s.items[plan.item].state !== "waiting for a build slot") {
           appendEventSafe(this.config.stateDir, { type: "item-state", request, item: plan.item, state: "waiting for a build slot" });
         }
+        hold(request, plan, "build cap");
         continue;
       }
-      if (plan.kind === "agent" && !this.agentMayStart()) continue;
-      if (!lock(plan)) continue;
+      if (plan.kind === "agent" && !this.agentMayStart()) {
+        hold(request, plan, "agent start gap");
+        continue;
+      }
+      if (!lock(plan)) {
+        hold(request, plan, "worktree busy");
+        continue;
+      }
       if (plan.kind === "agent") {
         agents++;
         this.lastAgentStart = this.now();
@@ -459,6 +477,7 @@ export class Orchestrator {
       if (plan.kind === "build") builds++;
       this.start(request, plan);
     }
+    if (!only) writeFileAtomic(planningPassPath(this.config.stateDir), JSON.stringify({ seenAt: new Date(seenAt).toISOString(), held } satisfies PlanningPass) + "\n");
   }
 
   // Whether an agent may start now (AGENT_START_GAP_MS since the last one started); if not, a tick comes once it may.

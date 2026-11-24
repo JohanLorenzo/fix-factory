@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { PlanningPass } from "../../state/planning-pass.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -438,6 +439,10 @@ describe("one fixture per step of docs/MVP.md", () => {
     const r = structuredClone(get("r-20261015-downloads-stuck"));
     const atCap = renderRequest(r, { ...ctx, runningAgents: 10, maxAgents: 10 }, true).value;
     assert.equal(state("i-idle", atCap), "waiting for an agent (10/10 running)", "not stalled: waiting for a slot");
+    const seen = (seenAt: string, held: PlanningPass["held"] = []) => state("i-idle", renderRequest(r, { ...ctx, planning: { seenAt, held } }, true).value);
+    assert.equal(seen("2000-01-01T00:00:00Z"), "starting its next job", "planning hasn't seen its latest event yet");
+    assert.equal(seen("2999-01-01T00:00:00Z", [{ request: r.id, item: "i-idle", key: "author:i-idle:x", why: "agent start gap" }]), "starting its next job", "planned, held back for a moment");
+    assert.equal(seen("2999-01-01T00:00:00Z"), "stalled: nothing running", "seen, and nothing planned for it");
     r.jobs["j-lint-idle"] = { ...r.jobs["j-fetch"], job: "j-lint-idle", item: "i-idle", name: "lint-text.ts commit", error: "cancelled by you", exitCode: -1 };
     r.items["i-idle"].jobs.push("j-lint-idle");
     const stopped = renderRequest(r, ctx, true).value;

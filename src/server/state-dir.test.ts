@@ -81,6 +81,20 @@ describe("StateDirSource", () => {
     assert.equal(s.getEvents("r-a").length, 2);
   });
 
+  it("follows the orchestrator's planning passes, telling the requests whose page they change", async () => {
+    appendEvent(stateDir, created("r-a"));
+    appendEvent(stateDir, created("r-b"));
+    const s = start();
+    const at = s.getRequest("r-a")!.updatedAt;
+    const changed = nextChange(s);
+    writeFileSync(join(stateDir, "planning.json"), JSON.stringify({ seenAt: "2000-01-01T00:00:00Z", held: [{ request: "r-b", key: "k", why: "agent start gap" }] }));
+    assert.equal(await changed, "r-b", "r-a's latest event isn't seen yet, as before");
+    assert.equal(s.planning()?.held[0].request, "r-b");
+    const seen = nextChange(s);
+    writeFileSync(join(stateDir, "planning.json"), JSON.stringify({ seenAt: at, held: [{ request: "r-b", key: "k", why: "agent start gap" }] }));
+    assert.equal(await seen, "r-a");
+  });
+
   it("picks up a request directory that appears later, even before requests/ exists", async () => {
     const s = start();
     assert.deepEqual(s.listRequests(), []);

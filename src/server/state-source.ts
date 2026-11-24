@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, watch } from "node:fs";
+import type { PlanningPass } from "../state/planning-pass.ts";
 import { join } from "node:path";
 import type { CommandInput } from "../state/commands.ts";
 import type { Event, RequestId, RequestState } from "../types.ts";
@@ -12,6 +13,8 @@ export interface StateSource {
   getEvents?(id: RequestId): Event[];
   // Called with the id of the request that changed. Returns the unsubscribe function.
   subscribe(onChange: (id: RequestId) => void): () => void;
+  // The orchestrator's last planning pass (planning.json), when there's one.
+  planning?(): PlanningPass | undefined;
 }
 
 // Where the web server writes. The integrator wires this to commands.jsonl,

@@ -347,6 +347,7 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       maxBuilds: opts.config.maxBuilds,
       runningBuilds: opts.state.listRequests().reduce((n, r) => n + Object.values(r.jobs).filter((j) => j.kind === "build" && j.endedAt === undefined).length, 0),
       runningAgents: opts.state.listRequests().reduce((n, r) => n + Object.values(r.jobs).filter((j) => j.kind === "agent" && j.endedAt === undefined).length, 0),
+      planning: opts.state.planning?.(),
       open,
       bugzillaEmail: opts.config.bugzillaEmail,
       mozPhab: opts.config.mozPhabCommand,
