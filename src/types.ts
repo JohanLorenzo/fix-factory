@@ -288,6 +288,7 @@ export type Command =
   | (CommandBase & { cmd: "retry"; job: JobId }) // what retry-job does, except for try pushes
   | (CommandBase & { cmd: "stop"; job: JobId }) // cancels a running job; its item waits for a continue
   | (CommandBase & { cmd: "dismiss"; key: string }) // clears a ⚑: a needs-user key, or a refused command's key
+  | (CommandBase & { cmd: "not-its-patch"; key: string }) // a disowned:… ⚑: its author is right, its failures become work items
   // Recovery commands: proposed by recover.md, executed after your approval.
   | (CommandBase & PlannedCommand);
 

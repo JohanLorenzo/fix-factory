@@ -7,6 +7,20 @@ import type { ItemId, JobView, NeedsUser, RequestState } from "../types.ts";
 // landing as it is) can be dismissed.
 const ANSWERED_BY_USER_DONE = ["approve-push", "take-it", "file-bug", "meta-bug", "approve", "submit", "land"];
 
+// A disowned:… ⚑'s failures, from its detail's lines ("- <test> on <config>: …"), and its author's answer; flags
+// raised before the lines were one per line have them on one line.
+export function disowned(detail: string): { failures: { test: string; line: string }[]; answer: string } {
+  const [lines, answer = ""] = detail.split(/\n\nIts author: | · its author: /);
+  const failures = lines
+    .split(/\n|\s(?=- \S+ on )/)
+    .map((l) => l.replace(/^- /, ""))
+    .flatMap((line) => {
+      const test = /^(\S+\.\w+) on /.exec(line)?.[1];
+      return test ? [{ test, line }] : [];
+    });
+  return { failures, answer };
+}
+
 export function canDismiss(key: string): boolean {
   return !ANSWERED_BY_USER_DONE.includes(key.split(":")[0]);
 }

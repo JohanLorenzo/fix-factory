@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { itemDir } from "../lib/kept.ts";
 import type { EventInput } from "../state/events.ts";
 import { sameBugDraft } from "../state/meta-bug.ts";
-import { canDismiss, canRetry, isPushJob, reviewLimitFlag } from "../state/flags.ts";
+import { canDismiss, canRetry, disowned, isPushJob, reviewLimitFlag } from "../state/flags.ts";
 import type { Command, Event, FactoryConfig, ItemId, JobId, PatchId, PlannedCommand, RequestId, RequestState, ReviewComment } from "../types.ts";
 import { REQUEST_STEPS } from "../server/commands.ts";
 import { ANNOTATIONS_ITEM, authorJobsOf, CANCELLED, DEBUG_PLAN, firstPlan, pendingDebugPush, freshAuthorPlan, NEVER_STARTED, itemEpochOf, lostSession, SETTLED, TERMINAL, resumeAuthorPlan, removedWorktree } from "./next.ts";
@@ -667,6 +667,39 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       ev({ type: "user-done", key: c.key, dismissed: true });
       done(true);
       break;
+    // Its author is right: its patch goes on, and those failures are fixed apart. A test with an open item of its
+    // own: that item's author is told (its fix was maybe in the push); the others as tests you ask to be fixed are (a
+    // closed item of theirs reopened, else a new one).
+    case "not-its-patch": {
+      const flag = s!.needsUser.find((n) => n.key === c.key);
+      const { failures, answer } = flag && c.key.startsWith("disowned:") ? disowned(flag.detail) : { failures: [], answer: "" };
+      if (!failures.length) {
+        done(false, flag ? "No test named in its failures" : `${c.key} isn't waiting for you`);
+        break;
+      }
+      const blamed = flag!.item !== undefined ? s!.items[flag!.item]?.group.tests[0] : undefined;
+      const own = (test: string) => Object.values(s!.items).find((i) => i.id !== flag!.item && !TERMINAL.includes(i.state) && i.group.tests.some((t) => t.endsWith(test) || test.endsWith(t)));
+      const asked: string[] = [];
+      const errors: string[] = [];
+      for (const test of new Set(failures.map((f) => f.test))) {
+        const item = own(test);
+        if (!item) {
+          asked.push(test);
+          continue;
+        }
+        const lines = failures.filter((f) => f.test === test).map((f) => `- ${f.line}`).join("\n");
+        const [ok, error] = tell(item.id, `A try push failed in your test:\n${lines}\n\nIts triage pinned this on the fix of ${blamed ?? "another item"}, whose author showed it wasn't its patch's:\n${answer}\n\nCheck whether your fix covers this failure, and amend it if it doesn't.`);
+        if (!ok) errors.push(`${test}: ${error}`);
+      }
+      if (asked.length) ev({ type: "tests-asked", tests: asked, reason: `A try push failed in ${asked.length === 1 ? "this test" : "these tests"}; its triage pinned it on the fix of ${blamed ?? "another item"}, whose author showed it wasn't its patch's: ${answer}` });
+      if (errors.length) {
+        done(false, errors.join("; "));
+        break;
+      }
+      ev({ type: "user-done", key: c.key });
+      done(true);
+      break;
+    }
     case "cancel-job":
       effects.push({ type: "cancel", job: c.job, request: s.id, detail: CANCELLED });
       done(true, c.reason);

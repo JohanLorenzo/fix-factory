@@ -2594,6 +2594,13 @@ describe("6. verify on try", () => {
     const n = sc.state().needsUser.find((x) => x.key === `disowned:${push}:i-test-b`)!;
     assert.equal(n.action, "Its author says these try failures aren't its patch's");
     assert.match(n.detail ?? "", /^- z\/test_z.js on linux: submenu closed.*\n\nIts author: Not mine/s);
+    // Its author is right: the failure becomes a work item of its own, the triage's finding its message.
+    command(sc, { cmd: "not-its-patch", key: n.key });
+    sc.settle();
+    assert.ok(!sc.state().needsUser.some((x) => x.key === n.key));
+    const made = Object.values(sc.state().items).find((i) => i.group.tests.includes("z/test_z.js"));
+    assert.ok(made, "an item for the disowned failure");
+    assert.match(made.group.message, /submenu closed/);
   });
 
   it("a push whose only failures are pre-existing or infra passes, and the request moves on", () => {

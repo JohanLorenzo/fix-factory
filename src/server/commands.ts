@@ -109,10 +109,12 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   retry: { job: "string" },
   stop: { job: "string" },
   dismiss: { key: "string" },
+  "not-its-patch": { key: "string" },
 };
 
 // Commands that only make sense about a request.
 const NEEDS_REQUEST = new Set<string>([
+  "not-its-patch",
   "approve-push",
   "decline-push",
   "revise-push",

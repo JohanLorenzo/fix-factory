@@ -326,6 +326,7 @@ export const COMMAND_LABELS: Record<Command["cmd"], string> = {
   retry: "retry",
   stop: "stop",
   dismiss: "dismiss",
+  "not-its-patch": "“Its author is right”",
 };
 
 export type ActionKind = "approve-push" | "take-it" | "file-bug" | "follow-up-bug" | "meta-bug" | "approve" | "submit" | "resubmit" | "reply" | "reopen-bug" | "land" | "recovery" | "failed" | "stopped" | "disagrees" | "question" | "disowned" | "reviewers" | "other";

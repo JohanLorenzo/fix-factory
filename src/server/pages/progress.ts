@@ -3,7 +3,7 @@ import { basename } from "node:path";
 // waiting for you, or done. No internal state names.
 import { MIN_FREE_GB, WORKTREE_GB } from "../../lib/disk.ts";
 import { md } from "./md.ts";
-import { canRetry, reviewLimitFlag } from "../../state/flags.ts";
+import { canRetry, disowned, reviewLimitFlag } from "../../state/flags.ts";
 import { reviewStatus } from "../../state/approval.ts";
 import type { ItemState, ItemView, JobView, NeedsUser, RequestState, ReviewPatchReport } from "../../types.ts";
 import { html, join, type Html } from "../html.ts";
@@ -173,10 +173,14 @@ export function flagAsk(r: RequestState, i: ItemView, n: NeedsUser): Html {
     case "disagrees":
       return html`<p>Its author didn't do what you asked:</p>${detail}<p>Tell it again, go ahead with its patch as it is, or close it (if you took care of it yourself).</p>`;
     case "disowned": {
-      // The failures, one per line, then its author's answer (earlier flags had both on one line).
-      const [failures, said] = n.detail.split(/\n\nIts author: | · its author: /);
-      const list = failures.split(/\n|\s(?=- \S+ on )/).map((l) => l.replace(/^- /, ""));
-      return html`<p>The triage of its try push pins these failures on its patch:</p><ul class="findings">${list.map((l) => html`<li>${linkify(l, i.group.tests)}</li>`)}</ul><p>Its author left its commits as they were, and says:</p>${md(said ?? "", i.group.tests, itemFileLink(r.id, i.id))}<p>If its author is right, its patch goes on as it is; else tell it what to fix.</p>`;
+      const { failures, answer } = disowned(n.detail);
+      // A test with an open item of its own: its author is the one told, not a new item.
+      const own = (test: string) => Object.values(r.items).find((x) => x.id !== i.id && !DONE.includes(x.state) && x.group.tests.some((t) => t.endsWith(test) || test.endsWith(t)));
+      const where = (test: string) => {
+        const x = own(test);
+        return x ? html` <span class="sub">(its own item, ${x.state}, gets it)</span>` : null;
+      };
+      return html`<p>The triage of its try push pins these failures on its patch:</p><ul class="findings">${failures.map((f) => html`<li>${linkify(f.line, i.group.tests)}${where(f.test)}</li>`)}</ul><p>Its author left its commits as they were, and says:</p>${md(answer, i.group.tests, itemFileLink(r.id, i.id))}<p>If its author is right, its patch goes on as it is, and these failures go to their test's own item (made, or reopened, if it has none open); you can also ignore them. Else tell its author what to fix.</p>`;
     }
     case "take-it":
       return html`${detail}<p>Fix it anyway, or leave it to them: the factory then stops working on this test.</p>`;
