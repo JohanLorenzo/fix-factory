@@ -70,7 +70,8 @@ export function commitAnnotation(r: RequestState, p: PatchView, sha: string, io:
   return {
     // Your unsent comments are kept under it: the patch's commit gets a new sha whenever the stack is rewritten.
     draftKey: `${r.id}:${p.id}`,
-    ...(p.revision === undefined ? { status: { kind, label: REVIEW_STATUS_LABELS[kind], tooltip: REVIEW_STATUS_TOOLTIPS[kind] } } : {}),
+    // Once on Phabricator, a version changed since is resubmitted from its interdiff: only its approval shows.
+    ...(p.revision === undefined || kind === "approved" ? { status: { kind, label: REVIEW_STATUS_LABELS[kind], tooltip: REVIEW_STATUS_TOOLTIPS[kind] } } : {}),
     sections: testPlan === undefined ? [] : [{ id: "test-plan", title: "Test plan", markdown: lonelyTildes(testPlan) }],
     // Its Bug XXXXXXX reads "Bug to file", as the request page has it, linked to the prefilled form.
     titleLinks: toFile && placeholder ? [{ text: placeholder, href: io.bugUrl(p.bugDraft!), label: "⚑ Bug to file", tone: "attention" as const, tooltip: "Opens Bugzilla's form, prefilled with the draft; back here, paste the bug's number below" }] : [],
