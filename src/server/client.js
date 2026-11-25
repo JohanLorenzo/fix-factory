@@ -294,6 +294,12 @@
             box.dataset.text = old.dataset.text || "";
           }
         });
+        // So do a try push's jobs: its dry run doesn't change.
+        fresh.querySelectorAll("details[data-tasks] .ptasks").forEach(function (box) {
+          var push = box.closest("details[data-tasks]").dataset.push;
+          var old = el.querySelector('details[data-push="' + CSS.escape(push) + '"] .ptasks[data-loaded]');
+          if (old) box.replaceWith(old);
+        });
         var typed = typedFields(el);
         var typing = keepTyping(el, fresh);
         el.replaceWith(fresh);
