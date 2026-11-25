@@ -47,7 +47,10 @@ function deps(capture: Partial<TryCapture>, tests: Record<string, unknown> = {},
         if (!tests[arg]) throw new Error(`fx-tests: no such test ${arg}`);
         return tests[arg];
       }
-      if (cmd === "flaky") return flaky;
+      if (cmd === "flaky") {
+        assert.deepEqual(args.slice(2), ["--limit", "0", "--all-days", "--noise", "0"], "the whole window, a single failure included");
+        return flaky;
+      }
       throw new Error(`unexpected fx-tests ${args.join(" ")}`);
     },
     fetchJson: async (url) => {

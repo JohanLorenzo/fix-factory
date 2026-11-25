@@ -218,7 +218,9 @@ export async function collect(target: string, deps: Deps = defaultDeps): Promise
 
 export async function collectFolder(folder: string, deps: Deps = defaultDeps): Promise<CollectedFailure[]> {
   const prefix = folder.replace(/\/+$/, "");
-  const flaky = (await deps.fx(["flaky", prefix, "--limit", "0"])) as FxFlaky;
+  // Every test that failed in the 21-day window, as tests.firefox.dev lists them: by default fx-tests judges only the
+  // last 7 days and reads a test that failed once as passing.
+  const flaky = (await deps.fx(["flaky", prefix, "--limit", "0", "--all-days", "--noise", "0"])) as FxFlaky;
   const tests = flaky.rows.filter((r) => r.flaky > 0 || r.windowFailures > 0).map((r) => r.path);
   log(`collect: ${tests.length} failing tests under ${prefix}`);
   const perTest = await mapLimit(tests, deps.concurrency ?? 8, async (path) => {
