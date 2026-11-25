@@ -2984,7 +2984,10 @@ class Planner {
     if (pushCommits === null) return undefined;
     const withShas = pushCommits?.shas ?? [];
     if (!groups.length && !withShas.length) return { branch: base };
-    const h = shortHash([info.hash, e, ...groups.flatMap((g) => g.commits), ...withShas]).slice(0, 6);
+    // By the stack branch's commits, not its authors': a rewrite of the stack, or a patch it took on top since, is a
+    // branch of its own.
+    const stacked = (this.s.stacks[info.id]?.order ?? []).map((pid) => this.s.patches[pid].sha);
+    const h = shortHash([info.hash, e, ...stacked, ...groups.flatMap((g) => g.commits), ...withShas]).slice(0, 6);
     return this.onTop({ id: info.id, wt: info.wt!, where: "the stack", stack: info.id }, h, `${base}-try-${h}`, base, groups, withShas);
   }
 
