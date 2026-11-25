@@ -11,6 +11,7 @@ import { fakeTaskSet } from "../../test/fixtures/try/task-set.ts";
 import { taskSetPath } from "./task-set.ts";
 import {
   checkTryArgs,
+  jobCount,
   dryRun,
   INGESTION_DELAY_MS,
   fetchJobs,
@@ -703,4 +704,12 @@ test("unmatchedQueries: a -q whose exact terms no selected task has", () => {
   const tasks = ["test-linux2404-64/debug-mochitest-browser-chrome-standalone-*", "test-windows11-64-25h2/opt-mochitest-browser-chrome-*"];
   const args = ["fuzzy", "-q", "'test-linux2404-64/debug-mochitest-browser-chrome 'standalone", "-q", "'test-macosx1500-aarch64/debug-mochitest-browser-chrome 'standalone", "-q", "'linux | 'mac", "-q", "fuzzy-only", "dir"];
   assert.deepEqual(unmatchedQueries(args, tasks), ["'test-macosx1500-aarch64/debug-mochitest-browser-chrome 'standalone"]);
+});
+
+test("a push's task count is its test jobs, each chunk, times their rebuild count; builds aside", () => {
+  const job = (label: string, build?: string) => ({ label, platform: "p", collection: "opt", group: "", symbol: "s", tier: 2, ...(build ? { build } : {}) });
+  const jobs = [job("build-mac/opt"), job("test-mac/opt-test-verify-path-1", "build-mac/opt"), job("test-mac/opt-test-verify-path-2", "build-mac/opt"), job("test-mac/opt-xpcshell", "build-mac/opt")];
+  assert.equal(jobCount(jobs, undefined), 3);
+  assert.equal(jobCount(jobs, 3), 9);
+  assert.equal(jobCount(jobs, { "test-mac/opt-test-verify-path": 2 }), 5);
 });

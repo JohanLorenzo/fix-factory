@@ -308,6 +308,8 @@ async function dryRunHere(cwd: string, args: string[], opts: { pending?: Pending
   try {
     const { jobs, dropped } = await taskgraphJobs(cwd, args, parsed.parameters, files, { exec: run });
     result.jobs = jobs;
+    // Its test jobs, each chunk (a test-verify-path label is chunked by the decision task), times its rebuild count.
+    result.taskCount = jobCount(jobs, parsed.tryTaskConfig.rebuild as number | Record<string, number> | undefined);
     // The chunks are known.
     result.warnings = result.warnings.filter((w) => !chunkWarning(w));
     if (dropped.length > 0) {
@@ -321,6 +323,7 @@ async function dryRunHere(cwd: string, args: string[], opts: { pending?: Pending
     const jobs = dryRunJobs(cwd, args, parsed.tryTaskConfig);
     if (jobs) {
       result.jobs = jobs;
+      result.taskCount = jobCount(jobs, parsed.tryTaskConfig.rebuild as number | Record<string, number> | undefined);
       result.warnings = result.warnings.filter((w) => !chunkWarning(w));
       result.warnings.push(
         `Approximate job list: mach taskgraph failed (${(e as Error).message.slice(-300)}), so it comes from mach try's fast task set, ` +
@@ -357,6 +360,13 @@ export interface PushResult {
 export interface ParsedPush {
   landoJobId: number;
   treeherderUrl: string;
+}
+
+// The test jobs a push runs (builds aside), each as many times as --rebuild says: per label (a chunk's being its
+// label without the chunk number), or for all.
+export function jobCount(jobs: TryJob[], rebuild: number | Record<string, number> | undefined): number {
+  const times = (label: string) => (typeof rebuild === "object" ? (rebuild[label] ?? rebuild[label.replace(/-\d+$/, "")] ?? 1) : (rebuild ?? 1));
+  return jobs.filter((j) => j.build !== undefined).reduce((n, j) => n + times(j.label), 0);
 }
 
 // mach prints "try submission success in 12.3s:\n https://treeherder.mozilla.org/jobs?repo=try&landoInstance=lando-prod-2025&landoCommitID=12345"
