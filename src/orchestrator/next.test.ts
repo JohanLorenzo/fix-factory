@@ -435,6 +435,36 @@ describe("2. first signal", () => {
     assert.equal(sc.state().step, "investigate and fix");
     assert.equal(sc.of("step").length, steps);
   });
+
+  it("redone without a DEBUG commit, says so once, not on every run", () => {
+    const sc = burndown();
+    signalWorktree(sc);
+    sc.complete("annotations", { output: [ann("tsan")] });
+    sc.settle();
+    sc.complete("classify:0", { report: { kind: "flakiness", reason: "races", feedback: [] } });
+    sc.settle();
+    sc.complete("author:i-annotations:initial", { report: { summary: "the skip-if was already gone", feedback: [] } });
+    sc.settle();
+    sc.complete("plan:verifypath", { report: { pushes: [], feedback: [] } });
+    sc.settle();
+    sc.complete("collect:folder:folder", { output: [failure("dom/base/test/test_b.html", "boom")] });
+    sc.settle();
+    sc.complete("cluster:folder:folder", { output: { groups: [group("kb", "dom/base/test/test_b.html", "boom")], singles: [] } });
+    sc.settle();
+    sc.add({ type: "item-state", request: ID, item: "i-annotations", state: "not started", detail: "again" });
+    sc.settle();
+    sc.complete("wt:signal@1", { output: { name: `${ID}-signal-1`, path: `/wt/${ID}-signal-1`, branch: `${ID}-signal-1` } });
+    sc.settle();
+    sc.complete("annotations@1", { output: [ann("tsan")] });
+    sc.settle();
+    sc.complete("classify:0@1", { report: { kind: "flakiness", reason: "races", feedback: [] } });
+    sc.settle();
+    sc.complete("author:i-annotations@1:initial", { report: { summary: "still nothing to remove", feedback: [] } });
+    sc.settle();
+    sc.add({ type: "note", request: ID, text: "something else" });
+    sc.settle();
+    assert.equal(sc.of("note").filter((n) => n.text.includes("(still nothing to remove)")).length, 1);
+  });
 });
 
 describe("try pushes", () => {

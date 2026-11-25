@@ -701,6 +701,11 @@ class Planner {
     this.event(this.ev("note", { text }));
   }
 
+  // For a state the planner sees again on every run (a redone step stays in it): said the first time only.
+  noteOnce(text: string): void {
+    if (!this.s.notes.some((n) => n.text === text)) this.note(text);
+  }
+
   // The latest successful job of the key; undefined while it's missing, running or failed.
   // Starts it when missing (make), retries a failure once, then raises failed:<job>.
   want(key: string, make?: () => JobPlan): JobRecord | undefined {
@@ -928,7 +933,7 @@ class Planner {
     if (!skips) return;
     if (skips.length === 0) {
       if (!redone && !this.verifyPathPush(wt)) return;
-      this.note(`No skip-if in ${this.s.folder}: the work list comes from its failures on central and a test-verify-path push.`);
+      this.noteOnce(`No skip-if in ${this.s.folder}: the work list comes from its failures on central and a test-verify-path push.`);
       setStep("work list");
       if (redone && !TERMINAL.includes(this.s.items[ANNOTATIONS_ITEM].state)) this.event(this.ev("item-state", { item: ANNOTATIONS_ITEM, state: "left as-is" }));
       return;
@@ -940,7 +945,7 @@ class Planner {
     if (classified.some((c) => !c)) return;
     if (!classified.some((c) => c!.classification.kind !== "unclear")) {
       if (!redone && !this.verifyPathPush(wt)) return;
-      this.note("Every skip-if is unclear: the work list comes from the folder's failures on central and a test-verify-path push.");
+      this.noteOnce("Every skip-if is unclear: the work list comes from the folder's failures on central and a test-verify-path push.");
       setStep("work list");
       if (redone && !TERMINAL.includes(this.s.items[ANNOTATIONS_ITEM].state)) this.event(this.ev("item-state", { item: ANNOTATIONS_ITEM, state: "left as-is" }));
       return;
@@ -962,7 +967,7 @@ class Planner {
       const author = this.authorJobs(ANNOTATIONS_ITEM).filter(succeeded).at(-1);
       const why = author ? this.rep<WriteAnnotationPatchesReport>(author).summary : `the item was ${item.state}`;
       if (!redone && !this.verifyPathPush(wt)) return;
-      this.note(`No DEBUG commit removing flakiness skips (${why}): the work list comes from the folder's failures on central and a test-verify-path push.`);
+      this.noteOnce(`No DEBUG commit removing flakiness skips (${why}): the work list comes from the folder's failures on central and a test-verify-path push.`);
       setStep("work list");
       return;
     }
