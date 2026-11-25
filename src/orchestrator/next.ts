@@ -1223,9 +1223,12 @@ class Planner {
   }
 
   private workList(): void {
-    // The push's final run can still add items while the first ones are in their stacks.
-    if (at(this.s.step) < at("work list") || at(this.s.step) > at("verify on try")) return;
-    const pushes = this.signalPushes();
+    // The push's final run can still add items while the first ones are in their stacks. A burndown's starts with its
+    // first signal: central's failures need no push, and each push is read once it's on try. Its pushes are for
+    // what central has no data on, the skipped tests and test-verify.
+    const first = this.s.kind === "burndown" && this.s.step === "first signal";
+    if ((at(this.s.step) < at("work list") && !first) || at(this.s.step) > at("verify on try")) return;
+    const pushes = this.signalPushes().filter((id) => this.s.pushes[id].rev);
     const goal = this.s.text.trim() || "find the failures to fix";
     const e = this.stepEpoch("work list");
     let firstRunDone = false;

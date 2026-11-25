@@ -237,7 +237,8 @@ describe("2. first signal", () => {
 
   it("lists the skips, classifies each, writes the annotation patches, reviews the run-if and plans the un-skip push", () => {
     const sc = burndown();
-    assert.deepEqual(sc.view().jobs.filter((j) => !j.end && !j.purpose.key.startsWith("test-plan:")).map((j) => j.purpose.key), ["wt:signal"]);
+    // The folder's failures on central from the start: they need no push.
+    assert.deepEqual(sc.view().jobs.filter((j) => !j.end && !j.purpose.key.startsWith("test-plan:")).map((j) => j.purpose.key), ["wt:signal", "collect:folder:folder"]);
     signalWorktree(sc);
     // Listed in the worktree, not in your checkout: it may be days behind.
     assert.deepEqual(sc.plan("annotations").cli?.args, ["list", "dom/base/test", "--repo", `/wt/${ID}-signal`]);
@@ -360,9 +361,18 @@ describe("2. first signal", () => {
 
   it("without skip-ifs, the work list comes from the folder's history on central", () => {
     const sc = burndown();
+    // Central's failures are investigated from the start, while the first signal's push is planned and runs.
+    assert.deepEqual(sc.plan("collect:folder:folder").cli?.args, ["collect", "dom/base/test"]);
+    sc.complete("collect:folder:folder", { output: [failure("dom/base/test/test_b.html", "boom")] });
+    sc.settle();
+    sc.complete("cluster:folder:folder", { output: { groups: [group("kb", "dom/base/test/test_b.html", "boom")], singles: [] } });
+    sc.settle();
+    const item = Object.keys(sc.state().items).find((i) => i !== "i-annotations")!;
+    assert.ok(sc.view().byKey.has(`prior-art:${item}`), "its investigation starts");
+    assert.equal(sc.state().step, "first signal");
     signalWorktree(sc);
     sc.complete("annotations", { output: [ann("debug", "fail-if")] });
-    // First a push of test-verify-path tasks on the folder: what fails test-verify before anything is fixed.
+    // Then a push of test-verify-path tasks on the folder: what fails test-verify before anything is fixed.
     assert.deepEqual(sc.settle(), ["plan:verifypath"]);
     assert.match(String(sc.plan("plan:verifypath").agent!.vars!.goal), /'test-verify-path"` with dom\/base\/test as its only path and no `--rebuild`/);
     sc.complete("plan:verifypath", { report: { pushes: [{ purpose: "test-verify", tryArgs: ["fuzzy", "-q", "'test-verify-path", "dom/base/test"], rebuild: 1 }], feedback: [] } });
@@ -376,10 +386,9 @@ describe("2. first signal", () => {
     sc.complete("push:verifypath", { output: { landoJobId: 7, landoUrl: "l", treeherderUrl: "t" } });
     sc.settle();
     sc.add({ type: "try-pushed", request: ID, push: "verifypath", rev: "def", url: "u" });
-    // Then the work list, from the folder's history on central too.
-    assert.ok(sc.settle().includes("collect:folder:folder"));
-    assert.equal(sc.state().step, "work list");
-    assert.deepEqual(sc.plan("collect:folder:folder").cli?.args, ["collect", "dom/base/test"]);
+    sc.settle();
+    // Its items already there, the request moves on to them; the push's failures come as it runs.
+    assert.equal(sc.state().step, "investigate and fix");
   });
 
   it("redone at investigate and fix, lists and classifies today's skip-ifs, reruns the author and plans the un-skip push, without a step event", () => {
