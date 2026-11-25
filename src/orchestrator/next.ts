@@ -2597,6 +2597,9 @@ class Planner {
     const e = this.stepEpoch("verify on try");
     const stack = this.s.stacks[info.id];
     if (!stack || !info.wt) return undefined;
+    // The stack has patches still to take on top: its branch lacks them.
+    const pending = this.toAppend(stack);
+    if (pending.fresh.length || pending.amended.length) return undefined;
     const top = this.tryBranch(info, stack.branch, e);
     if (!top) return undefined;
     const branch = top.branch;
@@ -4090,24 +4093,36 @@ class Planner {
 
   // After submission, fixes made since (tests you asked to fix, failures a push found) go on top of the stack once
   // reviewed, for you to submit; the step stays. Once on Phabricator, they wait for review like the others.
+  private ownPatches(i: ItemView): PatchView[] {
+    const author = this.authorReport(i.id);
+    return (author?.commits ?? []).map((_, n) => this.s.patches[patchAt(this.s, i.id, author!.job.job, n)]).filter((p) => p !== undefined);
+  }
+
+  // Once submitted, the patches a stack is still to take on top (newPatches): new ones, and those its authors changed
+  // since. Until it has, a try push of it would lack them.
+  private toAppend(st: StackView): { fresh: PatchView[]; amended: PatchView[] } {
+    if (this.s.step !== "review comments" && this.s.step !== "landing") return { fresh: [], amended: [] };
+    const stacked = new Set(Object.values(this.s.stacks).flatMap((x) => x.order));
+    const items = Object.values(this.s.items).filter((i) => this.stackFolder(i) === st.folder);
+    // A group's own new commit counts too: an answer after submission that adds a commit to its submitted one (its other
+    // patches rewritten, it waits for review again).
+    const ready = items.filter((i) => i.state === "reviewed" || i.state === "waiting for review").flatMap((i) => this.ownPatches(i));
+    return {
+      fresh: ready.filter((p) => !stacked.has(p.id) && p.revision === undefined),
+      // One of the stack's not submitted yet that its author changed since (your comments on it answered): its commit is
+      // its author's again, until the rewrite puts it in the stack.
+      amended: ready.filter((p) => st.order.includes(p.id) && p.revision === undefined && p.worktree !== st.worktree),
+    };
+  }
+
   private newPatches(): void {
     if (this.s.step !== "review comments" && this.s.step !== "landing") return;
-    const stacked = new Set(Object.values(this.s.stacks).flatMap((st) => st.order));
-    const own = (i: ItemView) => {
-      const author = this.authorReport(i.id);
-      return (author?.commits ?? []).map((_, n) => this.s.patches[patchAt(this.s, i.id, author!.job.job, n)]).filter((p) => p !== undefined);
-    };
+    const own = (i: ItemView) => this.ownPatches(i);
     for (const st of this.liveStacks()) {
       const items = Object.values(this.s.items).filter((i) => this.stackFolder(i) === st.folder);
       for (const i of items) if (i.state === "in stack" && own(i).length && own(i).every((p) => p.revision !== undefined && st.order.includes(p.id))) this.setItem(i.id, "waiting for review");
       if (st.order.every((pid) => this.s.patches[pid].revision !== undefined)) for (const n of this.s.needsUser) if (n.key.startsWith(`submit-new:${st.id}:`)) this.clear(n.key);
-      // A group's own new commit counts too: an answer after submission that adds a commit to its submitted one (its other
-      // patches rewritten, it waits for review again).
-      const ready = items.filter((i) => i.state === "reviewed" || i.state === "waiting for review").flatMap(own);
-      const fresh = ready.filter((p) => !stacked.has(p.id) && p.revision === undefined);
-      // One of the stack's not submitted yet that its author changed since (your comments on it answered): its commit is
-      // its author's again, until the rewrite puts it in the stack.
-      const amended = ready.filter((p) => st.order.includes(p.id) && p.revision === undefined && p.worktree !== st.worktree);
+      const { fresh, amended } = this.toAppend(st);
       if (!fresh.length && !amended.length) continue;
       // A dropped patch leaves the stack first (droppedPatches).
       if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) continue;
