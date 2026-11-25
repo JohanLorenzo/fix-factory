@@ -185,6 +185,10 @@ const BENIGN = new Set<TriageVerdict>(["pre-existing", "infra", "fixed"]);
 // A patch whose code was accepted gets a test plan; a landed one no longer needs it.
 const TEST_PLAN_STATES = new Set<ItemState>(["reviewed", "in stack", "in try", "waiting for review", "addressing review comments", "fixed"]);
 
+// The runs of an author answering its patch's checks and critical review.
+const CHECK_RUNS = ["review", "nits", "lint", "bug"];
+// Past its critical review: what an asked try push of its fix waits for.
+const REVIEWED: ItemState[] = ["reviewed", "in stack", "in try", "waiting for review"];
 // A fix of its own, not in the stack yet.
 const FIXING: ItemState[] = ["fix verified locally", "in critical review", "review findings", "reviewed"];
 // The cherry-pick a conflict left in progress, if there's one: a rewrite may have left none.
@@ -1737,16 +1741,43 @@ class Planner {
   }
 
   // Undefined until every skip-if is listed and classified: a redone group exists before they are.
-  // A try push its author asked for (it never pushes): planned from what it asked, approved by you, then the author
-  // is resumed with the results, before any critical review: one would only ask for that verification.
+  // The author run whose try push is still to make or to answer: its latest run that isn't a review round, when it
+  // asked for one (tryRequest), until its author has the results. The review rounds after it (findings, nits, lint, its
+  // bug) don't ask again: their commits go in it. An older ask is gone with the run that came after it.
+  private pendingAsk(item: ItemView): JobRecord | undefined {
+    const e = this.itemEpoch(item.id);
+    const ask = this.authorJobs(item.id).filter(succeeded).findLast((j) => !CHECK_RUNS.includes(j.purpose.reason ?? ""));
+    return ask && this.rep<{ tryRequest?: string }>(ask).tryRequest && this.makesAsk(item, ask) && !this.view.byKey.has(`author:${item.id}${e}:asked:${ask.job}`) ? ask : undefined;
+  }
+
+  // Only the skip-ifs group's, an address-review's (a reviewer asked) and one asked by an author you've been talking to
+  // are made.
+  private makesAsk(item: ItemView, ask: JobRecord): boolean {
+    return item.id === ANNOTATIONS_ITEM || ask.name === "address-review" || this.authorJobs(item.id).some((j) => USER_ASKED.includes(j.purpose.reason ?? ""));
+  }
+
+  // A try push of a fix's commits tests what passed critical review: one made before would go stale with the
+  // reviewer's first must-fix. DEBUG commits (a reproduction) go as they are.
+  private reviewedForPush(item: ItemView, ask: JobRecord): boolean {
+    if (item.id === ANNOTATIONS_ITEM) return true;
+    const report = this.rep<{ tryCommits?: string[]; commits: string[] }>(ask);
+    const fix = report.tryCommits?.length ? report.tryCommits.every((c) => report.commits.includes(c)) : report.commits.length > 0;
+    return !fix || REVIEWED.includes(item.state);
+  }
+
+  // A try push its author asked for (it never pushes): planned from what it asked, once its fix passed critical review,
+  // approved by you, then the author is resumed with the results.
   // No try push for one fix: the stack goes to try as a whole, with the DEBUG commits of authors that need CI
   // evidence. Only the skip-ifs group's, an address-review's (a reviewer asked) and one asked by an author you've
   // been talking to are made.
-  private askedPush(item: ItemView, author: JobRecord): boolean {
-    const report = this.rep<{ tryRequest?: string; tryCommits?: string[]; commits: string[] }>(author);
-    const asked = report.tryRequest;
-    if (!asked) return false;
+  private askedPush(item: ItemView, latest: JobRecord): boolean {
     const e = this.itemEpoch(item.id);
+    const latestAsks = this.rep<{ tryRequest?: string }>(latest).tryRequest !== undefined;
+    // Not one that's made: its run is told so (below), once.
+    const author = latestAsks && !this.makesAsk(item, latest) ? latest : this.pendingAsk(item);
+    if (!author) return false;
+    const report = this.rep<{ tryRequest?: string; tryCommits?: string[]; commits: string[] }>(author);
+    const asked = report.tryRequest!;
     const own = `${item.id.replace(/^i-/, "").slice(0, 24)}-ask-`;
     const declineOwn = (text: string) => {
       for (const p of Object.values(this.s.pushes)) {
@@ -1754,7 +1785,7 @@ class Planner {
       }
     };
     // Only one you asked for, in a message or a comment on its patch.
-    if (item.id !== ANNOTATIONS_ITEM && author.name !== "address-review" && !this.authorJobs(item.id).some((j) => USER_ASKED.includes(j.purpose.reason ?? ""))) {
+    if (!this.makesAsk(item, author)) {
       declineOwn("not needed anymore: the stack goes to try as a whole");
       // Told once already: what it reported stands.
       if (report.commits.length || author.purpose.reason === "no push of its own") return false;
@@ -1766,6 +1797,8 @@ class Planner {
       );
       return true;
     }
+    // Its review first: checkAndReview goes on, and the push is planned once the fix is reviewed.
+    if (!this.reviewedForPush(item, author)) return false;
     // The rest waits for its results, but for a patch on Phabricator its author changed: imported and reviewed meanwhile.
     const wait = item.id === ANNOTATIONS_ITEM || !Object.values(this.s.patches).some((p) => p.item === item.id && p.revision !== undefined);
     let path: string;
@@ -1779,7 +1812,9 @@ class Planner {
       // What it asked for, whatever else is on its way to try, its state, or its patch on Phabricator: the commits it
       // names (its own otherwise) on today's central, with the request's tryWith commits, in a worktree of the request's
       // asked pushes, one prepared there at a time.
-      const commits = report.tryCommits?.length ? report.tryCommits : report.commits;
+      // A fix's commits as review left them (its latest run's), DEBUG ones as asked.
+      const reviewed = this.jobCommits(latest);
+      const commits = report.tryCommits?.length && !report.tryCommits.every((c) => report.commits.includes(c)) ? report.tryCommits : reviewed.length ? reviewed : report.commits;
       const made = this.want("wt:asked", () => this.worktree(`${this.s.id}-asked`, {}, "none"));
       if (!made) return wait;
       path = this.out<{ path: string }>(made).path;
@@ -2097,7 +2132,8 @@ class Planner {
       // investigated) doesn't hold the stack's pushes up: its fix goes on top later.
       const existing = Object.values(this.s.stacks).find((st) => st.folder === folder);
       const outside = (i: ItemView) => existing !== undefined && existing.order.some((pid) => this.s.patches[pid]?.revision !== undefined) && !existing.order.some((pid) => this.s.patches[pid]?.item === i.id);
-      if (items.some((i) => !SETTLED.includes(i.state) && !outside(i))) continue;
+      // An item whose asked try push isn't answered yet is still being fixed.
+      if (items.some((i) => (!SETTLED.includes(i.state) || this.pendingAsk(i)) && !outside(i))) continue;
       const patches: StackInfo["patches"] = [];
       for (const item of items) {
         if (!WITH_PATCHES.includes(item.state)) continue;

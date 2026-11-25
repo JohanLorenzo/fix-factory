@@ -1313,11 +1313,22 @@ describe("4. investigate and fix", () => {
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
-    sc.complete("author:i-test-a:continue:c-1", { report: fixed([sha("1")], { tryRequest: "test_a.js on linux debug, to see the race" }) });
+    sc.complete("author:i-test-a:continue:c-1", { report: fixed([sha("1")], { tryRequest: "test_a.js on linux debug, to see the race", bugDraft }) });
     const job = sc.view().byKey.get("author:i-test-a:continue:c-1")![0].job;
     const planKey = `plan:asked:i-test-a:${job}`;
+    // Its fix's critical review first: the push tests what it passed.
+    assert.deepEqual(sc.settle(), [`import:${job}`], "review first");
+    sc.complete(`import:${job}`, { output: imported(sha("1"), "Bug XXXXXXX - Fix a/test_a.js, r=smaug.", ["a/test_a.js"], null) });
+    sc.settle();
+    sc.complete(`msg:p-test-a:${sha("1")}`, { output: "Bug XXXXXXX - Fix\n\nBody.\n" });
+    sc.settle();
+    sc.complete(`lint:p-test-a:${sha("1")}`, { output: lintOk });
+    if (sc.view().jobs.some((j) => j.purpose.key === `lint-bug:${job}` && !j.end)) sc.complete(`lint-bug:${job}`, { output: lintOk });
+    sc.settle();
+    assert.ok(!sc.view().byKey.has("wt:asked"), "no push while it's in review");
+    sc.complete(`review:p-test-a:${job}`, { report: ok });
     // In the request's worktree of asked pushes, its commits on today's central.
-    assert.deepEqual(sc.settle(), ["wt:asked"], "no import, no review: the push first");
+    assert.deepEqual(sc.settle().filter((k) => !k.startsWith("test-plan:")), ["wt:asked"]);
     sc.complete("wt:asked", { output: { name: `${ID}-asked`, path: `/wt/${ID}-asked`, branch: `${ID}-asked` } });
     const tag = `i-test-a-${shortHash([job]).slice(0, 4)}`;
     assert.deepEqual(sc.settle(), [`try-branch:asked:${tag}`]);
@@ -1327,7 +1338,7 @@ describe("4. investigate and fix", () => {
     return { job, planKey };
   }
 
-  it("a try push its author asks for is planned on its commits on today's central, approved by you, and its results resume the author before any review", () => {
+  it("a try push its author asks for is planned on its commits on today's central, approved by you once its fix passed critical review, and its results resume the author", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");
     const { job, planKey } = asking(sc);
@@ -1359,7 +1370,7 @@ describe("4. investigate and fix", () => {
     assert.equal(r.agent?.resume, true);
     assert.equal(r.agent?.sessionId, sc.plan("author:i-test-a:initial").agent?.sessionId);
     assert.match(r.agent?.message ?? "", /^The try push you asked for ran: fed \(2 failures\)\./);
-    assert.ok(!sc.view().byKey.has(`import:${job}`), "the asking run's commits are never reviewed");
+    assert.equal(sc.state().stacks.root, undefined, "not in a stack while its push runs");
     // Its next report, without a tryRequest, goes on to import and review.
     sc.complete(resumed, { report: fixed([sha("2")]) });
     const next = sc.view().byKey.get(resumed)![0].job;
@@ -1395,6 +1406,84 @@ describe("4. investigate and fix", () => {
     plan.purpose.key = "author:i-test-a:comment:c-2";
     sc.startJob(plan);
     sc.complete("author:i-test-a:comment:c-2", { report: fixed([sha("1")], { tryRequest: "the fix alone on media-nogpu" }) });
+    // Made once its fix is reviewed (asking's steps), not told there's no push of its own.
+    const job = sc.view().byKey.get("author:i-test-a:comment:c-2")![0].job;
+    assert.deepEqual(sc.settle(), [`import:${job}`]);
+    assert.ok(!sc.view().byKey.has(`author:i-test-a:no-push:${job}`));
+  });
+
+  it("a try push its author asks for tests its fix as review left it: a must-fix finding's amended commit, not the one that asked", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
+    sc.settle();
+    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "push it on linux" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:continue:c-1";
+    sc.startJob(plan);
+    sc.complete("author:i-test-a:continue:c-1", { report: fixed([sha("1")], { tryRequest: "linux debug", bugDraft }) });
+    const ask = sc.view().byKey.get("author:i-test-a:continue:c-1")![0].job;
+    sc.settle();
+    const round = (job: string, commit: string, review: object) => {
+      sc.complete(`import:${job}`, { output: imported(commit, "Bug XXXXXXX - Fix a/test_a.js, r=smaug.", ["a/test_a.js"], null) });
+      sc.settle();
+      sc.complete(`msg:p-test-a:${commit}`, { output: "Bug XXXXXXX - Fix\n\nBody.\n" });
+      sc.settle();
+      sc.complete(`lint:p-test-a:${commit}`, { output: lintOk });
+      if (sc.view().jobs.some((j) => j.purpose.key === `lint-bug:${job}` && !j.end)) sc.complete(`lint-bug:${job}`, { output: lintOk });
+      sc.settle();
+      sc.complete(`review:p-test-a:${job}`, { report: review });
+      return sc.settle();
+    };
+    assert.deepEqual(round(ask, sha("1"), { verdict: "findings", findings: [{ severity: "must-fix", text: "racy" }], feedback: [] }), [`author:i-test-a:review:${ask}`]);
+    const amended = sc.complete(`author:i-test-a:review:${ask}`, { report: fixed([sha("3")], { bugDraft }) });
+    sc.settle();
+    const started = round(amended, sha("3"), ok).filter((k) => !k.startsWith("test-plan:"));
+    assert.deepEqual(started, ["wt:asked"], "its push, still asked for");
+    sc.complete("wt:asked", { output: { name: `${ID}-asked`, path: `/wt/${ID}-asked`, branch: `${ID}-asked` } });
+    const tag = `i-test-a-${shortHash([ask]).slice(0, 4)}`;
+    assert.deepEqual(sc.settle(), [`try-branch:asked:${tag}`]);
+    assert.equal(sc.plan(`try-branch:asked:${tag}`).cli?.args.at(-1), sha("3"));
+  });
+
+  it("an author's ask that a later run of its own went past isn't made", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    const { planKey } = asking(sc);
+    // Told something else before its push was planned: that later run asks for nothing.
+    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "drop the push, keep the wait" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:continue:c-9";
+    sc.startJob(plan);
+    const later = sc.complete("author:i-test-a:continue:c-9", { report: fixed([sha("4")], { bugDraft }) });
+    sc.settle();
+    // Its fix reviewed: nothing else holds a push back.
+    sc.complete(`import:${later}`, { output: imported(sha("4"), "Bug XXXXXXX - Fix a/test_a.js, r=smaug.", ["a/test_a.js"], null) });
+    sc.settle();
+    sc.complete(`msg:p-test-a:${sha("4")}`, { output: "Bug XXXXXXX - Fix\n\nBody.\n" });
+    sc.settle();
+    sc.complete(`lint:p-test-a:${sha("4")}`, { output: lintOk });
+    if (sc.view().jobs.some((j) => j.purpose.key === `lint-bug:${later}` && !j.end)) sc.complete(`lint-bug:${later}`, { output: lintOk });
+    sc.settle();
+    sc.complete(`review:p-test-a:${later}`, { report: ok });
+    sc.settle();
+    assert.equal(sc.state().items["i-test-a"].state, "reviewed");
+    sc.complete(planKey, { report: { pushes: [{ purpose: "p", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const started = sc.settle();
+    assert.ok(!started.some((k) => k.startsWith("dry-run:")), String(started));
+    assert.ok(sc.view().byKey.has(`import:${later}`));
+  });
+
+  it("a try push of DEBUG commits its author asks for goes as they are, without a review", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
+    sc.settle();
+    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "log it on try" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:continue:c-3";
+    sc.startJob(plan);
+    sc.complete("author:i-test-a:continue:c-3", { report: fixed([sha("1")], { tryRequest: "the logging on linux", tryCommits: [sha("9")] }) });
     assert.deepEqual(sc.settle(), ["wt:asked"]);
   });
 
