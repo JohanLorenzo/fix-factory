@@ -8,7 +8,7 @@ import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
 import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
-import { SETTLED, TERMINAL } from "../../orchestrator/next.ts";
+import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
 import { groupJobs, jobLine } from "./activity.ts";
 import { flagAsk, itemBucket, itemSentence, needsYouDetail, progressLine, requestProgress, submittedDetail, type Bucket } from "./progress.ts";
@@ -1268,7 +1268,7 @@ function pushRowOf(r: RequestState, p: PushView, ctx: RenderContext): Html {
           : waiting
             ? html`waiting for your approval${rebuildOf(p) > 1 ? html` · each job run ${rebuildOf(p)} times` : null}${p.title && p.purpose ? html`<div class="sub">${p.purpose}</div>` : null}`
             : !job
-              ? "approved"
+              ? submitHold(r, p, ctx) ?? "approved"
               : job.endedAt === undefined
                 ? landoState(job, ctx, html`submitted, waiting for Lando to land it (${elapsed(job.startedAt, ctx)})`, html`approved, pushing for ${elapsed(job.startedAt, ctx)}`)
                 : job.exitCode === 0
@@ -1284,6 +1284,18 @@ function pushRowOf(r: RequestState, p: PushView, ctx: RenderContext): Html {
       waiting ? pushJobs(p) : html`<details class="fold" data-fold="pushjobs-${p.id}"><summary>Its jobs, commits and command</summary>${pushJobs(p)}</details>`
     }${revisable(r, p) ? reviseBox(r, p) : null}`,
   });
+}
+
+// An approved push of a stack you copied the moz-phab submit command of: none is made from its worktree while moz-phab
+// may be rewriting its branch (next.ts, submitting), at most SUBMIT_HOLD_MS after you copied it.
+function submitHold(r: RequestState, p: PushView, ctx: RenderContext): string | undefined {
+  const stack = Object.values(r.jobs).find((j) => j.purpose?.what === "dry-run" && j.purpose.push === p.id)?.purpose?.stack;
+  const st = stack === undefined ? undefined : r.stacks[stack];
+  if (!st?.submitCopied || !st.order.some((pid) => r.patches[pid]?.revision === undefined)) return undefined;
+  const until = Date.parse(st.submitCopied) + SUBMIT_HOLD_MS;
+  if (ctx.now >= until) return undefined;
+  const hm = (t: number) => new Date(t).toISOString().slice(11, 16);
+  return `approved, pushed at ${hm(until)} UTC at the latest: you copied the moz-phab submit command at ${hm(Date.parse(st.submitCopied))}, and until every patch has its revision moz-phab may still be rewriting the stack's branch`;
 }
 
 // How many times each of its jobs runs (mach try --rebuild): mach lowers it to 3 with --full.

@@ -245,6 +245,18 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(lando, /<span class="state">submitted, waiting for Lando to land it \(<span data-since[^]*?\) · <a href="https:\/\/treeherder\.mozilla\.org\/jobs\?repo=try&amp;landoInstance=lando-prod-2025&amp;landoCommitID=113484" target="_blank" rel="noopener">Treeherder ↗<\/a>/);
   });
 
+  it("6. verify on try: an approved push of a stack you just copied the submit command of says what it waits for", () => {
+    const r = structuredClone(get("r-20261005-newtab"));
+    const st = Object.values(r.stacks)[0];
+    st.submitCopied = new Date(ctx.now - 5 * 60_000).toISOString();
+    r.patches[st.order[0]].revision = undefined;
+    r.pushes.x = { id: "x", purpose: "verify", command: [], taskCount: 3 };
+    r.jobs["j-dry-x"] = { job: "j-dry-x", kind: "script", name: "try.ts dry-run", exitCode: 0, purpose: { key: "dry-run:x", what: "dry-run", push: "x", stack: st.id }, startedAt: r.createdAt } as unknown as RequestState["jobs"][string];
+    r.pushChanges = {};
+    const row = rowOf(renderRequest(r, ctx, true).value, "push-x");
+    assert.match(row, /<span class="state">approved, pushed at \d\d:\d\d UTC at the latest: you copied the moz-phab submit command at \d\d:\d\d/);
+  });
+
   it("3. work list: take it or hand it back", () => {
     const h = expanded("r-20261013-dom-indexeddb");
     assert.ok(h.includes(cmd({ cmd: "take-it", request: "r-20261013-dom-indexeddb", item: "i-idb-quota" })));
