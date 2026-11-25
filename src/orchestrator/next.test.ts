@@ -5389,9 +5389,10 @@ describe("9. changes after submission", () => {
     return { sc, job };
   }
 
-  it("a patch whose author changed its code since try verified it goes to try again; reworded, it doesn't", () => {
-    const changedSince = (code: string, renamed = false) => {
+  it("a patch whose author changed its code since try verified it goes to try again; reworded, or for a reviewer, it doesn't", () => {
+    const changedSince = (code: string, renamed = false, review?: "review" | "backed out") => {
       const sc = inReview();
+      if (review === "backed out") sc.add({ type: "backout", request: ID, patch: "p-test-a", at: "2026-10-15T10:00:00Z", reason: "r", culprit: true });
       const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
       // Its push had the stack's commits.
       const dry = sc.view().byKey.get(`dry-run:${verify.id}`)![0].job;
@@ -5403,8 +5404,10 @@ describe("9. changes after submission", () => {
       const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
       assert.ok(plan && plan !== "busy");
       plan.purpose.key = "author:i-test-a:comment:c-1";
+      // Or a reviewer's comments, addressed.
+      if (review) Object.assign(plan, { name: "address-review", purpose: { ...plan.purpose, patch: "p-test-a", comments: [] } });
       sc.startJob(plan);
-      const job = sc.complete(plan.purpose.key, { report: fixed([sha("7")]) });
+      const job = sc.complete(plan.purpose.key, { report: review ? { state: "addressed", summary: "s", commits: [sha("7")], replies: [], feedback: [] } : fixed([sha("7")]) });
       sc.settle();
       sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101, patchId: code })) });
       sc.settle();
@@ -5419,6 +5422,9 @@ describe("9. changes after submission", () => {
     assert.deepEqual(changedSince("changed").map((t) => t.slice(0, 15)), ["Verify D101, wh"]);
     assert.deepEqual(changedSince("changed", true).map((t) => t.slice(0, 15)), ["Verify D101, wh"]);
     assert.deepEqual(changedSince("verified"), []);
+    // A change a reviewer asked for: its author asks for a push when it's significant. Unless it was backed out before.
+    assert.deepEqual(changedSince("changed", false, "review"), []);
+    assert.deepEqual(changedSince("changed", false, "backed out").map((t) => t.slice(0, 15)), ["Verify D101, wh"]);
   });
 
   it("a patch's changed code pushed on its own (its item's push, on today's central) needs no stack push", () => {

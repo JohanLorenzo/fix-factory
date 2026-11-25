@@ -3302,6 +3302,9 @@ class Planner {
         const from = hist.findIndex((x) => x.startsWith(since) || since.startsWith(x));
 
         if (first === 0 || from < 0 || pushed(hist.slice(from)) || !pushed(hist.slice(0, from))) continue;
+        // What a reviewer asked for is a change of its own: its author asks for a push (tryRequest) when it's
+        // significant, a new test say. Unless the patch was backed out before: try didn't check it enough then.
+        if (runs[first].name === "address-review" && !this.s.backouts[p.id]) continue;
         // Asked once per change of its code (its run): one asked before under another name of the patch (its title,
         // then its revision once submitted) is the same ask, and its push still stands.
         const run = `, whose author changed its code since its last try push (${shortHash([runs[first].job]).slice(0, 4)}):`;
