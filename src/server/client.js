@@ -78,17 +78,49 @@
     return document.querySelector('[data-request="' + CSS.escape(id) + '"]');
   }
 
-  // Don't swap a request out from under what you're typing; it's refreshed when
-  // you leave the field.
-  var pending = new Set();
-  // Re-rendering waits while you type, and while anything you typed isn't sent yet, focused or not: it would be lost.
-  function busy(el) {
+  // A part being replaced keeps what you typed: the field you're typing in goes into the new part as it is (its form,
+  // with its caret), the text of the others into their same fields (typedFields, restoreFields). Nothing waits for you.
+  function keepTyping(el, fresh) {
     var a = document.activeElement;
-    if (a && el.contains(a) && ((a.tagName === "INPUT" && a.type === "text") || a.tagName === "TEXTAREA") && a.value !== "" && a.value !== a.defaultValue) return true;
-    // A hidden textarea is a copy button's text, not yours: Firefox's form restore, after a reload, can refill it
-    // with an older page's text.
-    return Array.prototype.some.call(el.querySelectorAll("input[type=text], textarea:not([hidden])"), function (i) {
-      return i.value !== "" && i.value !== i.defaultValue;
+    if (!a || !el.contains(a) || !((a.tagName === "INPUT" && a.type === "text") || a.tagName === "TEXTAREA")) return function () {};
+    var form = a.closest("form") || a;
+    var key = fieldKey(a);
+    var twin = Array.prototype.find.call(fresh.querySelectorAll("input[type=text], textarea:not([hidden])"), function (i) {
+      return fieldKey(i) === key;
+    });
+    // Gone from the new part (answered elsewhere, say): its text goes with it.
+    if (!twin) return function () {};
+    var start = a.selectionStart, end = a.selectionEnd;
+    (twin.closest("form") || twin).replaceWith(form);
+    return function () {
+      a.focus();
+      try {
+        a.setSelectionRange(start, end);
+      } catch (e) {}
+    };
+  }
+  // A field by its form's commands and its name: the same field in a re-rendered part.
+  function fieldKey(i) {
+    var form = i.closest("form");
+    var cmds = form ? Array.prototype.map.call(form.querySelectorAll("input[name=command]"), function (c) { return c.value; }).join("|") : "";
+    return cmds + "#" + (i.name || "") + "#" + (i.placeholder || "");
+  }
+  // A hidden textarea is a copy button's text, not yours: Firefox's form restore, after a reload, can refill it
+  // with an older page's text.
+  function typedFields(el) {
+    return Array.prototype.filter
+      .call(el.querySelectorAll("input[type=text], textarea:not([hidden])"), function (i) {
+        return i.value !== "" && i.value !== i.defaultValue;
+      })
+      .map(function (i) {
+        return { key: fieldKey(i), value: i.value };
+      });
+  }
+  function restoreFields(root, typed) {
+    if (!typed.length) return;
+    root.querySelectorAll("input[type=text], textarea:not([hidden])").forEach(function (i) {
+      var t = typed.find(function (x) { return x.key === fieldKey(i); });
+      if (t) i.value = t.value;
     });
   }
 
@@ -203,17 +235,17 @@
       function (text) {
         if (s !== mainLatest) return;
         var main = document.getElementById("main");
-        if (busy(main)) {
-          retryMain = true;
-          return;
-        }
         var fresh = parse(text);
         // Requests refreshed since this was asked for keep their newer version.
         main.querySelectorAll("[data-request][data-seq]").forEach(function (el) {
           var old = +el.dataset.seq > s && fresh.querySelector('[data-request="' + CSS.escape(el.dataset.request) + '"]');
           if (old) old.replaceWith(el);
         });
+        var typed = typedFields(main);
+        var typing = keepTyping(main, fresh);
         main.replaceChildren(fresh);
+        restoreFields(main, typed);
+        typing();
         mainShown = s;
         reopenFolds(main);
       },
@@ -239,10 +271,6 @@
     var el = requestElement(id);
     // Queued and finished requests are one-line rows of the main fragment.
     if (!el || el.dataset.section !== "active") return refreshMain();
-    if (busy(el)) {
-      pending.add(id);
-      return Promise.resolve();
-    }
     var open = el.tagName === "DETAILS" && el.open;
     var s = (latest[id] = ++seq);
     retryRequests.delete(id);
@@ -266,7 +294,11 @@
             box.dataset.text = old.dataset.text || "";
           }
         });
+        var typed = typedFields(el);
+        var typing = keepTyping(el, fresh);
         el.replaceWith(fresh);
+        restoreFields(fresh, typed);
+        typing();
         reopenFolds(fresh);
         // One that came open without its conversation on the page yet.
         fresh.querySelectorAll("details[data-watch][open]").forEach(function (d) {
@@ -299,20 +331,6 @@
       if (box) box.replaceWith(parse(text));
     });
   }
-
-  // Refreshes held while you typed, once you're done: you left the field, or sent it (which leaves focus there).
-  function flushPending() {
-    pending.forEach(function (id) {
-      var el = requestElement(id);
-      if (!el || !busy(el)) {
-        pending.delete(id);
-        refreshRequest(id);
-      }
-    });
-  }
-  document.addEventListener("focusout", function () {
-    setTimeout(flushPending, 0);
-  });
 
   // A collapsed request comes without its body, to keep the overview small.
   document.addEventListener(
@@ -496,7 +514,6 @@
         if (flag) flag.remove();
         else if (button && form.querySelector("input[type=text], textarea:not([hidden])")) say(button, "Sent", 3000);
         else if (button) refreshPending();
-        flushPending();
       })
       .catch(function (e) {
         if (button) button.disabled = false;
