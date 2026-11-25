@@ -5643,7 +5643,7 @@ describe("10. landing: worktrees", () => {
 });
 
 describe("10. landing: a landed patch with nothing landable", () => {
-  it("still leaves the stack: rebuilt without it, nothing asked of you", () => {
+  const landedOne = () => {
     const sc = inReview();
     const [d100, d101] = polled("accepted");
     // D101 landed, D100 accepted but can't land (a hard dep on one in review, say).
@@ -5652,12 +5652,25 @@ describe("10. landing: a landed patch with nothing landable", () => {
     const key = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:"))!.purpose.key;
     sc.complete(key, { output: { order: ["p-test-b"], flippedSoftDeps: [], landable: [] } });
     const rewrite = sc.settle().find((k) => k.startsWith("rewrite-land:"))!;
-    assert.ok(rewrite);
-    assert.deepEqual(sc.plan(rewrite).cli!.args.slice(sc.plan(rewrite).cli!.args.indexOf("--order") + 1)[0], sha("e"));
-    sc.complete(rewrite, { output: { mapping: { [sha("e")]: sha("6") } } });
+    // Rebuilt on central with the landed one at the bottom: the patches above it may build on it.
+    assert.equal(sc.plan(rewrite).cli!.args[sc.plan(rewrite).cli!.args.indexOf("--order") + 1], `${sha("f")},${sha("e")}`);
+    return { sc, rewrite };
+  };
+
+  it("leaves the stack once central has it: rebuilt without it, nothing asked of you", () => {
+    const { sc, rewrite } = landedOne();
+    sc.complete(rewrite, { output: { mapping: { [sha("e")]: sha("6") }, empty: [sha("f")] } });
     sc.settle();
     assert.deepEqual(sc.state().stacks.root.order, ["p-test-b"]);
     assert.deepEqual(sc.open().filter((k) => k.startsWith("land:")), []);
+  });
+
+  it("stays at the bottom of the stack while only autoland has it", () => {
+    const { sc, rewrite } = landedOne();
+    sc.complete(rewrite, { output: { mapping: { [sha("f")]: sha("5"), [sha("e")]: sha("6") }, empty: [] } });
+    sc.settle();
+    assert.deepEqual(sc.state().stacks.root.order, ["p-test-a", "p-test-b"]);
+    assert.deepEqual(sc.open().filter((k) => k.startsWith("failed:")), []);
   });
 });
 
@@ -5777,7 +5790,7 @@ describe("10. landing: the reorg flag", () => {
     const again = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:") && j.purpose.key !== key)!.purpose.key;
     sc.complete(again, { output: { order: ["p-test-b", "p-test-a"], flippedSoftDeps: [], landable: ["p-test-b", "p-test-a"] } });
     const [back] = sc.settle();
-    assert.equal(back, `rewrite-land:root:${again.split(":").at(-1)}:v2`);
+    assert.equal(back, `rewrite-land:root:${again.split(":").at(-1)}:v3`);
     const args = sc.plan(back).cli!.args;
     assert.equal(args[args.indexOf("--order") + 1], [sha("6"), sha("5")].join(","));
     sc.complete(back, { output: { mapping: { [sha("6")]: sha("7"), [sha("5")]: sha("8") } } });

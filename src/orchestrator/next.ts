@@ -4391,13 +4391,19 @@ class Planner {
         this.clear(landKey);
         if (o.order.join() === st.order.join() || !o.order.length) continue;
       }
-      // v2: earlier versions gave landed patches an edit, which the rewrite refused.
-      if (o.order.join() !== st.order.join() || this.view.byKey.has(`rewrite-land:${st.id}:${h}:v2`)) {
-        // Landed patches leave the order, and their edits with them.
+      // Landed patches leave the order once central has them: one landed on autoland only stays at the bottom, as the
+      // patches above it build on it; the rewrite on central finds those it has empty.
+      const landedHere = st.order.filter((pid) => !o.order.includes(pid) && landed(this.s.patches[pid]));
+      const rebuilt = [...landedHere, ...o.order];
+      // v2: earlier versions gave landed patches an edit, which the rewrite refused. v3: with the landed patches central
+      // doesn't have yet.
+      const rwKey = `rewrite-land:${st.id}:${h}:v3`;
+      if (o.order.join() !== st.order.join() || this.view.byKey.has(rwKey)) {
+        // Landed patches get no edit.
         const e = this.rewriteEdits(`land-${st.id}-${h}`, o.order.map((pid) => this.s.patches[pid]));
-        const rw = this.want(`rewrite-land:${st.id}:${h}:v2`, () =>
+        const rw = this.want(rwKey, () =>
           // On the latest central: what lands goes on top of it.
-          this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--fetch", "--branch", st.branch, "--order", o.order.map((pid) => this.s.patches[pid].sha).join(","), ...e.args], {
+          this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--fetch", "--branch", st.branch, "--order", rebuilt.map((pid) => this.s.patches[pid].sha).join(","), ...e.args], {
             cwd: st.worktree,
             files: e.files,
             purpose: { stack: st.id, patches: Object.fromEntries(ps.map((p) => [p.sha.slice(0, 12), p.id])), reason: "landing order" },
@@ -4410,9 +4416,11 @@ class Planner {
         }
         // An earlier reorder's conflict, since resolved: this one went through.
         for (const n of this.s.needsUser) if (n.key.startsWith("failed:") && n.stack === st.id && n.action === "Conflict while moving landable patches down") this.clear(n.key);
-        if (o.order.join() !== st.order.join()) {
+        const empty = this.out<{ empty?: string[] }>(rw).empty ?? [];
+        const order = rebuilt.filter((pid) => !landedHere.includes(pid) || !empty.some((sha) => this.s.patches[pid].sha.startsWith(sha) || sha.startsWith(this.s.patches[pid].sha)));
+        if (order.join() !== st.order.join()) {
           const { id, ...rest } = st;
-          this.event(this.ev("stack", { stack: id, ...rest, order: o.order }));
+          this.event(this.ev("stack", { stack: id, ...rest, order }));
           continue;
         }
         const adapts = o.flippedSoftDeps.map((d, i) =>
