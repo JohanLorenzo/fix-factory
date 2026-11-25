@@ -33,6 +33,7 @@ export interface View {
   itemResets: Map<ItemId, number>; // item-state "not started" events per item, for redo-step on an item
   tryFailures: TryFailure[];
   pushedAt: Map<PushId, number>;
+  askedAt: number[]; // when each verify-asked was, in the order of RequestState.verifyAsked (ms)
   executed: Set<string>; // command ids with a command-executed event: commands run at least once
   dismissed: Map<string, number>; // needs-user keys you dismissed → when (ms)
   flagPatch: Map<string, string>; // needs-user key → the patch it's about
@@ -55,6 +56,7 @@ export function viewBuilder(): { apply(events: readonly Event[]): void; view: Vi
     itemResets: new Map(),
     tryFailures: [],
     pushedAt: new Map(),
+    askedAt: [],
     executed: new Set(),
     dismissed: new Map(),
     flagPatch: new Map(),
@@ -92,6 +94,9 @@ export function viewBuilder(): { apply(events: readonly Event[]): void; view: Vi
         case "user-done":
           v.done.add(e.key);
           if (!e.byFactory) v.dismissed.set(e.key, Date.parse(e.t));
+          break;
+        case "verify-asked":
+          v.askedAt.push(Date.parse(e.t));
           break;
         case "step":
           v.stepCount.set(e.step, (v.stepCount.get(e.step) ?? 0) + 1);

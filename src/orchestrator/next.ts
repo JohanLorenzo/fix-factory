@@ -2681,8 +2681,9 @@ class Planner {
     // Only a new plan waits for it; the current plan's own pushes aren't earlier ones.
     const since = this.sinceLastPush(info, ask);
     if (since === null && !this.view.byKey.has(planKey)) return undefined;
+    const asks = ask ? [] : this.openAsks(info);
     const planned = this.planPushes(planKey, {
-      goal: `verify the fixes of the ${info.folder ? `${info.folder} ` : ""}stack: every failure below should be gone, with no new one; run too what a patch's author says its verification needs (\`itsAuthorSays\`: jobs beyond its test's configs, a build)${ask ? `. The user asked for this push: “${ask.text}”` : ""}`,
+      goal: `verify the fixes of the ${info.folder ? `${info.folder} ` : ""}stack: every failure below should be gone, with no new one; run too what a patch's author says its verification needs (\`itsAuthorSays\`: jobs beyond its test's configs, a build)${ask ? `. The user asked for this push: “${ask.text}”` : asks.length ? `. The user asked for a push of the stack before it was verified, and this one answers it: “${asks.join("\n")}”` : ""}`,
       failuresFile,
       initialPushFile: initialFile,
       branch,
@@ -3313,6 +3314,18 @@ class Planner {
     return standing;
   }
 
+  // A push of the stack other than ask k's own, planned after ask k and made: it had the stack as it was then.
+  private pushedSinceAsk(info: StackInfo, k: number): boolean {
+    const at = this.view.askedAt[k - 1];
+    return this.madePushes(info.id).some((id) => !id.startsWith(`${info.id}-ask${k}-`) && (this.view.byKey.get(`dry-run:${id}`)?.[0].startedAt ?? 0) > at);
+  }
+
+  // The asks for a push of the stack (yours, verify-stack) no push of it answered yet: its verification pushes carry them.
+  private openAsks(info: StackInfo): string[] {
+    const planner = (t: string) => /^Verify the fix of .* found broken by it \(/.test(t) || /, whose author changed its code since its last try push \(/.test(t);
+    return (this.s.verifyAsked ?? []).filter((t, i) => !planner(t) && !this.pushedSinceAsk(info, i + 1) && !Object.values(this.s.pushes).some((p) => p.id.startsWith(`${info.id}-ask${i + 1}-`) && p.rev));
+  }
+
   // You asked for a try push of the stack as it stands (verify-stack): planned at whatever step it's at, once per ask,
   // when its authors are done. Its failures are routed like any verification push's; the step stays.
   private askedVerify(plannerAsks: Set<string>): void {
@@ -3320,13 +3333,14 @@ class Planner {
     if (!n || at(this.s.step) <= at("verify on try")) return;
     for (const info of this.stackInfos.values()) {
       const answeredBy = (k: number) => Object.values(this.s.pushes).some((p) => p.id.startsWith(`${info.id}-ask${k}-`) && (p.rev || (p.declined !== undefined && !p.withdrawn && !p.replan)));
-      // An ask is answered by its push or a later ask's.
-      const answered = (k: number) => Array.from({ length: n - k + 1 }, (_, i) => k + i).some(answeredBy);
+      // An ask is answered by its push or a later ask's, or by any push of the stack planned after it (one asked before
+      // the stack was verified: its verification pushes are planned with it).
+      const answered = (k: number) => this.pushedSinceAsk(info, k) || Array.from({ length: n - k + 1 }, (_, i) => k + i).some(answeredBy);
       // The latest ask's push carries the earlier ones no push answered (several fixes asking at once).
       // Those the planner asked for stand while their reason does: a later change of the same patch, or a push made
       // with its code, answers one.
       const stands = (t: string) => !(/^Verify the fix of .* found broken by it \(/.test(t) || /, whose author changed its code since its last try push \(/.test(t)) || plannerAsks.has(t);
-      const texts = this.s.verifyAsked!.filter((t, i) => stands(t) && (i === n - 1 || !answered(i + 1)));
+      const texts = this.s.verifyAsked!.filter((t, i) => stands(t) && (i === n - 1 ? !this.pushedSinceAsk(info, n) : !answered(i + 1)));
       if (!texts.length) {
         // What it was planned for no longer stands (a push since had that code): still waiting for you, it goes.
         for (const push of Object.values(this.s.pushes)) {

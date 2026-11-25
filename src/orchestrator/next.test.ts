@@ -1702,8 +1702,9 @@ function twoReviewed(reportA?: object): Scenario {
 }
 
 // twoReviewed, assembled, ordered b then a, reviewed and summarized: step 6.
-function stacked(reportA?: object, config?: Record<string, unknown>): Scenario {
+function stacked(reportA?: object, config?: Record<string, unknown>, before?: (sc: Scenario) => void): Scenario {
   const sc = twoReviewed(reportA);
+  before?.(sc);
   if (config) sc.add({ type: "config-set", request: ID, config: { ...sc.state().config, ...config } });
   // Git, mach try and file-info only: no build.
   assert.deepEqual(sc.plan("wt:root").cli?.args.slice(-2), ["--build", "none"]);
@@ -2923,8 +2924,8 @@ describe("6. verify on try, an author's answer", () => {
   });
 });
 
-function verified(reportA?: object): Scenario {
-  const sc = stacked(reportA);
+function verified(reportA?: object, before?: (sc: Scenario) => void): Scenario {
+  const sc = stacked(reportA, undefined, before);
   const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
   sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
   const [dry] = sc.settle();
@@ -2938,6 +2939,21 @@ function verified(reportA?: object): Scenario {
   sc.settle();
   return sc;
 }
+
+describe("a push you ask for before the stack is verified", () => {
+  it("goes in the stack's verification push, which answers it: no push of its own after", () => {
+    const sc = verified(undefined, (sc) => sc.add({ type: "verify-asked", request: ID, text: "run test-verify too" }));
+    const plan = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    assert.match(String(sc.plan(plan).agent?.vars?.goal), /The user asked for a push of the stack before it was verified, and this one answers it: “run test-verify too”/);
+    assert.notEqual(sc.state().step, "verify on try");
+    // What changed since the stack's push, which a push of its own would be planned from: read only if one is.
+    const since = sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith("since:"));
+    if (since) sc.complete(since.purpose.key, { output: { changes: [], removed: [] } });
+    sc.settle();
+    sc.settle();
+    assert.deepEqual(sc.view().jobs.filter((j) => j.purpose.key.includes(":ask")).map((j) => j.purpose.key), []);
+  });
+});
 
 describe("a try push from the stack's worktree", () => {
   it("waits while you submit: moz-phab rewrites the branch mach try commits on and moves back", () => {
