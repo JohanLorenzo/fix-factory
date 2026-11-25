@@ -389,6 +389,7 @@
             reopenFolds(parent);
             // Those it came with open fire no toggle event.
             parent.querySelectorAll("details[open]").forEach(foldOpened);
+            if (d.matches("details[data-tasks]") && d.open) loadTasks(d);
           },
           function () {
             delete box.dataset.loading;
@@ -398,18 +399,20 @@
     }
     if (d.matches && d.matches("details[data-watch]") && d.open) loadActivity(d);
     // A try push's jobs, once: its dry run doesn't change.
-    if (d.matches && d.matches("details[data-tasks]") && d.open) {
-      var box = d.querySelector(".ptasks");
-      if (box.dataset.loaded) return;
-      fetchText(d.dataset.tasks)
-        .then(function (text) {
-          box.innerHTML = text;
-          box.dataset.loaded = "1";
-        })
-        .catch(function (e) {
-          box.textContent = "Couldn't load the jobs (" + e.message + "): reopen to try again.";
-        });
-    }
+    if (d.matches && d.matches("details[data-tasks]") && d.open) loadTasks(d);
+  }
+  function loadTasks(d) {
+    var box = d.querySelector(".ptasks");
+    // Not there while the fold's contents are still on their way: loaded once they come.
+    if (!box || box.dataset.loaded) return;
+    fetchText(d.dataset.tasks)
+      .then(function (text) {
+        box.innerHTML = text;
+        box.dataset.loaded = "1";
+      })
+      .catch(function (e) {
+        box.textContent = "Couldn't load the jobs (" + e.message + "): reopen to try again.";
+      });
   }
   document.addEventListener(
     "toggle",
