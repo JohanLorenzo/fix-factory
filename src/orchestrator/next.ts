@@ -1455,19 +1455,26 @@ class Planner {
     return jobs.slice(start + 1).filter((j) => j.purpose.reason === reason).length;
   }
 
-  // Whether an interdiff against what Phabricator has holds anything a resubmit would send: not a commit message whose
-  // only change is reviewers Phabricator already has (one added there by hand).
+  // Whether an interdiff against what Phabricator has holds anything worth a resubmit: code, or a first line that
+  // changed other than by reviewers Phabricator already has (one added there by hand). A change to the rest of the
+  // commit message alone isn't: it goes with the next resubmit.
   private unsent(p: PatchView, diff: string): boolean {
     if (!diff.trim()) return false;
     const files = diff.split(/^(?=diff --git )/m).filter((f) => f.trim());
     if (files.length !== 1 || !files[0].startsWith("diff --git a/COMMIT_MSG ")) return true;
-    const changed = files[0].split("\n").filter((l) => /^[-+](?![-+]{2} )/.test(l));
-    const [old, neu] = [changed.filter((l) => l.startsWith("-")), changed.filter((l) => l.startsWith("+"))];
+    // The first line is the hunk's first line, unchanged or not: COMMIT_MSG hunks start at line 1 for it.
+    const hunks = files[0].split(/^(?=@@ )/m).slice(1);
+    const first = hunks.find((h) => /^@@ -1(,\d+)? \+1(,\d+)? @@/.test(h));
+    if (!first) return false;
+    const lines = first.split("\n").slice(1);
+    const old = lines.find((l) => l.startsWith("-") || l.startsWith(" "));
+    const neu = lines.find((l) => l.startsWith("+") || l.startsWith(" "));
+    if (!old || !neu || old.slice(1) === neu.slice(1)) return false;
     const reviewers = (l: string) => /,?\s*r=(\S+?)\.?$/.exec(l)?.[1].split(",").filter(Boolean);
     const strip = (l: string) => l.slice(1).replace(/,?\s*r=\S+$/, "");
-    if (old.length !== 1 || neu.length !== 1 || strip(old[0]) !== strip(neu[0])) return true;
+    if (strip(old) !== strip(neu)) return true;
     const onPhab = new Set((p.review?.reviewers ?? []).map((r) => r.name));
-    return !(reviewers(neu[0]) ?? []).every((r) => onPhab.has(r));
+    return !(reviewers(neu) ?? []).every((r) => onPhab.has(r));
   }
 
   // Your messages to a running author that ended before its next tool call (inbox.ts): its session, resumed with
@@ -2666,7 +2673,10 @@ class Planner {
     if (!last || !info.wt) return undefined;
     const p = this.s.pushes[last];
     const dry = this.view.byKey.get(`dry-run:${last}`)!.find(succeeded)!;
-    const patches = info.patches.map((x) => ({ id: x.id, title: this.s.patches[x.id].title, shas: [x.source, ...[...(this.s.patches[x.id].pastShas ?? [])].reverse()] }));
+    // What the next push holds: the stack's patches, not every commit its authors made (one not yet on the stack
+    // isn't pushed, and isn't a change since).
+    const order = this.s.stacks[info.id]?.order ?? [];
+    const patches = info.patches.filter((x) => order.includes(x.id)).map((x) => ({ id: x.id, title: this.s.patches[x.id].title, shas: [x.source, ...[...(this.s.patches[x.id].pastShas ?? [])].reverse()] }));
     const input = dataPath(this.config, this.s.id, `since-${info.id}-${last}-input.json`);
     const key = `since:${info.id}:${last}:v2:${shortHash(patches.map((x) => x.shas[0])).slice(0, 8)}`;
     const job = this.want(key, () =>
