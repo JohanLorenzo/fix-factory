@@ -550,6 +550,14 @@ class Planner {
       // Only the pushes that had this patch: a plan may cite no other.
       const shas = this.s.patchShas[p.id] ?? [p.sha];
       const had = pushes.filter(({ commits }) => commits.some((c) => shas.some((x) => same(c, x))));
+      // And those that carried its author's DEBUG commits, without it: its reproduction on try, citable as that.
+      const debugShas = this.authorJobs(item.id)
+        .filter(succeeded)
+        .map((j) => this.rep<InvestigateReport>(j))
+        .filter((r) => r.state === "needs a try repro")
+        .flatMap((r) => r.commits ?? []);
+      const repro = pushes.filter((x) => !had.includes(x) && x.commits.some((c) => debugShas.some((d) => same(c, d))));
+      had.push(...repro);
       // Groups this patch fixes too, their own fix dropped as covered by it.
       const alsoFixes = Object.values(this.s.items)
         .filter((i) => i.coveredBy === p.id)
@@ -570,7 +578,7 @@ class Planner {
         url: push.url,
         result: push.result,
         summary: push.summary,
-        thisVersion: commits.some((c) => ownShas.some((x) => same(c, x))),
+        ...(repro.some((x) => x.push.id === push.id) ? { reproduction: true } : { thisVersion: commits.some((c) => ownShas.some((x) => same(c, x))) }),
         ...(runsOf[i] ? { runs: this.out<TestRuns[]>(runsOf[i]!) } : {}),
       }));
       // The Treeherder link of each job where its tests failed: a plan names the job a failure is in. Outside the key: a
@@ -589,7 +597,7 @@ class Planner {
       // Keyed by the sha it had when written (thisVersion: the push had that very commit); written under any sha of this
       // version, it's current.
       const keyAt = (sha: string) =>
-        `${version}${shortHash([JSON.stringify([inv, results.map((x, i) => ({ ...x, thisVersion: had[i].commits.some((c) => same(c, sha)) }))]), "passes-v1", "pushes-v2", "positive-v1", "runs-v1", ...(alsoFixes.length ? [JSON.stringify(alsoFixes)] : []), ...(NO_RETRIES.test(p.testPlan ?? "") ? ["retries-v1"] : [])]).slice(0, 8)}`;
+        `${version}${shortHash([JSON.stringify([inv, results.map((x, i) => ({ ...x, thisVersion: had[i].commits.some((c) => same(c, sha)) }))]), "passes-v1", "pushes-v2", "positive-v1", "runs-v1", ...(repro.length ? ["repro-v1"] : []), ...(alsoFixes.length ? [JSON.stringify(alsoFixes)] : []), ...(NO_RETRIES.test(p.testPlan ?? "") ? ["retries-v1"] : [])]).slice(0, 8)}`;
       if (ownShas.some((sha) => sha !== p.sha && this.view.byKey.get(keyAt(sha))?.some(succeeded))) continue;
       const key = keyAt(p.sha);
       const investigationFile = dataPath(this.config, this.s.id, `test-plan-${p.id}-investigation.json`);
@@ -610,7 +618,7 @@ class Planner {
           item: item.id,
           cwd: last.cwd,
           files,
-          agent: { sessionId: last.sessionId!, resume: true, message: `Its investigation, its request's try results or your instructions changed: ${investigationFile} and ${pushesFile} are up to date. ${pushesFile} lists only the pushes that had this commit (\`thisVersion: false\`: an earlier version of it): cite no other push, and drop anything you wrote about one that isn't there. Its \`alsoFixes\`, when there, are tests it fixes too: link each on the first line with its own, with its reproduction and verification. Write nothing about what wasn't done (no platform, build type or push that wasn't run, nothing "untested" or "not confirmed"): what was run speaks for itself; only a push that still had failures in these tests is said plainly. Each push's \`runs\` are where its tests ran, per job, read with fx-tests: what you say about try (which platforms, build types, variants, how many runs, passed or failed) comes from them and nothing else, a job not listed there didn't run the test. A push with no runs of the test is left out, and nothing is said about what a tool could or couldn't show. Retries are mentioned only when some runs failed first (\`passedOnRetry\`), as failures: never \"none on retry\". ${
+          agent: { sessionId: last.sessionId!, resume: true, message: `Its investigation, its request's try results or your instructions changed: ${investigationFile} and ${pushesFile} are up to date. ${pushesFile} lists only the pushes that had this commit (\`thisVersion: false\`: an earlier version of it) and those that reproduced the failure without it (\`reproduction: true\`: its author's DEBUG commits): cite no other push, and drop anything you wrote about one that isn't there. Its \`alsoFixes\`, when there, are tests it fixes too: link each on the first line with its own, with its reproduction and verification. Write nothing about what wasn't done (no platform, build type or push that wasn't run, nothing "untested" or "not confirmed"): what was run speaks for itself; only a push that still had failures in these tests is said plainly. Each push's \`runs\` are where its tests ran, per job, read with fx-tests: what you say about try (which platforms, build types, variants, how many runs, passed or failed) comes from them and nothing else, a job not listed there didn't run the test. A push with no runs of the test is left out, and nothing is said about what a tool could or couldn't show. Retries are mentioned only when some runs failed first (\`passedOnRetry\`), as failures: never \"none on retry\". ${
             p.testPlanSent
               ? "Your plan is on its revision, and a changed one is offered to the user to update there: when what changed doesn't change what a reviewer concludes (more runs passing where it already said they passed), return the plan you wrote word for word. Else write it again, keeping what you were asked before."
               : "Write the test plan again, keeping what you were asked before."
