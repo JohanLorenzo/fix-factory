@@ -4291,7 +4291,11 @@ class Planner {
         if (now.detail !== n.detail || now.action !== n.action) this.event(this.ev("needs-user", { key: n.key, ...now }));
       }
       const { fresh, amended } = this.toAppend(st);
-      if (!fresh.length && !amended.length) continue;
+      // Nothing left to add (a later attempt went through): an earlier one's conflict asks nothing anymore.
+      if (!fresh.length && !amended.length) {
+        for (const n of this.s.needsUser) if (n.stack === st.id && n.key.startsWith("failed:") && n.action === "Conflict while adding new patches on top of the stack") this.clear(n.key);
+        continue;
+      }
       // A dropped patch leaves the stack first (droppedPatches).
       if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) continue;
       const all = [...st.order.map((pid) => this.s.patches[pid]), ...fresh];

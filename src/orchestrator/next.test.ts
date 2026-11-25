@@ -4628,6 +4628,10 @@ describe("9. a try push of a submitted stack", () => {
     assert.deepEqual(sc.state().stacks.root.order, [...st.order, "p-test-c", "p-test-d"]);
     const flags = sc.state().needsUser.filter((n) => n.key.startsWith("submit-new:root:"));
     assert.deepEqual(flags.map((n) => n.action), ["Submit 2 new patches"]);
+    // An earlier attempt's conflict, once nothing is left to add, asks nothing.
+    sc.add({ type: "needs-user", request: ID, key: "failed:j-old", action: "Conflict while adding new patches on top of the stack", detail: "d", job: "j-old", stack: "root" });
+    sc.settle();
+    assert.ok(!sc.open().includes("failed:j-old"));
   });
 
   it("a new patch on top of a submitted stack whose item left the request leaves the stack, and its submit flag with it", () => {
