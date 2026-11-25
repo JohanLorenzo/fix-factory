@@ -597,6 +597,7 @@ const JOB_LABELS: Record<string, string> = {
   "merge-clusters": "make work items from test failures",
   "plan-try-pushes": "plan try pushes",
   "prior-art-verdict": "judge prior art",
+  "settle-disowned": "settle whose try failures",
   recover: "answering you",
   "resolve-conflict": "resolve conflict",
   "review-patch": "critical review",

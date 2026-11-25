@@ -11,6 +11,7 @@ that of `prompts/guides/<name>.md`: each agent gets a copy of the guides its pro
 | [write-annotation-patches](#write-annotation-patches) | sonnet | 2. First signal | Write the run-if commit and the DEBUG un-skip commit. |
 | [plan-try-pushes](#plan-try-pushes) | sonnet | 2. First signal, 6. Verify on try | Plan the try pushes, each with a command and a purpose. |
 | [triage-try](#triage-try) | sonnet | 3. Work list, 6. Verify on try | Classify failures fx-tests couldn't parse or that match no patch. |
+| [settle-disowned](#settle-disowned) | opus | 6. Verify on try | Settle whether try failures its author disowned are its patch's, when the triage pinned them on it again. |
 | [merge-clusters](#merge-clusters) | sonnet | 3. Work list | Turn failure clusters grouped by exact message into work groups, one per problem to fix. |
 | [prior-art-verdict](#prior-art-verdict) | haiku | 3. Work list | Decide whether someone is already on a failure, or a bug can be reused. |
 | [investigate-and-fix](#investigate-and-fix) | opus | 4. Investigate and fix | Investigate and fix one failure group, as today's subagents do. |
@@ -66,6 +67,14 @@ sonnet · 3. Work list, 6. Verify on try · inputs: `rev`, `goal`, `tableFile`, 
 
 ```
 The result table of try push {rev} (goal: {goal}) is in {tableFile}, with the patches the push carries and the files each changes; the logs of the jobs fx-tests couldn't parse are in {logsDir}. For each failing or not-run cell, classify it as fixed, still failing, broken by patch X, unrelated pre-existing, or infra, and cite the log line it rests on. One cell per test and config: a test by its full path, a config by its job name; a test failing on several configs is several cells. A failure or crash in code a patch changes, or reached through it, is broken by that patch. Call it pre-existing only if the test's history on central (`fx-tests`) shows the same failure, and cite that too. fx-tests matches a Marionette test (`.py`) only as `path Class.method`, so a lookup by its path alone finds no runs: for those, read the jobs' logs (their TEST-PASS and TEST-UNEXPECTED lines) before saying it didn't run. Read only the parts of the logs you need. `authorsSaid`, when there, has what a patch's author answered about a failure pinned on their patch before: pin it on that patch again only if the log shows they're wrong, and say how. A failure no patch caused that central can't show (its job doesn't run there) is still failing, with no patch, only when the goal is about that job (like the repeat jobs a request about repeat jobs fixes): it then gets an author of its own. On any other job central doesn't run (Wayland, say), it's pre-existing: nothing shows the push caused it, and the goal didn't ask for it; say that central doesn't run that job.
+```
+
+## settle-disowned
+
+opus · 6. Verify on try · inputs: `rev`, `patch`, `files`, `disputeFile`, `logsDir`, `worktree`, `sha`
+
+```
+Try push {rev} failed in tests that its triage pinned on the patch “{patch}” (it changes {files}). Its author answered that they aren't its patch's, and the triage, reading that answer, pinned them on it again. Both sides are in {disputeFile}: each failure with the triage's evidence and its task id, and the author's answer. Settle it. Read the failing tasks' profiles first (the test's `profile_<test>.json.gz` artifact, `https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/<taskId>/artifacts/public/test_info/<file>`, with profiler-cli), then the logs you need (under {logsDir}/<task id>) and the patch's diff (`git -C {worktree} show {sha}`). Check what each side's claim rests on: a profile that shows the code the patch changes ran, or never ran, outweighs a file the patch touches. Say "its patch" when the evidence shows the patch causes them, "not its patch" when it shows it doesn't, and "unclear" only when neither can be shown; your `reason` says, in a few sentences, what decided it, with the markers or log lines it rests on.
 ```
 
 ## merge-clusters

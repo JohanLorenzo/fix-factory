@@ -23,7 +23,7 @@ import type { BugInfo, BugLandings } from "../cli/bugzilla.ts";
 import { itemDir, keptDir } from "../lib/kept.ts";
 import { REQUEST_STEPS } from "../server/commands.ts";
 import { isReviewComment, landingState, unpostedReplies } from "../state/landing.ts";
-import { BRANCH_MOVED, CANNOT_START, COMMITS_CHANGED, unreachable } from "../state/flags.ts";
+import { BRANCH_MOVED, CANNOT_START, COMMITS_CHANGED, disowned as disownedFlag, unreachable } from "../state/flags.ts";
 import { ANNOTATIONS_ITEM, lacksBug, needsMetaBug, sameBugDraft } from "../state/meta-bug.ts";
 import type { EventInput } from "../state/events.ts";
 import type {
@@ -70,6 +70,7 @@ import type {
   ResolveConflictReport,
   ReviewStackReport,
   TriageTryReport,
+  SettleDisownedReport,
   TriageVerdict,
   WriteAnnotationPatchesReport,
 } from "../types.ts";
@@ -3134,6 +3135,17 @@ class Planner {
       // Only the patches it carried: one made since can't be what broke it.
       if (stack && this.s.stacks[stack] && push.rev) this.routeTryFailures(push.id, this.s.stacks[stack].order.filter((pid) => this.pushed(push.id, pid)).map((pid) => this.s.patches[pid]));
     }
+    // Those asked of you before the factory settled them itself: settled now, from what the flag and its author said.
+    for (const n of this.s.needsUser.filter((x) => x.key.startsWith("disowned:") && x.action === "Its author says these try failures aren't its patch's" && x.item && x.job)) {
+      const push = n.key.split(":")[1];
+      const job = this.view.jobs.find((j) => j.job === n.job);
+      if (!this.s.pushes[push]?.rev || !job) continue;
+      const { failures, answer } = disownedFlag(n.detail ?? "");
+      const rep = this.rep<{ disagreement?: string; summary?: string }>(job);
+      const lines = failures.map((f) => `- ${f.line}`);
+      const mine = Object.values(this.s.patches).filter((p) => p.item === n.item);
+      this.settleDisowned(push, n.item!, mine, failures.map((f) => ({ test: f.test, verdict: "broken by patch" as const, evidence: f.line })), lines, rep.disagreement ?? rep.summary ?? answer, job);
+    }
     if (this.s.step !== "verify on try") {
       // The pushes asked since it was verified done (none approved and not made, none made and not finished): no
       // longer "on try".
@@ -3360,7 +3372,7 @@ class Planner {
       if (Object.values(this.s.pushes).some((p) => p.id.startsWith(all) && (p.rev || (p.declined !== undefined && !p.withdrawn && !p.replan)))) continue;
       // Its authors still at work (on more of what the last push found, or for you), or a failure no author owns waiting
       // for you: one push carries all their fixes.
-      if (info.patches.some((x) => this.authorJobs(x.item).some((j) => !j.end) || this.s.needsUser.some((n) => n.key.startsWith("disowned:") && n.item === x.item))) continue;
+      if (info.patches.some((x) => this.authorJobs(x.item).some((j) => !j.end) || this.view.jobs.some((j) => j.purpose.what === "settle" && j.purpose.item === x.item && !j.end) || this.s.needsUser.some((n) => n.key.startsWith("disowned:") && n.item === x.item))) continue;
       const plan = this.verifyPushes(info, ask);
       // Its planner found nothing in the stack fixes what the last push found: no push will verify those fixes. You
       // decide whether they land without it (or tell their authors).
@@ -3539,11 +3551,58 @@ class Planner {
         const [disowned, theirs] = disowns(late) ? [late, cells] : disowns(early) ? [early, earlyTriage ? cells.filter((c) => toldCells.has(`${c.test} ${c.config}`)) : cells] : [undefined, []];
         if (final && disowned && theirs.length && !this.view.done.has(`disowned:${push}:${item}`)) {
           const rep = this.rep<{ summary?: string; disagreement?: string }>(disowned);
-          this.raise(`disowned:${push}:${item}`, { action: "Its author says these try failures aren't its patch's", detail: `${lines(theirs).join("\n")}\n\nIts author: ${rep.disagreement ?? rep.summary ?? ""}`, job: disowned.job, item });
+          this.settleDisowned(push, item, patches.filter((q) => q.item === item), theirs, lines(theirs), rep.disagreement ?? rep.summary ?? "", disowned);
         }
       }
       this.itemsFromTriage(report);
     }
+  }
+
+  // Two agents disagree: an Opus agent reads the profiles and settles it. Not its patch: those failures are fixed
+  // apart, as your "Not its patch" does. Its patch: back to its author with what decided it; an author who still
+  // disagrees after that, or a verdict that can't tell, is yours to settle.
+  private settleDisowned(push: PushId, item: ItemId, mine: PatchView[], cells: TriageTryReport["cells"], lines: string[], answer: string, disowned: JobRecord): void {
+    const key = `disowned:${push}:${item}`;
+    const raise = (why: string) => this.raise(key, { action: "Its author says these try failures aren't its patch's, and the factory couldn't settle it", detail: `${lines.join("\n")}\n\nIts author: ${answer}\n\n${why}`, job: disowned.job, item });
+    const file = dataPath(this.config, this.s.id, `dispute-${push}-${item}.json`);
+    const patch = mine.at(-1);
+    if (!patch) return raise("");
+    const settle = this.wantAgent(
+      `settle:${push}:${item}:${disowned.job}`,
+      "settle",
+      "settle-disowned",
+      { rev: this.s.pushes[push].rev!, patch: patch.title, files: mine.flatMap((x) => this.patchFiles(x)).join(", "), sha: patch.sha, worktree: patch.worktree, disputeFile: file, logsDir: artifactsDir(this.config) },
+      { item, purpose: { push, item }, files: [{ path: file, content: JSON.stringify({ failures: cells, authorAnswer: answer }, null, 2) + "\n" }] },
+    );
+    if (!settle) return;
+    const v = this.rep<SettleDisownedReport>(settle);
+    if (v.verdict === "unclear") return raise(`Settling it: ${v.reason}`);
+    if (v.verdict === "its patch") {
+      const again = this.resumeAuthor(item, `author:${item}${this.itemEpoch(item)}:try:${push}:settled`, "try", `Your answer about these try failures was weighed against the triage's, and they are your patch's:\n${lines.join("\n")}\n\nWhat decided it: ${v.reason}\n\nFix them by amending your commit, then end with the JSON report again. If you still think they aren't, leave your commits as they are and say why in \`disagreement\`.`);
+      if (again && succeeded(again) && (this.unchangedBy(item, again) || this.rep<{ disagreement?: string }>(again).disagreement !== undefined)) {
+        raise(`Settling it: ${v.reason}\n\nIts author, told so: ${this.rep<{ disagreement?: string; summary?: string }>(again).disagreement ?? this.rep<{ summary?: string }>(again).summary ?? ""}`);
+      }
+      return;
+    }
+    // Not its patch: a test with an open item of its own has its author told; the others are fixed as tests you ask for.
+    const blamed = this.s.items[item]?.group.tests[0];
+    const same = (a: string, b: string) => a.endsWith(b) || b.endsWith(a);
+    const asked: string[] = [];
+    let waiting = false;
+    for (const test of new Set(cells.flatMap((c) => (c.test ? [c.test] : [])))) {
+      const owner = Object.values(this.s.items).find((i) => i.id !== item && !TERMINAL.includes(i.state) && i.group.tests.some((t) => same(t, test)));
+      if (!owner) {
+        asked.push(test);
+        continue;
+      }
+      const these = lines.filter((l) => l.startsWith(`- ${test} `));
+      const told = `author:${owner.id}${this.itemEpoch(owner.id)}:try:${push}:from-${item}`;
+      // Not yet when its author is busy: settled once every one is told.
+      if (!this.view.byKey.has(told) && !this.startedKeys.has(told)) waiting = true;
+      this.resumeAuthor(owner.id, told, "try", `A try push failed in your test:\n${these.join("\n")}\n\nIts triage pinned this on the fix of ${blamed ?? "another item"}, whose author showed it wasn't its patch's:\n${answer}\n\n${v.reason}\n\nCheck whether your fix covers this failure, and amend it if it doesn't.`);
+    }
+    if (asked.length && !asked.every((t) => this.s.askedTests?.includes(t))) this.event(this.ev("tests-asked", { tests: asked, reason: `A try push failed in ${asked.length === 1 ? "this test" : "these tests"}; its triage pinned it on the fix of ${blamed ?? "another item"}, whose author showed it wasn't its patch's: ${answer}\n\n${v.reason}` }));
+    if (!waiting) this.event(this.ev("user-done", { key, byFactory: true }));
   }
 
   // Whether an author run left its commits as its previous run had them.

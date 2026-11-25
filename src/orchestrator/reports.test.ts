@@ -23,6 +23,7 @@ const samples: Record<string, unknown[]> = {
   "plan-try-pushes": [{ pushes: [{ title: "Un-skip the folder", purpose: "un-skip", tryArgs: ["fuzzy", "-q", "xpcshell"], rebuild: 10 }], feedback } satisfies R.PlanTryPushesReport],
   "triage-try": [{ cells: [{ test: "a.js", config: "linux", verdict: "broken by patch", patch: "abc", evidence: "TEST-UNEXPECTED-FAIL" }, { taskId: "T", verdict: "infra", evidence: "worker lost" }], feedback } satisfies R.TriageTryReport],
   "merge-clusters": [{ groups: [{ message: "m", tests: ["a.js"], configs: ["c"], from: ["k1", "k2"], reason: "same crash" }], feedback } satisfies R.MergeClustersReport],
+  "settle-disowned": [{ verdict: "not its patch", reason: "the patched code never ran in the failing task's profile", feedback } satisfies R.SettleDisownedReport],
   "prior-art-verdict": [{ verdict: "reuse", bug: 123, quote: "open, no assignee", feedback } satisfies R.PriorArtVerdictReport],
   "revise-bug-draft": [{ draft: { product: "Core", component: "DOM", summary: "s", description: "d", keywords: ["intermittent-failure"], bugType: "defect" }, answer: "Put the function names in backticks.", feedback } satisfies R.ReviseBugDraftReport],
   "resolve-conflict": [{ state: "resolved", commit: "abc", explanation: "kept both", feedback } satisfies R.ResolveConflictReport],

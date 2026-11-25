@@ -712,6 +712,12 @@ export interface MergeClustersReport {
   feedback: Feedback[];
 }
 
+export interface SettleDisownedReport {
+  verdict: "its patch" | "not its patch" | "unclear";
+  reason: string;
+  feedback: Feedback[];
+}
+
 export interface PriorArtVerdictReport {
   verdict: "active" | "reuse" | "none";
   bug?: number;

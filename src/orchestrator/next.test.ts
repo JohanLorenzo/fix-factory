@@ -2687,7 +2687,9 @@ describe("6. verify on try", () => {
     assert.equal(sc.state().step, "verify on try");
   });
 
-  it("a test a patch fixes, still failing on its push, goes to its author; one an author disowns without a change is yours", () => {
+  // A test a patch fixes, still failing on its push, goes to its author; one an author disowns without a change is
+  // settled by an agent of its own.
+  function disowned(): { sc: Scenario; push: string; settle: string } {
     const sc = stacked();
     const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
     sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
@@ -2723,16 +2725,45 @@ describe("6. verify on try", () => {
     sc.complete(`import:${answer}`, { output: imported(commitsOf(b.name, sc.reports.get(b.job))[0], inStack.title, ["a/test_b.js"], 22) });
     sc.settle();
     assert.deepEqual([sc.state().patches["p-test-b"].sha, sc.state().patches["p-test-b"].worktree], [inStack.sha, inStack.worktree]);
-    const n = sc.state().needsUser.find((x) => x.key === `disowned:${push}:i-test-b`)!;
-    assert.equal(n.action, "Its author says these try failures aren't its patch's");
-    assert.match(n.detail ?? "", /^- z\/test_z.js on linux: submenu closed.*\n\nIts author: Not mine/s);
-    // Its author is right: the failure becomes a work item of its own, the triage's finding its message.
-    command(sc, { cmd: "not-its-patch", key: n.key });
+    const settle = `settle:${push}:i-test-b:${answer}`;
+    assert.equal(sc.plan(settle).name, "settle-disowned");
+    assert.equal(JSON.parse(sc.plan(settle).files![0].content).authorAnswer, "Not mine: test_a's harness change moves the frame.");
+    return { sc, push, settle };
+  }
+
+  it("an author's disowned failures, settled as not its patch, become a work item of their own: not yours", () => {
+    const { sc, push, settle } = disowned();
+    sc.complete(settle, { report: { verdict: "not its patch", reason: "The profile shows the patched code never ran.", feedback: [] } });
     sc.settle();
-    assert.ok(!sc.state().needsUser.some((x) => x.key === n.key));
+    assert.ok(!sc.state().needsUser.some((x) => x.key === `disowned:${push}:i-test-b`));
     const made = Object.values(sc.state().items).find((i) => i.group.tests.includes("z/test_z.js"));
     assert.ok(made, "an item for the disowned failure");
     assert.match(made.group.message, /submenu closed/);
+  });
+
+  it("settled as its patch, go back to its author with what decided it; still disowned, or unclear, they're yours", () => {
+    const { sc, push, settle } = disowned();
+    sc.complete(settle, { report: { verdict: "its patch", reason: "The profile shows the patched menu code closing the submenu.", feedback: [] } });
+    const told = `author:i-test-b:try:${push}:settled`;
+    assert.ok(sc.settle().includes(told));
+    assert.match(sc.plan(told).agent?.message ?? "", /they are your patch's:\n- z\/test_z.js on linux: submenu closed[^]*What decided it: The profile shows the patched menu code/);
+    assert.ok(!sc.state().needsUser.some((x) => x.key === `disowned:${push}:i-test-b`));
+    const b = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("author:i-test-b:") && j.end && j.purpose.key !== told)!;
+    sc.complete(told, { report: fixed(commitsOf(b.name, sc.reports.get(b.job)), { disagreement: "Still not mine: the submenu code isn't in the profile." }) });
+    sc.settle();
+    const n = sc.state().needsUser.find((x) => x.key === `disowned:${push}:i-test-b`)!;
+    assert.equal(n.action, "Its author says these try failures aren't its patch's, and the factory couldn't settle it");
+    assert.match(n.detail ?? "", /^- z\/test_z.js on linux: submenu closed.*\n\nIts author: Not mine.*Its author, told so: Still not mine/s);
+
+    const unclear = disowned();
+    unclear.sc.complete(unclear.settle, { report: { verdict: "unclear", reason: "No profile of the failing task.", feedback: [] } });
+    unclear.sc.settle();
+    const flag = unclear.sc.state().needsUser.find((x) => x.key === `disowned:${unclear.push}:i-test-b`)!;
+    assert.match(flag.detail ?? "", /Settling it: No profile of the failing task\./);
+    // You settle it: its author is right, and the failure becomes a work item of its own.
+    command(unclear.sc, { cmd: "not-its-patch", key: flag.key });
+    unclear.sc.settle();
+    assert.ok(Object.values(unclear.sc.state().items).some((i) => i.group.tests.includes("z/test_z.js")));
   });
 
   it("a push whose only failures are pre-existing or infra passes, and the request moves on", () => {
