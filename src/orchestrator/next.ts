@@ -4299,13 +4299,14 @@ class Planner {
       const h = shortHash([...fresh, ...amended].map((p) => `${p.id}:${p.item ? this.latestAuthor(p.item)?.job : ""}`)).slice(0, 10);
       // An earlier attempt's conflict: this one, with the new patches since, stands for it.
       const conflicted = (n: NeedsUser) => n.stack === st.id && n.key.startsWith("failed:") && n.action === "Conflict while adding new patches on top of the stack";
-      const key = `append:${st.id}:${h}:v2`;
+      // v3: with its landed patches (--landed), left out where central has them.
+      const key = `append:${st.id}:${h}:v3`;
       for (const n of this.s.needsUser) if (conflicted(n) && !this.view.jobs.find((j) => j.job === n.job)?.purpose.key.includes(h)) this.clear(n.key);
       // As in a review answer's rebuild: a conflict goes to resolve-conflict, then the rebuild is made again.
       const rewrite = (k: string) => {
         const e = this.rewriteEdits(`append-${st.id}-${h}`, all.map((p) => this.s.patches[p.id]));
         return this.want(k, () =>
-          this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--branch", st.branch, "--order", all.map((p) => this.s.patches[p.id].sha).join(","), "--leave-conflict", ...e.args], {
+          this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--branch", st.branch, "--order", all.map((p) => this.s.patches[p.id].sha).join(","), "--leave-conflict", ...this.landedArgs(all.map((p) => this.s.patches[p.id])), ...e.args], {
             cwd: st.worktree,
             files: e.files,
             purpose: { stack: st.id, reason: "new patches on top", patches: Object.fromEntries(all.map((p) => [this.s.patches[p.id].sha.slice(0, 12), p.id])) },
@@ -4535,14 +4536,15 @@ class Planner {
       const landedHere = st.order.filter((pid) => !o.order.includes(pid) && landed(this.s.patches[pid]));
       const rebuilt = [...landedHere, ...o.order];
       // v2: earlier versions gave landed patches an edit, which the rewrite refused. v3: with the landed patches central
-      // doesn't have yet.
-      const rwKey = `rewrite-land:${st.id}:${h}:v3`;
+      // doesn't have yet. v4: those central has under their revision left out, rather than picked again (a commit Lando
+      // reformatted conflicts). v5: also when the branch was left on central.
+      const rwKey = `rewrite-land:${st.id}:${h}:v5`;
       if (o.order.join() !== st.order.join() || this.view.byKey.has(rwKey)) {
         // Landed patches get no edit.
         const e = this.rewriteEdits(`land-${st.id}-${h}`, o.order.map((pid) => this.s.patches[pid]));
         const rw = this.want(rwKey, () =>
           // On the latest central: what lands goes on top of it.
-          this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--fetch", "--branch", st.branch, "--order", rebuilt.map((pid) => this.s.patches[pid].sha).join(","), ...e.args], {
+          this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--fetch", "--branch", st.branch, "--order", rebuilt.map((pid) => this.s.patches[pid].sha).join(","), ...this.landedArgs(rebuilt.map((pid) => this.s.patches[pid])), ...e.args], {
             cwd: st.worktree,
             files: e.files,
             purpose: { stack: st.id, patches: Object.fromEntries(ps.map((p) => [p.sha.slice(0, 12), p.id])), reason: "landing order" },
@@ -4636,6 +4638,12 @@ class Planner {
 
   // A submitted patch's commit in its author's worktree has no Differential Revision line: every rewrite of a stack
   // gives it back, or the next moz-phab submit would make a new revision. Edits keyed by sha, merged with others.
+  // The landed ones among a rewrite's patches: left out where central has them (stack.ts rewrite --landed).
+  private landedArgs(patches: PatchView[]): string[] {
+    const landed = patches.filter((p) => this.s.landedAt[p.id]);
+    return landed.length ? ["--landed", landed.map((p) => p.sha).join(",")] : [];
+  }
+
   private rewriteEdits(name: string, patches: PatchView[], edits: Record<string, MessageEdit> = {}): { args: string[]; files: { path: string; content: string }[] } {
     const all: Record<string, MessageEdit> = { ...edits };
     for (const p of patches) if (p.revision !== undefined) all[p.sha] = { ...all[p.sha], revision: `https://phabricator.services.mozilla.com/D${p.revision}` };

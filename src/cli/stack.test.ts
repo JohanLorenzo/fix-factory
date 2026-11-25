@@ -157,6 +157,30 @@ test("rewrite reuses unchanged commits and reports context changes as diff chang
   assert.equal(await repo.git(["show", "work:a.txt"]), lines(20, { 5: "X", 8: "Y" }));
 });
 
+test("rewrite leaves out a landed commit whose revision main has, though landing reformatted it", async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  await repo.commit({ "a.txt": lines(20) }, "base");
+  await repo.git(["checkout", "-q", "-b", "work"]);
+  const X = await repo.commit({ "a.txt": lines(20, { 5: "X" }) }, `Bug 1 - X, r=a.\n\n${D}1`);
+  const Y = await repo.commit({ "b.txt": "y\n" }, `Bug 2 - Y, r=a.\n\n${D}2`);
+  // X lands, reformatted on the way.
+  await repo.git(["checkout", "-q", "main"]);
+  await repo.commit({ "a.txt": lines(20, { 5: "X " }) }, `Bug 1 - X, r=a.\n\n${D}1`);
+  await repo.git(["checkout", "-q", "work"]);
+  assert.ok((await rewrite(repo.dir, { base: "main", order: [X, Y] })).conflict, "picked again, it conflicts");
+  const r = await rewrite(repo.dir, { base: "main", order: [X, Y], landed: [X] });
+  assert.equal(r.conflict, undefined);
+  assert.deepEqual(r.empty, [X]);
+  assert.equal(r.shas.length, 1);
+  assert.equal(await repo.git(["show", "work:a.txt"]), lines(20, { 5: "X " }));
+  // Not landed, as the planner has it: picked as before.
+  assert.ok((await rewrite(repo.dir, { base: "main", order: [X, Y] })).conflict);
+  // The branch left on main itself (a conflict left in progress, then aborted): X is still found landed.
+  await repo.git(["reset", "-q", "--hard", "main"]);
+  assert.deepEqual((await rewrite(repo.dir, { base: "main", order: [X, Y], landed: [X] })).empty, [X]);
+});
+
 test("rewrite conflict: branch untouched by default, cherry-pick left with the edited message", async (t) => {
   const { repo, A, B } = await fixture();
   t.after(() => repo.cleanup());

@@ -4607,7 +4607,7 @@ describe("9. a try push of a submitted stack", () => {
     investigating(sc, "i-test-c");
     reviewed(sc, "i-test-c", sha("3"), "a/test_c.js", { title: "Bug 33 - Fix test_c, r=smaug.", bug: 33 });
     const first = sc.view().jobs.find((j) => j.purpose.key.startsWith("append:root:"))!.purpose.key;
-    assert.match(first, /:v2$/);
+    assert.match(first, /:v3$/);
     assert.ok(sc.plan(first).cli!.args.includes("--leave-conflict"));
     sc.complete(first, { output: { mapping: { [sha("3")]: sha("9") } } });
     sc.settle();
@@ -5989,7 +5989,7 @@ describe("10. landing: the reorg flag", () => {
     const again = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:") && j.purpose.key !== key)!.purpose.key;
     sc.complete(again, { output: { order: ["p-test-b", "p-test-a"], flippedSoftDeps: [], landable: ["p-test-b", "p-test-a"] } });
     const [back] = sc.settle();
-    assert.equal(back, `rewrite-land:root:${again.split(":").at(-1)}:v3`);
+    assert.equal(back, `rewrite-land:root:${again.split(":").at(-1)}:v5`);
     const args = sc.plan(back).cli!.args;
     assert.equal(args[args.indexOf("--order") + 1], [sha("6"), sha("5")].join(","));
     sc.complete(back, { output: { mapping: { [sha("6")]: sha("7"), [sha("5")]: sha("8") } } });

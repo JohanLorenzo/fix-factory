@@ -155,7 +155,7 @@ async function refuseLosingRevisions(cwd: string, dropped: string[], items: Chai
 // run rewrite again with the branch's commits plus `remaining`: the unchanged prefix is reused.
 export async function rewrite(
   cwd: string,
-  opts: { base: string; order: string[]; edits?: Record<string, MessageEdit>; branch?: string; leaveConflict?: boolean },
+  opts: { base: string; order: string[]; edits?: Record<string, MessageEdit>; branch?: string; leaveConflict?: boolean; landed?: string[] },
 ): Promise<RewriteResult> {
   await assertClean(cwd);
   const branch = opts.branch ?? (await currentBranch(cwd));
@@ -181,7 +181,20 @@ export async function rewrite(
   }
   const dropped = before.filter((sha) => !items.some((i) => i.commit.sha === sha));
   await refuseLosingRevisions(cwd, dropped, items);
+  // A landed commit whose revision base got since that commit forked from it is there, as it landed (Lando may have
+  // reformatted it): left out like an empty one, rather than picked again, which could conflict.
+  const landedThere: string[] = [];
+  const landed = await Promise.all((opts.landed ?? []).map((ref) => revParse(cwd, ref)));
+  for (const i of items.filter((x) => landed.includes(x.commit.sha))) {
+    const revision = parseRevision(i.commit.message);
+    if (revision === undefined) continue;
+    const fork = (await git(cwd, ["merge-base", i.commit.sha, base])).trim();
+    const log = await git(cwd, ["log", "--format=%B", `${fork}..${base}`]);
+    if ([...log.matchAll(/^Differential Revision: \S+\/D(\d+)\s*$/gm)].some((m) => Number(m[1]) === revision)) landedThere.push(i.commit.sha);
+  }
+  items.splice(0, items.length, ...items.filter((x) => !landedThere.includes(x.commit.sha)));
   const chain = await buildChain(cwd, base, items);
+  chain.empty.unshift(...landedThere);
   if (chain.conflict && opts.leaveConflict && items[chain.conflict.index].diff) {
     throw new Error(
       `${items[chain.conflict.index].commit.sha} conflicts and has a diff edit, which a cherry-pick left in progress can't carry; rewrite without --leave-conflict or without that edit`,

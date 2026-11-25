@@ -20,7 +20,9 @@
 //   → {order: PatchId[], flippedSoftDeps: Dep[], landable: PatchId[], metDeps?}. Rules in stack/order.ts. With --base:
 //   a hard dep on a commit outside the stack (its sha in the text) that base has is met, listed in metDeps.
 // rewrite --base <ref> --order <sha>[,<sha>...] [<sha>...] [--edits <edits.json>] [--branch <name>] [--leave-conflict] [--fetch]
+//         [--landed <sha>[,<sha>...]]
 //   --fetch: a remote-tracking base (origin/main) is fetched first.
+//   --landed: commits that landed; one whose revision base got since the branch was built is left out, in `empty`.
 //   edits: {"<sha>": {bug?: number, message?: string, diff?: string}}
 //   → {branch, head, backup?, shas, mapping: {old: new}, dropped, empty, diffChanged: [old sha],
 //      changedRevisions, messageChangedRevisions, parentChangedRevisions: number[], conflict?,
@@ -118,6 +120,7 @@ const subcommands: Record<string, Subcommand> = {
       edits: typeof values.edits === "string" ? readJson(values.edits) : undefined,
       branch: typeof values.branch === "string" ? values.branch : undefined,
       leaveConflict: !!values["leave-conflict"],
+      landed: typeof values.landed === "string" ? values.landed.split(",").filter(Boolean) : undefined,
     });
   },
   interdiff: async (pos, values) => {
@@ -147,5 +150,6 @@ if (import.meta.main) {
     "bugzilla-url": { type: "string" },
     "leave-conflict": { type: "boolean" },
     fetch: { type: "boolean" },
+    landed: { type: "string" },
   });
 }
