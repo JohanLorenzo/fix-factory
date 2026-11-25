@@ -1827,6 +1827,37 @@ describe("a push's failures as triaged", () => {
   });
 });
 
+describe("a push of the stack", () => {
+  it("says which of its fixes held, which failed, and where the fix of each other test that failed is", () => {
+    const r = { ...structuredClone(get("r-20261005-newtab")), kind: "burndown" as const, folder: "browser/extensions/newtab/test/browser" };
+    const f = (t: string) => `browser/extensions/newtab/test/browser/${t}`;
+    const dry = (push: string) =>
+      ({ job: `j-dry-${push}`, kind: "script", name: "try.ts dry-run", exitCode: 0, purpose: { key: `dry-run:${push}`, what: "dry-run", push, stack: "root" }, startedAt: "2026-10-15T08:00:00.000Z" }) as unknown as RequestState["jobs"][string];
+    r.pushChanges = {};
+    r.jobs["j-dry-x"] = dry("x");
+    r.jobs["j-dry-y"] = dry("y");
+    const commits: Record<string, string[]> = { x: ["p-panel", "p-sponsored", "p-glean"].map((id) => r.patches[id].sha.slice(0, 12)), y: [r.patches["p-nimbus"].sha.slice(0, 12)] };
+    const cells = [
+      { test: f("browser_panel_list.js"), config: "linux", verdict: "still failing", evidence: "panel still flickers" },
+      { test: f("browser_nimbus.js"), config: "mac", verdict: "still failing", evidence: "nimbus timeout" },
+      { test: f("browser_other.js"), config: "linux", verdict: "pre-existing", evidence: "on central too" },
+      { test: "toolkit/x/browser_far.js", config: "linux", verdict: "pre-existing", evidence: "on central too" },
+      { taskId: "T9", verdict: "infra", evidence: "worker lost" },
+    ] as NonNullable<RequestState["pushes"][string]["analysis"]>;
+    r.pushes.x = { id: "x", purpose: "verify", command: [], rev: "abc", url: "u", result: "failures", summary: "5 failed", analysis: cells };
+    r.pushes.y = { id: "y", purpose: "verify nimbus", command: [] };
+    r.needsUser.push({ key: "approve-push:y", action: "a", detail: "d", push: "y", since: "2026-10-15T08:00:00.000Z" });
+    const row = rowOf(renderRequest(r, { ...ctx, pushCommits: (_r, p) => commits[p.id] }, true).value, "push-x");
+    assert.match(/<span class="state">(.*?)<\/span>/.exec(row)![1], / · 2 fixes held, 1 fix failed, 4 other tests failed$/);
+    assert.match(row, /fixes that held: their tests didn&#39;t fail <span class="count">2<\/span>[^]*browser_topsites_sponsored\.js[^]*browser_trainhop\.js/);
+    assert.match(row, /fixes in it that failed <span class="count">1<\/span><\/h5><ul class="analysis"><li><a href="#patch-p-panel">[^]*browser_panel_list\.js/);
+    assert.match(row, /<li>browser_nimbus\.js [^]*?<div class="next">→ a fix made since, in <a href="#push-y">push [^<]*<\/a> \(waiting for your approval\)<\/div>/);
+    assert.match(row, /<li>browser_other\.js [^]*?<div class="next">→ fails the same way on central · no work item for it yet<\/div>/);
+    assert.match(row, /<li>toolkit\/x\/browser_far\.js [^]*?<div class="next">→ fails the same way on central · outside browser\/extensions\/newtab\/test\/browser: no work item for it<\/div>/);
+    assert.match(row, /<li>T9[^]*?<div class="next">→ infra: a retrigger is a push, ask for it<\/div>/);
+  });
+});
+
 describe("request order", () => {
   it("is stable: active newest first, whatever their latest activity or flags", () => {
     const a = { ...structuredClone(get("r-20261005-newtab")), id: "r-a", createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-23T00:00:00.000Z" };

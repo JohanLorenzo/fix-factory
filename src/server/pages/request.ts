@@ -1,13 +1,15 @@
+import { basename } from "node:path";
 import { ANNOTATIONS_ITEM, needsMetaBug as stackNeedsMetaBug, sameBugDraft } from "../../state/meta-bug.ts";
 import { md } from "./md.ts";
 import { REQUEST_STEPS } from "../commands.ts";
-import type { BugDraft, ItemView, JobView, NeedsUser, PatchView, PushView, Regression, RequestState, ReviewPatchReport, ReviewerStatus, StackView } from "../../types.ts";
+import type { BugDraft, ItemId, ItemView, PatchId, JobView, NeedsUser, PatchView, PushView, Regression, RequestState, ReviewPatchReport, ReviewerStatus, StackView } from "../../types.ts";
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
 import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
-import { SETTLED } from "../../orchestrator/next.ts";
+import { SETTLED, TERMINAL } from "../../orchestrator/next.ts";
+import { outOfLatestFix } from "../../state/patch-ids.ts";
 import { groupJobs, jobLine } from "./activity.ts";
 import { flagAsk, itemBucket, itemSentence, needsYouDetail, progressLine, requestProgress, submittedDetail, type Bucket } from "./progress.ts";
 import {
@@ -1235,7 +1237,7 @@ function pushRowOf(r: RequestState, p: PushView, ctx: RenderContext): Html {
     }`,
     state: html`${
       p.rev
-        ? pushOutcome(r, p)
+        ? pushOutcome(r, p, ctx)
         : p.declined !== undefined
           ? p.withdrawn
             ? html`withdrawn by the factory: ${p.declined}`
@@ -1401,13 +1403,24 @@ function askedBy(r: RequestState, p: PushView): { item: ItemView; job?: JobView 
 }
 
 // One line: how many jobs failed, and what the factory made of them.
-function pushOutcome(r: RequestState, p: PushView): Html {
+function pushOutcome(r: RequestState, p: PushView, ctx: RenderContext): Html {
   const status = pushStatus(p);
+  // "32 jobs, 5 failed (3 retried): <every job>…" → its count; the jobs are under it.
+  const count = status.split(":")[0];
+  // Once finished, a push of a stack says what it showed of its fixes.
+  const commits = stackPushCommits(r, p, ctx);
+  if (commits && p.result) {
+    const o = stackOutcome(r, p, commits);
+    const parts = [
+      ...(o.held.length ? [`${plural(o.held.length, "fix", "fixes")} held`] : []),
+      ...(o.failed.length ? [`${plural(o.failed.length, "fix", "fixes")} failed`] : []),
+      ...(o.others.length ? [`${plural(o.others.length, "other test")} failed`] : []),
+    ];
+    return html`${count}${parts.length ? html` · ${parts.join(", ")}` : null}`;
+  }
   if (p.result !== "failures" && !p.progress?.failures) {
     return html`${status}`;
   }
-  // "32 jobs, 5 failed (3 retried): <every job>…" → its count; the jobs are under it.
-  const count = status.split(":")[0];
   // Tests, as the section under it counts them, not the configs each failed on.
   const tests = new Map<string, Set<string>>();
   for (const c of p.analysis ?? []) tests.set(c.verdict, (tests.get(c.verdict) ?? new Set()).add(testKey(c.test ? relativeTest(r, c.test) : (c.taskId ?? "a job"))));
@@ -1443,8 +1456,161 @@ function itemOfTest(r: RequestState, test: string): ItemView | undefined {
   return all.findLast((i) => i.state !== "left as-is") ?? all.at(-1);
 }
 
-// Each failure no patch's tests matched, as triage saw it, with what it rests on.
+// A push of a stack, by the commits it carried (its dry run's): each fix in it whose tests failed, each other test that
+// failed (with where its fix is, if it has one now), and each fix whose tests didn't fail.
+interface StackOutcome {
+  failed: { item: ItemView; pids: PatchId[]; tests: FailedTest[] }[];
+  others: FailedTest[];
+  held: { item: ItemView; pids: PatchId[] }[];
+}
+interface FailedTest {
+  test: string; // as shown: relative to the request's folder
+  path?: string; // as triage or the result table named it
+  configs: string[];
+  evidence?: string;
+  verdict?: string; // triage's, when it looked
+  patches: PatchId[]; // the patches triage blamed
+}
+
+function carried(r: RequestState, commits: string[], pid: PatchId): boolean {
+  const x = r.patches[pid];
+  const shas = [...(r.patchShas?.[pid] ?? []), ...(x.pastShas ?? []), x.sha];
+  return commits.some((c) => shas.some((sha) => sha.startsWith(c) || c.startsWith(sha)));
+}
+
+function stackOutcome(r: RequestState, p: PushView, commits: string[]): StackOutcome {
+  const patchOf = (ref: string) => r.patches[ref] ?? Object.values(r.patches).find((x) => [x.sha, ...(x.pastShas ?? [])].some((s) => s.startsWith(ref) || ref.startsWith(s)));
+  // Every test that failed, once: triage's cells (a test by its path or file name, configs as a job name or a list),
+  // then those it didn't look at. "fixed" isn't a failure.
+  const tests = new Map<string, FailedTest>();
+  const configsOf = (c: string | undefined) => (c ?? "").split(/[;,]\s*/).map((x) => x.trim().replace(/^test-/, "")).filter(Boolean);
+  for (const c of p.analysis ?? []) {
+    if (c.verdict === "fixed") continue;
+    const name = c.test ? relativeTest(r, c.test).replace(/\s*\([^)]*\)/g, "").trim() : (c.taskId ?? "a job");
+    const t = tests.get(testKey(name)) ?? { test: name, path: c.test, configs: [], patches: [] };
+    if (name.length > t.test.length) t.test = name;
+    for (const x of configsOf(c.config)) if (!t.configs.includes(x)) t.configs.push(x);
+    // The most telling verdict: one blaming a patch over the others.
+    if (t.verdict === undefined || VERDICT_ORDER.indexOf(c.verdict) < VERDICT_ORDER.indexOf(t.verdict)) t.verdict = c.verdict;
+    t.evidence = c.evidence;
+    const pv = c.patch ? patchOf(c.patch) : undefined;
+    if (pv && !t.patches.includes(pv.id)) t.patches.push(pv.id);
+    tests.set(testKey(name), t);
+  }
+  for (const f of p.failing ?? []) {
+    if (tests.has(testKey(f.test))) continue;
+    tests.set(testKey(f.test), { test: relativeTest(r, f.test), path: f.test, configs: f.configs.map((c) => c.replace(/^test-/, "")), patches: [] });
+  }
+  const inPush = new Map<ItemId, PatchId[]>();
+  for (const x of Object.values(r.patches)) if (x.item && r.items[x.item] && carried(r, commits, x.id)) inPush.set(x.item, [...(inPush.get(x.item) ?? []), x.id]);
+  const failed = new Map<ItemId, FailedTest[]>();
+  const others: FailedTest[] = [];
+  for (const t of tests.values()) {
+    // Infra says nothing of a fix.
+    const blamed = t.patches.map((pid) => r.patches[pid].item).find((i) => i && inPush.has(i));
+    const own = t.verdict === "infra" ? undefined : [...inPush.keys()].find((i) => r.items[i].group.tests.some((x) => testKey(x) === testKey(t.test)));
+    const item = blamed ?? own;
+    if (item) failed.set(item, [...(failed.get(item) ?? []), t]);
+    else others.push(t);
+  }
+  return {
+    failed: [...failed].map(([item, ts]) => ({ item: r.items[item], pids: inPush.get(item)!, tests: ts })),
+    others,
+    held: [...inPush].filter(([item]) => !failed.has(item)).map(([item, pids]) => ({ item: r.items[item], pids })),
+  };
+}
+
+// The commits a push carried, when the server could read its dry run, for a push of a stack.
+function stackPushCommits(r: RequestState, p: PushView, ctx: RenderContext): string[] | undefined {
+  const dry = Object.values(r.jobs).find((j) => j.purpose?.what === "dry-run" && j.purpose.push === p.id);
+  if (dry?.purpose?.stack === undefined) return undefined;
+  const commits = ctx.pushCommits?.(r, p);
+  return commits?.length ? commits : undefined;
+}
+
+// Where a push stands, in a few words, for a line saying which push has a fix.
+function pushWhere(r: RequestState, q: PushView): string {
+  if (q.rev) return q.result === undefined ? "running" : q.result === "green" ? "green" : "with failures";
+  return isWaiting(r, q) ? "waiting for your approval" : "approved";
+}
+
 function pushAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html | null {
+  const commits = stackPushCommits(r, p, ctx);
+  return commits ? stackPushAnalysis(r, p, ctx, commits) : triageAnalysis(r, p, ctx);
+}
+
+function stackPushAnalysis(r: RequestState, p: PushView, ctx: RenderContext, commits: string[]): Html | null {
+  const o = stackOutcome(r, p, commits);
+  if (!o.failed.length && !o.others.length && !o.held.length) return null;
+  const testLine = (t: FailedTest, next: Html | null) =>
+    html`<li>${t.test}${t.configs.length ? html` <span class="sub">on ${t.configs.join(", ")}</span>` : null}${t.evidence ? html`<div class="sub clamp1" data-expand title="Click to see all of it">${t.evidence}</div>` : null}${next ? html`<div class="next">→ ${next}</div>` : null}</li>`;
+  const fixLink = (item: ItemView, pids: PatchId[]) => html`<a href="#${itemAnchor(r, item)}">${pids.length === 1 ? patchTitle(r.patches[pids[0]]) : groupLabel(r, item)}</a>`;
+  // The pushes made or planned after this one that carry a patch of the item: what checks its fix now.
+  const later = (item: ItemView): PushView[] => {
+    const pids = Object.values(r.patches).filter((x) => x.item === item.id).map((x) => x.id);
+    const ids = Object.keys(r.pushes);
+    return ids.slice(ids.indexOf(p.id) + 1).map((id) => r.pushes[id]).filter((q) => q.declined === undefined && pids.some((pid) => { const c = ctx.pushCommits?.(r, q); return c !== undefined && carried(r, c, pid); }));
+  };
+  const laterLine = (item: ItemView, what: Html | string): Html => {
+    const qs = later(item);
+    return qs.length
+      ? html`${what}, in ${join(qs.map((q) => html`<a href="#push-${q.id}">push ${pushName(r, q.id)}</a> (${pushWhere(r, q)})`), ", ")}`
+      : html`${what}, in no try push yet: <a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>`;
+  };
+  // A fix in it whose tests failed: what its author made of it, and the version that came of it.
+  const failedNext = (item: ItemView, pids: PatchId[]): Html => {
+    const t = pids.map((pid) => r.tryNeeded?.[pid]).find((x) => x !== undefined && !x.verified);
+    const changed = t && Date.parse(t.at) > Date.parse(Object.values(r.jobs).find((j) => j.purpose?.what === "push" && j.purpose.push === p.id)?.startedAt ?? "");
+    const answer = authorAnswer(r, p, item);
+    return changed ? html`${answer ? html`${answer} · ` : null}${laterLine(item, "its new version")}` : (answer ?? html`<a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>`);
+  };
+  // A test that failed with no fix in it: its work item, and where its fix is, if it has one now.
+  const otherNext = (t: FailedTest): Html => {
+    const item = itemOfTest(r, t.test);
+    const central = t.verdict === "pre-existing" ? "fails the same way on central" : t.verdict === "infra" ? "infra: a retrigger is a push, ask for it" : null;
+    if (!item) {
+      if (t.verdict === "infra") return html`${central}`;
+      // In a burndown, a test of its folder gets a work item (the planner's itemsFromTriage); another folder's doesn't.
+      const outside = r.kind === "burndown" && r.folder !== undefined && t.path?.includes("/") && !t.path.startsWith(`${r.folder}/`);
+      return html`${central ? `${central} · ` : null}${outside ? `outside ${r.folder}: no work item for it` : "no work item for it yet"}`;
+    }
+    // Closed as fixed by another item's patch: that patch is its fix.
+    const covering = item.coveredBy !== undefined ? r.patches[item.coveredBy]?.item : undefined;
+    if (covering && r.items[covering]) return html`${central ? `${central} · ` : null}${laterLine(r.items[covering], html`fixed by <a href="#${itemAnchor(r, r.items[covering])}">${patchTitle(r.patches[item.coveredBy!])}</a>`)}`;
+    const fixed = !TERMINAL.includes(item.state) && Object.values(r.patches).some((x) => x.item === item.id && !outOfLatestFix(r, x));
+    return html`${central ? `${central} · ` : null}${fixed ? laterLine(item, "a fix made since") : html`<a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>`}`;
+  };
+  const section = (title: string, n: number, lis: Html[], fold: string) =>
+    lis.length
+      ? html`<h5 class="verdict">${title} <span class="count">${n}</span></h5><ul class="analysis">${lis.slice(0, 5)}</ul>${
+          lis.length > 5 ? html`<details class="fold" data-fold="analysis-${p.id}-${fold}"><summary>+${lis.length - 5} more</summary><ul class="analysis">${lis.slice(5)}</ul></details>` : null
+        }`
+      : null;
+  const heldTests = (item: ItemView) => item.group.tests.map((x) => basename(x)).join(", ");
+  return html`<h4 class="part">What it showed</h4>${section(
+    "fixes that held: their tests didn't fail",
+    o.held.length,
+    o.held.map(({ item, pids }) => html`<li>${heldTests(item)} <span class="sub">· ${fixLink(item, pids)}</span></li>`),
+    "held",
+  )}${section(
+    "fixes in it that failed",
+    o.failed.length,
+    o.failed.map(({ item, pids, tests }) => html`<li>${fixLink(item, pids)}<ul class="analysis">${tests.map((t) => testLine(t, null))}</ul><div class="next">→ ${failedNext(item, pids)}</div></li>`),
+    "failed",
+  )}${section("other tests that failed: no fix in it for them", o.others.length, o.others.map((t) => testLine(t, otherNext(t))), "others")}`;
+}
+
+// What the author of a fix the push carried answered about its failures, or why it wasn't asked.
+function authorAnswer(r: RequestState, p: PushView, item: ItemView): Html | null {
+  if (r.followUps?.includes(`${p.id} ${item.id}`)) return html`left as a follow-up by you: it doesn't hold its patch back`;
+  const job = Object.values(r.jobs).findLast((j) => j.item === item.id && j.purpose?.reason === "try" && j.purpose.key.includes(`:try:${p.id}`));
+  if (!job) return null;
+  if (job.endedAt === undefined) return html`<span class="working">its author is looking at it</span>`;
+  return html`its author: ${job.said ?? job.outcome ?? job.error ?? "no answer"}`;
+}
+
+// Each failure no patch's tests matched, as triage saw it, with what it rests on.
+function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html | null {
   const items = toItems(r, p);
   if (!p.analysis?.length && !items.length) {
     return null;

@@ -8,7 +8,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { findTranscript, parseStreamJson } from "../agents/run.ts";
 import { toolsBin, viewerCommand } from "../cli/tools.ts";
 import { jobDir } from "../state/jobs.ts";
-import type { FactoryConfig, JobView, PatchView, RequestState } from "../types.ts";
+import type { FactoryConfig, JobView, PatchView, PushView, RequestState } from "../types.ts";
 import { HostCheck } from "./host-check.ts";
 import { commandsFromForm, validateCommand } from "./commands.ts";
 import { conversationOf, jobUrl, renderActivity, type Activity } from "./pages/activity.ts";
@@ -227,6 +227,19 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
     };
   }
 
+  // A push's commits, by its dry run's job: its output doesn't change once written.
+  const dryRunCommits = new Map<string, string[]>();
+  function pushCommitsOf(r: RequestState, p: PushView): string[] | undefined {
+    const dry = Object.values(r.jobs).findLast((j) => j.purpose?.push === p.id && j.name.startsWith("try.ts dry-run") && j.exitCode === 0);
+    if (!dry) return undefined;
+    if (!dryRunCommits.has(dry.job)) {
+      const out = join(opts.config.stateDir, "jobs", dry.job, "out.log");
+      if (!existsSync(out)) return undefined;
+      dryRunCommits.set(dry.job, (JSON.parse(readFileSync(out, "utf8")) as DryRunResult).commits ?? []);
+    }
+    return dryRunCommits.get(dry.job);
+  }
+
   function readInterdiff(p: PatchView): string | undefined {
     return p.interdiffFile === undefined ? undefined : readData(p.interdiffFile);
   }
@@ -353,6 +366,7 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       mozPhab: opts.config.mozPhabCommand,
       ...(opts.config.claudeCommand && opts.config.baseRef ? { terminal: { firefoxRepo: opts.config.firefoxRepo, worktreesDir: opts.config.worktreesDir, baseRef: opts.config.baseRef, claude: opts.config.claudeCommand.join(" ") } } : {}),
       interdiff: readInterdiff,
+      pushCommits: pushCommitsOf,
       commitTitle,
       activity: (request, job) => renderActivity(request, job, activity(request, job, req), ctx(req)),
       sessionCost,
