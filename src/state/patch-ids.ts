@@ -26,10 +26,11 @@ export function patchIndex(s: Pick<RequestState, "items">, item: ItemId, job: Jo
   return Number.isInteger(n) && n >= 2 ? n - 1 : -1;
 }
 
-// A patch its author's latest imported run no longer has.
-export function droppedPatch(s: Pick<RequestState, "items">, p: { id: PatchId; item?: ItemId }): boolean {
+// A patch its author's latest imported run no longer has. Not a landed one: its author goes on without it (a commit in
+// its place is a new patch), and it stays in the stack until central has it.
+export function droppedPatch(s: Pick<RequestState, "items" | "landedAt">, p: { id: PatchId; item?: ItemId }): boolean {
   const ids = p.item ? s.items[p.item]?.latestPatchIds : undefined;
-  return ids !== undefined && !ids.includes(p.id);
+  return ids !== undefined && !ids.includes(p.id) && !s.landedAt[p.id];
 }
 
 // Not one of its item's latest fix: dropped, or, for items imported before patchIds, beyond its latest fix's commits.
