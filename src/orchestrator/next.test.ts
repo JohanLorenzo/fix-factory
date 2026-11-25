@@ -5235,7 +5235,7 @@ describe("9. changes after submission", () => {
   }
 
   it("a patch whose author changed its code since try verified it goes to try again; reworded, it doesn't", () => {
-    const changedSince = (code: string) => {
+    const changedSince = (code: string, renamed = false) => {
       const sc = inReview();
       const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
       // Its push had the stack's commits.
@@ -5253,9 +5253,16 @@ describe("9. changes after submission", () => {
       sc.settle();
       sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101, patchId: code })) });
       sc.settle();
+      if (renamed) {
+        // Named otherwise since (another revision, its title): the same ask, not a new one.
+        const p = sc.state().patches["p-test-a"];
+        sc.add({ type: "patch", request: ID, patch: p.id, item: p.item!, sha: p.sha, worktree: p.worktree, title: "Bug 998 - Fix a, r=smaug.", bug: 998, revision: 105 });
+        sc.settle();
+      }
       return (sc.state().verifyAsked ?? []).filter((t) => /changed its code since its last try push/.test(t));
     };
     assert.deepEqual(changedSince("changed").map((t) => t.slice(0, 15)), ["Verify D101, wh"]);
+    assert.deepEqual(changedSince("changed", true).map((t) => t.slice(0, 15)), ["Verify D101, wh"]);
     assert.deepEqual(changedSince("verified"), []);
   });
 

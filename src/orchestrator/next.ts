@@ -3242,9 +3242,13 @@ class Planner {
         const from = hist.findIndex((x) => x.startsWith(since) || since.startsWith(x));
 
         if (first === 0 || from < 0 || pushed(hist.slice(from)) || !pushed(hist.slice(0, from))) continue;
-        const text = `Verify ${p.revision !== undefined ? `D${p.revision}` : p.title}, whose author changed its code since its last try push (${shortHash([runs[first].job]).slice(0, 4)}): the jobs where its test failed must be green.`;
+        // Asked once per change of its code (its run): one asked before under another name of the patch (its title,
+        // then its revision once submitted) is the same ask, and its push still stands.
+        const run = `, whose author changed its code since its last try push (${shortHash([runs[first].job]).slice(0, 4)}):`;
+        const asked = (this.s.verifyAsked ?? []).find((t) => t.includes(run));
+        const text = asked ?? `Verify ${p.revision !== undefined ? `D${p.revision}` : p.title}${run} the jobs where its test failed must be green.`;
         standing.add(text);
-        if (!(this.s.verifyAsked ?? []).includes(text)) this.event(this.ev("verify-asked", { text }));
+        if (!asked) this.event(this.ev("verify-asked", { text }));
       }
     }
     return standing;
