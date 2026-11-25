@@ -879,7 +879,26 @@ function testPlanSection(r: RequestState, p: PatchView, back: string): Html | nu
     p.testPlan === undefined
       ? null
       : html`<form class="cmd revise joined" method="post" action="/api/commands">${commandFields([{ cmd: "revise-test-plan", request: r.id, patch: p.id }], back)}<button type="button" class="btn small" data-copy="${id}">Copy</button><textarea name="text" required rows="2" placeholder="What should change? The agent that wrote it gets this"></textarea><button class="btn small" title="Enter sends; Shift+Enter for a new line">Send</button></form>`;
-  return html`<div class="parthead"><h4 class="part">Test plan</h4>${status}<textarea hidden id="${id}">${text}</textarea>${revise ? null : html`<button type="button" class="btn small" data-copy="${id}">Copy</button>`}${set}</div><div class="testplan">${md(text, itemOf(r, p)?.group.tests)}${revise}</div>`;
+  // A version other than the revision's: what changed from that one, its lines struck out or added.
+  const tests = itemOf(r, p)?.group.tests;
+  const body = sent && sent.text !== text ? join(lineDiff(sent.text, text).map(({ op, lines }) => (op === "=" ? md(lines.join("\n"), tests) : html`<div class="${op === "-" ? "tp-del" : "tp-add"}" title="${op === "-" ? `On D${sent.revision}, not in this version` : `New in this version`}">${md(lines.join("\n"), tests)}</div>`)), "") : md(text, tests);
+  return html`<div class="parthead"><h4 class="part">Test plan</h4>${status}<textarea hidden id="${id}">${text}</textarea>${revise ? null : html`<button type="button" class="btn small" data-copy="${id}">Copy</button>`}${set}</div><div class="testplan">${body}${revise}</div>`;
+}
+
+// The lines of b against a's, by their longest common subsequence: runs of kept (=), removed (-) and added (+) lines.
+export function lineDiff(a: string, b: string): { op: "=" | "-" | "+"; lines: string[] }[] {
+  const x = a.split("\n"), y = b.split("\n");
+  const lcs = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const out: { op: "=" | "-" | "+"; lines: string[] }[] = [];
+  const add = (op: "=" | "-" | "+", line: string) => (out.at(-1)?.op === op ? out.at(-1)!.lines.push(line) : out.push({ op, lines: [line] }));
+  let i = 0, j = 0;
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) (add("=", x[i]), i++, j++);
+    else if (i < x.length && (j === y.length || lcs[i + 1][j] >= lcs[i][j + 1])) add("-", x[i++]);
+    else add("+", y[j++]);
+  }
+  return out;
 }
 
 // The bug its commit message starts with; the link of one to file opens Bugzilla's form prefilled with its draft.

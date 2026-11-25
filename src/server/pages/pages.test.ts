@@ -8,7 +8,7 @@ import type { RequestState } from "../../types.ts";
 import { isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
-import { configTable, diff, parseConfig, renderRequest, requestSummary } from "./request.ts";
+import { configTable, diff, lineDiff, parseConfig, renderRequest, requestSummary } from "./request.ts";
 import { flagText } from "./actions.ts";
 import { conversationOf, renderActivity } from "./activity.ts";
 import { ITEM_STATES } from "../commands.ts";
@@ -1754,6 +1754,17 @@ describe("test plan", () => {
     row = rowOf(renderRequest(r, ctx, true).value, "patch-p-panel");
     assert.match(row, /since Oct 16, not this version/);
     assert.doesNotMatch(row, /set-test-plan/, "no revision to set it on");
+    // Another version than the revision's: shown as its changes from that one.
+    r.patches["p-panel"].testPlanSent = { revision: 327083, text: "- Seen on central.\n- Before: failed.", t: "2026-10-16T08:00:00.000Z" };
+    r.patches["p-panel"].testPlan = "- Seen on central.\n- Reproduced on try.";
+    row = rowOf(renderRequest(r, ctx, true).value, "patch-p-panel");
+    assert.match(row, /<li>Seen on central\.<\/li>[^]*<div class="tp-del"[^>]*>[^]*Before: failed\.[^]*<div class="tp-add"[^>]*>[^]*Reproduced on try\./);
+  });
+});
+
+describe("lineDiff", () => {
+  it("keeps the common lines, removed ones before added ones", () => {
+    assert.deepEqual(lineDiff("a\nb\nc", "a\nx\nc\nd"), [{ op: "=", lines: ["a"] }, { op: "-", lines: ["b"] }, { op: "+", lines: ["x"] }, { op: "=", lines: ["c"] }, { op: "+", lines: ["d"] }]);
   });
 });
 
