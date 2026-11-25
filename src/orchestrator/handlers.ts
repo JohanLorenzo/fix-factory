@@ -619,7 +619,7 @@ export function literalNewlines(md: string): string {
 // Which of the item's patches each of its author's commits is: the one with its revision, else the one with its title
 // (bug number and reviewers aside), else the one at its position that no other commit is; else a new one. So a commit
 // dropped before others doesn't give theirs its patch, and its revision. A new one never takes an id another item's
-// patch has: i-x's third patch and i-x-3's first are both p-x-3.
+// patch has (i-x's third patch and i-x-3's first are both p-x-3), nor a landed one's.
 export function patchIdsFor(s: RequestState, item: ItemId, commits: Pick<ImportedCommit, "title" | "revision">[]): PatchId[] {
   const mine = Object.values(s.patches).filter((p) => p.item === item);
   const norm = (t: string) => t.replace(/^Bug\s+\S+\s*-\s*/i, "").replace(/,\s*r[=?].*$/, "").trim().toLowerCase();
@@ -631,6 +631,8 @@ export function patchIdsFor(s: RequestState, item: ItemId, commits: Pick<Importe
     if (m) taken.add(m.id);
     return m?.id;
   });
+  // Nor, by position, a landed patch's: its commit can't change any more, so a commit in its place is a new fix.
+  for (const p of mine) if (s.landedAt?.[p.id]) taken.add(p.id);
   for (let i = 0; i < ids.length; i++) {
     if (ids[i] !== undefined) continue;
     let n = i;

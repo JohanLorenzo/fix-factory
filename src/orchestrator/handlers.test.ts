@@ -51,4 +51,14 @@ describe("patchIdsFor", () => {
     const ids = patchIdsFor(s, "i-x", [{ title: "Bug 1 - New" }, { title: "Bug 1 - One" }, { title: "Bug 1 - Two" }]);
     assert.deepEqual(ids, ["p-x-4", "p-x", "p-x-2"]);
   });
+
+  it("never gives a new commit, by its position, the id of a patch that landed", () => {
+    const patches = {
+      "p-x": { id: "p-x", item: "i-x", title: "Bug 1 - One", revision: 1 },
+      "p-x-2": { id: "p-x-2", item: "i-x", title: "Bug 2 - Landed", revision: 2 },
+    };
+    const s = { patches, landedAt: { "p-x-2": "2026-11-25T00:00:00.000Z" } } as unknown as Parameters<typeof patchIdsFor>[0];
+    // Its author dropped the landed commit and made another in its place.
+    assert.deepEqual(patchIdsFor(s, "i-x", [{ title: "Bug 1 - One" }, { title: "Bug XXXXXXX - New" }]), ["p-x", "p-x-3"]);
+  });
 });
