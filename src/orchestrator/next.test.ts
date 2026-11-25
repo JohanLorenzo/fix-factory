@@ -6449,13 +6449,14 @@ describe("burndown verification", () => {
     assert.ok(!sc.open().some((k) => k.startsWith("file-bug:")));
   });
 
-  it("all green, has the author cherry-pick the commit try ran on top of the stack and only reword it", () => {
+  it("all green, has the author cherry-pick the commit try ran on top of the stack, reword it, and put back the skips whose configs no push ran", () => {
     const { sc } = verified(false, 22);
     const message = sc.plan("author:i-annotations:removal").agent!.message!;
     assert.match(message, new RegExp(`git cherry-pick ${sha("b")}`));
     assert.match(message, new RegExp(`it became ${sha("b").slice(0, 12)} \\(branch ${ID}-a-try-`));
-    assert.match(message, /Change no code/);
-    assert.doesNotMatch(message, /tryRequest|fx-tests|Drop the DEBUG commit/);
+    assert.match(message, /Change no code but this: put back each skip whose configs none of these pushes ran/);
+    assert.match(message, /If that leaves nothing to remove, drop the commit and report without `removal` or `debug`/);
+    assert.doesNotMatch(message, /tryRequest|keepSkips|Drop the DEBUG commit/);
   });
   it("with failures, has the author cherry-pick the same commit and list the skips whose tests still fail", () => {
     const { sc } = verified(false, 22, "failures");
