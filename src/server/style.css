@@ -447,11 +447,16 @@ form.inline-tell input, form.inline-tell textarea.oneline { flex: 1; font: inher
 .yourcomment .comment-text pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .yourcomment .answer { border-top: 1px dashed var(--border); padding-top: 4px; }
 .yourcomment .answer > b { display: block; color: var(--text-secondary); }
-ul.changes li.more { list-style: none; }
-/* "+n more" at the level of the items: its ▸ where their bullets are. */
-ul.changes li.more > details > summary { font-size: inherit; color: var(--text-primary); padding: 2px 0; margin-left: -1.1em; }
-ul.changes li.more > details > summary::before { display: inline-block; width: 1.1em; }
-ul.changes li.more ul.changes { padding-left: 0; margin: 0; }
+/* "+n more" as the list's next item, where its text starts: underlined when you point at it, gone once opened (the
+   list goes on in its place). */
+li.more { list-style: none; }
+li.more:has(> details.rest[open]) { margin: 0; }
+li.more > details.rest > summary { font-size: inherit; color: var(--text-secondary); padding: 0; }
+li.more > details.rest > summary::before { content: none; }
+li.more > details.rest > summary:hover { text-decoration: underline; color: var(--text-primary); }
+li.more > details.rest[open] > summary { display: none; }
+li.more > details.rest > ul { padding-left: 0; margin: 0; }
+li.more > details.rest > ul > li { list-style: disc; }
 .thread { border-left: 3px solid var(--border); padding-left: 8px; margin: 4px 0 10px; font-size: 12px; }
 .thread .comment { border: 0; padding: 0; margin: 0; }
 .thread .answer, .thread .draftreply { margin-top: 6px; }

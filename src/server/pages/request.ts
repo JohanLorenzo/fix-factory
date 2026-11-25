@@ -59,6 +59,7 @@ import {
   selfReview,
   isLanded,
   itemFileLink,
+  firstOf,
 } from "./common.ts";
 
 // One line per request; the body only when expanded, so the overview stays small.
@@ -1385,7 +1386,7 @@ function backoutText(r: RequestState, p: PatchView): Html | null {
 
 // A list's first two items, the rest folded under "+n more".
 function firstTwo(fold: string, items: Html[]): Html {
-  return html`${items.slice(0, 2)}${items.length > 2 ? html`<li class="more"><details class="fold" data-fold="${fold}"><summary>+${items.length - 2} more</summary><ul class="changes">${items.slice(2)}</ul></details></li>` : null}`;
+  return firstOf(2, items, fold);
 }
 
 // What the latest run of a patch's author said it did.
@@ -1613,9 +1614,7 @@ function stackPushAnalysis(r: RequestState, p: PushView, ctx: RenderContext, com
   };
   const section = (title: string, n: number, lis: Html[], fold: string) =>
     lis.length
-      ? html`<h5 class="verdict">${title} <span class="count">${n}</span></h5><ul class="analysis">${lis.slice(0, 5)}</ul>${
-          lis.length > 5 ? html`<details class="fold" data-fold="analysis-${p.id}-${fold}"><summary>+${lis.length - 5} more</summary><ul class="analysis">${lis.slice(5)}</ul></details>` : null
-        }`
+      ? html`<h5 class="verdict">${title} <span class="count">${n}</span></h5><ul class="analysis">${firstOf(5, lis, `analysis-${p.id}-${fold}`)}</ul>`
       : null;
   const heldTests = (item: ItemView) => item.group.tests.map((x) => basename(x)).join(", ");
   return html`<h4 class="part">What it showed</h4>${section(
@@ -1709,9 +1708,7 @@ function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html 
     items.length ? html`<h5 class="verdict">to their work items <span class="count">${plural(items.length, "test")}</span></h5><ul class="analysis">${items.map(toItem)}</ul>` : null
   }${VERDICT_ORDER.filter((v) => all.some((g) => g.verdict === v)).map((v) => {
     const these = all.filter((g) => g.verdict === v);
-    return html`<h5 class="verdict">${v} <span class="count">${plural(these.length, "test")}</span></h5><ul class="analysis">${these.slice(0, 5).map(li)}</ul>${
-      these.length > 5 ? html`<details class="fold" data-fold="analysis-${p.id}-${v}"><summary>+${these.length - 5} more</summary><ul class="analysis">${these.slice(5).map(li)}</ul></details>` : null
-    }`;
+    return html`<h5 class="verdict">${v} <span class="count">${plural(these.length, "test")}</span></h5><ul class="analysis">${firstOf(5, these.map(li), `analysis-${p.id}-${v}`)}</ul>`;
   })}`;
 }
 

@@ -621,6 +621,13 @@ export function modelLabel(model: string): string {
   return model.charAt(0).toUpperCase() + model.slice(1);
 }
 
+// A list's first n items, the others under "+k more" as its next item: opened, the list goes on in its place.
+export function firstOf(n: number, items: Html[], fold?: string): Html {
+  return items.length <= n
+    ? html`${items}`
+    : html`${items.slice(0, n)}<li class="more"><details class="fold rest"${fold ? html` data-fold="${fold}"` : null}><summary>+${items.length - n} more</summary><ul>${items.slice(n)}</ul></details></li>`;
+}
+
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }

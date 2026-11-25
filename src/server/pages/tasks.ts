@@ -1,6 +1,7 @@
 import type { TryJob } from "../../cli/task-set.ts";
 import type { DryRunResult } from "../../cli/try.ts";
 import { html, join, type Html } from "../html.ts";
+import { firstOf } from "./common.ts";
 
 // Without mach's task set, a label's platform, collection, group and symbol come from heuristics: tier 1, no chunk
 // numbers for patterns. Label prefix of a test suite → its group and symbol, longest first when matching.
@@ -145,9 +146,7 @@ export function pushTasks(d: DryRunResult, commits: { sha: string; subject: stri
   const where = folders.length ? html`<div class="pfolders"><b>${folders.length === 1 ? "Folder" : `${folders.length} folders`}</b>: ${join(folders.map((f) => html`<span class="mono">${f}</span>`), ", ")}</div>` : html`<div class="pfolders"><b>All the tests</b> of the selected suites</div>`;
   // The top of the stack shows; the rest folded.
   const commit = (c: { sha: string; subject: string }) => html`<li><span class="mono">${c.sha.slice(0, 12)}</span> ${c.subject}</li>`;
-  return html`${where}<ul class="pcommits" title="The commits it would push, newest first">${commits.slice(0, 5).map(commit)}</ul>${
-    commits.length > 5 ? html`<details class="fold"><summary>+${commits.length - 5} more</summary><ul class="pcommits">${commits.slice(5).map(commit)}</ul></details>` : null
-  }<table class="jobs">${rowsOf(jobs).map(
+  return html`${where}<ul class="pcommits" title="The commits it would push, newest first">${firstOf(5, commits.map(commit))}</ul><table class="jobs">${rowsOf(jobs).map(
     (row) =>
       html`<tr><th>${row.name} <span class="btype">${row.collection}</span></th><td>${join(
         row.groups.map((g) =>
