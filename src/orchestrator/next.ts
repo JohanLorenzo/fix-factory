@@ -4639,6 +4639,13 @@ class Planner {
   private rewriteEdits(name: string, patches: PatchView[], edits: Record<string, MessageEdit> = {}): { args: string[]; files: { path: string; content: string }[] } {
     const all: Record<string, MessageEdit> = { ...edits };
     for (const p of patches) if (p.revision !== undefined) all[p.sha] = { ...all[p.sha], revision: `https://phabricator.services.mozilla.com/D${p.revision}` };
+    // A commit once another patch's (an import that took it for that one): with no revision of its own, it loses the
+    // trailer (and title bug) it got from that patch.
+    for (const p of patches) {
+      if (p.revision !== undefined) continue;
+      const was = Object.values(this.s.patches).filter((x) => x.id !== p.id && x.revision !== undefined && (this.s.patchShas[x.id] ?? []).includes(p.sha));
+      if (was.length) all[p.sha] = { ...all[p.sha], others: { revisions: was.map((x) => x.revision!), bugs: p.bug ? [] : was.flatMap((x) => (x.bug ? [x.bug] : [])) } };
+    }
     if (Object.keys(all).length === 0) return { args: [], files: [] };
     const file = dataPath(this.config, this.s.id, `edits-${name}.json`);
     return { args: ["--edits", file], files: [{ path: file, content: JSON.stringify(all) + "\n" }] };

@@ -56,9 +56,21 @@ export interface MessageEdit {
   message?: string; // a whole new message; the Differential Revision trailer is kept if it lacks one
   diff?: string; // unified diff applied on top of the patch (a reviewer's suggested edit)
   revision?: string; // its Differential Revision URL, added when the message lacks the trailer (an author's own commit)
+  // Other patches' revisions and bugs, for a patch with neither: a trailer naming one of those revisions goes, and so
+  // does its title's bug if it's one of those bugs (back to the placeholder). A commit once mistaken for another
+  // patch's carries them; submitted, it would replace that revision.
+  others?: { revisions: number[]; bugs: number[] };
 }
 
 export function editMessage(message: string, edit: MessageEdit): string {
+  if (edit.others) {
+    const revision = parseRevision(message);
+    if (revision !== undefined && edit.others.revisions.includes(revision)) {
+      message = message.replace(REVISION_RE, "").trimEnd() + "\n";
+      const bug = /^Bug (\d+)\b/.exec(message)?.[1];
+      if (bug && edit.others.bugs.includes(Number(bug))) message = message.replace(/^Bug \d+\b/, "Bug XXXXXXX");
+    }
+  }
   let out = edit.message ?? message;
   if (edit.bug !== undefined) {
     const lines = out.split("\n");

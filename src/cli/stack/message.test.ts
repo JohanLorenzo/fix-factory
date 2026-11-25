@@ -30,6 +30,13 @@ test("message edits replace the placeholder and keep the trailer", () => {
   assert.equal(editMessage("Bug 1 - X, r=a.\n", { bug: 2 }), "Bug 2 - X, r=a.\n");
 });
 
+test("another patch's revision trailer goes, with its bug in the title; the patch's own stays", () => {
+  const msg = "Bug 2097591 - Put node on PATH, r=a.\n\nWhy.\n\nDifferential Revision: https://phabricator.services.mozilla.com/D346116\n";
+  assert.equal(editMessage(msg, { others: { revisions: [346116], bugs: [2097591] } }), "Bug XXXXXXX - Put node on PATH, r=a.\n\nWhy.\n");
+  assert.equal(editMessage(msg, { others: { revisions: [5], bugs: [2097591] } }), msg, "a trailer of no other patch: just submitted, its revision not read yet");
+  assert.equal(editMessage(msg, { others: { revisions: [346116], bugs: [] } }), "Bug 2097591 - Put node on PATH, r=a.\n\nWhy.\n");
+});
+
 test("a revision edit adds the trailer a message lacks, and never replaces one it has", () => {
   const url = "https://phabricator.services.mozilla.com/D9";
   assert.equal(editMessage("Bug 1 - X, r=a.\n\nBody.\n", { revision: url }), `Bug 1 - X, r=a.\n\nBody.\n\nDifferential Revision: ${url}\n`);
