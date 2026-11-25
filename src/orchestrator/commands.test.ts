@@ -122,10 +122,11 @@ describe("commands", () => {
     const item = (id: string, test: string) => sc.add({ type: "item-created", request: ID, item: id, folder: "a", group: { message: id, tests: [test], configs: ["linux"] } });
     item("i-a-2", "a/test_a.js");
     item("i-b", "a/test_b.js");
-    sc.add({ type: "needs-user", request: ID, key: "take-it:i-a", action: "Someone else may be fixing test_a.js", detail: "", item: "i-a" });
+    sc.add({ type: "needs-user", request: ID, key: "take-it:i-a", action: "Someone else may be fixing test_a.js", detail: "Bug 5 - Intermittent test_a.js (assigned to kzar).", item: "i-a" });
     run(sc, cmd({ cmd: "hand-back", item: "i-a" }));
     const s = sc.state();
     assert.deepEqual(["i-a", "i-a-2", "i-b"].map((i) => s.items[i].state), ["handed back", "handed back", "not started"]);
+    assert.equal(s.items["i-a-2"].detail, "left to whoever is fixing it: Bug 5 - Intermittent test_a.js (assigned to kzar).", "who is, wherever it shows");
     assert.deepEqual(sc.open(), []);
   });
 

@@ -518,18 +518,22 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true);
       break;
     }
-    case "hand-back":
-      ev({ type: "item-state", item: c.item, state: "handed back" });
+    case "hand-back": {
+      // Left to whoever is fixing it: who that is, wherever the item shows.
+      const takeIt = s.needsUser.find((n) => n.key === `take-it:${c.item}`);
+      const detail = takeIt ? { detail: `left to whoever is fixing it: ${takeIt.detail}` } : {};
+      ev({ type: "item-state", item: c.item, state: "handed back", ...detail });
       ev({ type: "user-done", key: `take-it:${c.item}` });
       // Leaving a test to whoever is on it leaves all its groups.
-      if (s.needsUser.some((n) => n.key === `take-it:${c.item}`)) {
+      if (takeIt) {
         const test = s.items[c.item]?.group.tests[0];
-        for (const i of Object.values(s.items)) if (i.id !== c.item && i.group.tests[0] === test && !TERMINAL.includes(i.state)) ev({ type: "item-state", item: i.id, state: "handed back" });
+        for (const i of Object.values(s.items)) if (i.id !== c.item && i.group.tests[0] === test && !TERMINAL.includes(i.state)) ev({ type: "item-state", item: i.id, state: "handed back", ...detail });
       }
       // A stuck group handed back asks nothing more.
       for (const n of s.needsUser.filter((x) => x.item === c.item || (x.job !== undefined && s.jobs[x.job]?.item === c.item))) ev({ type: "user-done", key: n.key });
       done(true);
       break;
+    }
     case "reply-recovery": {
       const job = view.jobs.find((j) => j.job === c.job);
       if (!job?.sessionId) {
