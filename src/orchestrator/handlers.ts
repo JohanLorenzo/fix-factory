@@ -618,11 +618,12 @@ export function literalNewlines(md: string): string {
 
 // Which of the item's patches each of its author's commits is: the one with its revision, else the one with its title
 // (bug number and reviewers aside), else the one at its position that no other commit is; else a new one. So a commit
-// dropped before others doesn't give theirs its patch, and its revision.
+// dropped before others doesn't give theirs its patch, and its revision. A new one never takes an id another item's
+// patch has: i-x's third patch and i-x-3's first are both p-x-3.
 export function patchIdsFor(s: RequestState, item: ItemId, commits: Pick<ImportedCommit, "title" | "revision">[]): PatchId[] {
   const mine = Object.values(s.patches).filter((p) => p.item === item);
   const norm = (t: string) => t.replace(/^Bug\s+\S+\s*-\s*/i, "").replace(/,\s*r[=?].*$/, "").trim().toLowerCase();
-  const taken = new Set<PatchId>();
+  const taken = new Set<PatchId>(Object.values(s.patches).filter((p) => p.item !== item).map((p) => p.id));
   const ids: (PatchId | undefined)[] = commits.map((c) => {
     const byRevision = c.revision !== undefined ? mine.find((p) => p.revision === c.revision && !taken.has(p.id)) : undefined;
     const byTitle = mine.filter((p) => !taken.has(p.id) && norm(p.title) === norm(c.title));

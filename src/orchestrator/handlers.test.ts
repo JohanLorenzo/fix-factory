@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { handleWatchLines } from "./handlers.ts";
+import { handleWatchLines, patchIdsFor } from "./handlers.ts";
 import { jsonLines } from "./runner.ts";
 import { ID, Scenario } from "./testkit.ts";
 
@@ -36,5 +36,19 @@ describe("try.ts watch lines", () => {
     assert.equal(first.lines.length, 2);
     const rest = jsonLines(`${text}ress", "done": 1, "total": 2, "failures": 0}\n`, first.next);
     assert.deepEqual(rest.lines, [{ type: "progress", done: 1, total: 2, failures: 0 }]);
+  });
+});
+
+describe("patchIdsFor", () => {
+  it("never gives a new commit the id of another item's patch", () => {
+    // i-x's third patch and i-x-3's first would both be p-x-3.
+    const patches = {
+      "p-x": { id: "p-x", item: "i-x", title: "Bug 1 - One" },
+      "p-x-2": { id: "p-x-2", item: "i-x", title: "Bug 1 - Two" },
+      "p-x-3": { id: "p-x-3", item: "i-x-3", title: "Bug 2 - Other", revision: 3 },
+    };
+    const s = { patches } as unknown as Parameters<typeof patchIdsFor>[0];
+    const ids = patchIdsFor(s, "i-x", [{ title: "Bug 1 - New" }, { title: "Bug 1 - One" }, { title: "Bug 1 - Two" }]);
+    assert.deepEqual(ids, ["p-x-4", "p-x", "p-x-2"]);
   });
 });
