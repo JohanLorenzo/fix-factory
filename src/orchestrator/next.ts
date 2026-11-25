@@ -1628,7 +1628,16 @@ class Planner {
       const input = this.view.byKey.has(`${prefix}:initial`) ? [] : this.annotationsInput(wt.path);
       if (!input) return;
       this.want(`${prefix}:initial`, () =>
-        this.agent("author", "write-annotation-patches", { folder: this.s.folder ?? "", annotations: dataPath(this.config, this.s.id, "annotations.json") }, {
+        this.agent(
+          "author",
+          "write-annotation-patches",
+          {
+            folder: this.s.folder ?? "",
+            annotations: dataPath(this.config, this.s.id, "annotations.json"),
+            // What you said redoing it: the push planner follows it too, so the DEBUG commit has to.
+            redone: item.redoneBecause ? ` The user redid this step saying: “${item.redoneBecause}”. That comes before these instructions and the classifications.` : "",
+          },
+          {
           key: `${prefix}:initial`,
           item: item.id,
           cwd: wt.path,

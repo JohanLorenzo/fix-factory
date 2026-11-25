@@ -419,6 +419,9 @@ describe("2. first signal", () => {
     const author = sc.plan("author:i-annotations@1:initial");
     assert.equal(author.cwd, `/wt/${ID}-signal-1`);
     assert.equal(JSON.parse(author.files![0].content).length, 2);
+    // What you said redoing it reaches the DEBUG commit too, not only the push planner.
+    assert.equal(author.agent?.vars?.redone, " The user redid this step saying: “Keep the tsan skip; no wayland”. That comes before these instructions and the classifications.");
+    assert.equal(sc.plan("author:i-annotations:initial").agent?.vars?.redone, "");
     sc.complete("author:i-annotations@1:initial", { report: { debug: sha("9"), summary: "un-skip", feedback: [] } });
     assert.ok(sc.settle().includes("plan:unskip@1"));
     assert.equal(sc.plan("plan:unskip@1").agent?.vars?.branch, sha("9"));
