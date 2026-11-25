@@ -4182,6 +4182,11 @@ describe("10. an answer after submission adding a commit", () => {
     const sc = backedOutAndAsked(early);
     assert.deepEqual(early, []);
     assert.ok(sc.view().jobs.some((j) => j.purpose.key.startsWith("plan:verify:")), "planned once it's on the stack");
+    // Its bug filed since: the flag says it with its number.
+    const p = sc.state().patches["p-test-b-2"];
+    sc.add({ type: "patch", request: ID, patch: p.id, item: p.item!, sha: p.sha, worktree: p.worktree, title: "Bug 24 - Fix the product race, r=smaug.", bug: 24 });
+    sc.settle();
+    assert.match(sc.state().needsUser.find((n) => n.key.startsWith("submit-new:root:"))!.detail, /^Bug 24 - Fix the product race: on top of the stack/);
     assert.ok(sc.state().stacks.root.order.includes("p-test-b-2"), String(sc.state().stacks.root.order));
     assert.ok(sc.state().needsUser.some((n) => n.key.startsWith("submit-new:root:")));
   });

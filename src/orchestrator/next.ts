@@ -4128,6 +4128,17 @@ class Planner {
     };
   }
 
+  // The flag asking you to submit a stack's patches that aren't on Phabricator yet.
+  private submitNew(st: StackView, unsent: PatchId[]): Omit<NeedsUser, "key" | "since"> {
+    const ps = unsent.map((pid) => this.s.patches[pid]);
+    const unfiled = ps.some((p) => p.bug === null && p.bugDraft);
+    return {
+      action: `Submit ${ps.length} new ${ps.length === 1 ? "patch" : "patches"}`,
+      detail: `${ps.map((p) => p.title.replace(/,\s*r=.*$/, "")).join("; ")}: on top of the stack, reviewed. ${unfiled ? "File their bugs (the drafts on their rows), then copy" : "Copy"} the moz-phab submit command.`.slice(0, 1000),
+      stack: st.id,
+    };
+  }
+
   private newPatches(): void {
     if (this.s.step !== "review comments" && this.s.step !== "landing") return;
     const own = (i: ItemView) => this.ownPatches(i);
@@ -4135,6 +4146,11 @@ class Planner {
       const items = Object.values(this.s.items).filter((i) => this.stackFolder(i) === st.folder);
       for (const i of items) if (i.state === "in stack" && own(i).length && own(i).every((p) => p.revision !== undefined && st.order.includes(p.id))) this.setItem(i.id, "waiting for review");
       if (st.order.every((pid) => this.s.patches[pid].revision !== undefined)) for (const n of this.s.needsUser) if (n.key.startsWith(`submit-new:${st.id}:`)) this.clear(n.key);
+      // Its text as its patches are now: a bug filed since gives a title its number.
+      for (const n of this.s.needsUser.filter((x) => x.key.startsWith(`submit-new:${st.id}:`))) {
+        const now = this.submitNew(st, st.order.filter((pid) => this.s.patches[pid].revision === undefined));
+        if (now.detail !== n.detail || now.action !== n.action) this.event(this.ev("needs-user", { key: n.key, ...now }));
+      }
       const { fresh, amended } = this.toAppend(st);
       if (!fresh.length && !amended.length) continue;
       // A dropped patch leaves the stack first (droppedPatches).
@@ -4198,12 +4214,7 @@ class Planner {
       // One flag for every patch of the stack not on Phabricator yet: those an earlier one asked for too.
       const unsent = all.filter((p) => this.s.patches[p.id].revision === undefined);
       for (const n of this.s.needsUser) if (n.key.startsWith(`submit-new:${st.id}:`) && n.key !== `submit-new:${st.id}:${h}`) this.clear(n.key);
-      const unfiled = unsent.some((p) => p.bug === null && p.bugDraft);
-      this.raise(`submit-new:${st.id}:${h}`, {
-        action: `Submit ${unsent.length} new ${unsent.length === 1 ? "patch" : "patches"}`,
-        detail: `${unsent.map((p) => p.title.replace(/,\s*r=.*$/, "")).join("; ")}: on top of the stack, reviewed. ${unfiled ? "File their bugs (the drafts on their rows), then copy" : "Copy"} the moz-phab submit command.`.slice(0, 1000),
-        stack: st.id,
-      });
+      this.raise(`submit-new:${st.id}:${h}`, this.submitNew(st, unsent.map((p) => p.id)));
     }
   }
 
