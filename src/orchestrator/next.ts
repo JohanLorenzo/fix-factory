@@ -1416,10 +1416,14 @@ class Planner {
     if (created && !submitted && at(this.s.step) > at("investigate and fix")) this.setStep("investigate and fix");
   }
 
+  // A test try found failing that no patch reaches gets a work item; in a burndown, one of its folder failing on central
+  // too as well: burning that flakiness down is what the request is for. Not a test with an item already (one you
+  // handed back stays handed back).
   private itemsFromTriage(report: TriageTryReport): void {
     const tests = this.knownTests();
+    const ours = (test: string) => this.s.kind === "burndown" && this.s.folder !== undefined && test.startsWith(`${this.s.folder}/`);
     for (const c of report.cells) {
-      if (c.verdict !== "still failing" || c.patch || !c.test || tests.has(c.test)) continue;
+      if (!(c.verdict === "still failing" || (c.verdict === "pre-existing" && c.test && ours(c.test))) || c.patch || !c.test || tests.has(c.test)) continue;
       tests.add(c.test);
       this.createItem({ message: c.evidence.slice(0, 300), tests: [c.test], configs: c.config ? [c.config] : [], ...(c.taskId ? { taskIds: [c.taskId] } : {}) });
     }

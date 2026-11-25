@@ -5843,7 +5843,7 @@ function metaDrafted(sc: Scenario, description = "Reviewers: patch by patch."): 
 
 describe("burndown verification", () => {
   // A burndown whose stack was verified on try with the DEBUG commit on top, waiting for its meta bug.
-  const verified = (check = false, bug: number | null = null, result: "green" | "failures" = "green", conflict = false, removedSignal = false) => {
+  const verified = (check = false, bug: number | null = null, result: "green" | "failures" = "green", conflict = false, removedSignal = false, rows: object[] = []) => {
     const sc = new Scenario("burndown", { folder: "a" });
     sc.step();
     sc.settle();
@@ -5922,11 +5922,23 @@ describe("burndown verification", () => {
     sc.add({ type: "try-pushed", request: ID, push, rev: "fed", url: "u" });
     sc.add({ type: "try-finished", request: ID, push, result, summary: result });
     sc.settle();
-    sc.complete(`try-table:${push}:final`, { output: table() });
+    sc.complete(`try-table:${push}:final`, { output: table(rows as never) });
     sc.settle();
     if (check) assert.equal(sc.state().step, "meta bug");
     return { sc, push };
   };
+
+  it("a test of its folder failing on central too gets a work item; one outside it, or one with an item, doesn't", () => {
+    const rows = ["a/test_p.js", "q/test_q.js", "a/test_a.js"].map((test) => ({ test, config: "linux", result: "fail", failures: ["boom"], taskIds: ["T2"] }));
+    const { sc, push } = verified(false, null, "failures", false, false, rows);
+    const key = sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith(`triage:${push}:final`))!.purpose.key;
+    sc.complete(key, { report: { cells: rows.map((r) => ({ test: r.test, config: "linux", verdict: "pre-existing", evidence: "same on central" })), feedback: [] } });
+    sc.settle();
+    const tests = Object.values(sc.state().items).flatMap((i) => i.group.tests);
+    assert.ok(tests.includes("a/test_p.js"), "its folder's");
+    assert.ok(!tests.includes("q/test_q.js"), "another folder's");
+    assert.equal(tests.filter((t) => t === "a/test_a.js").length, 1, "an item already");
+  });
 
   it("an early run of the un-skip push that finds nothing waits for its final run, and the folder's failures on central are in the work list", () => {
     const sc = new Scenario("burndown", { folder: "a" });
