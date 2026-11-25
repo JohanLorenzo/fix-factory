@@ -284,6 +284,7 @@ export type Command =
   | (CommandBase & { cmd: "accept-review"; item: ItemId }) // the item is reviewed despite its critical review findings
   | (CommandBase & { cmd: "allow-push"; item: ItemId }) // its author's session may make one try push
   | (CommandBase & { cmd: "follow-up-bug"; item: ItemId; key: string; bug: number }) // the follow-up bug you filed from its author's draft
+  | (CommandBase & { cmd: "follow-up-bug-comment"; item: ItemId; key: string; text: string }) // what you say to its author about that draft
   | (CommandBase & { cmd: "continue"; item: ItemId; text: string }) // resumes the item's author session with your message
   | (CommandBase & { cmd: "retry"; job: JobId }) // what retry-job does, except for try pushes
   | (CommandBase & { cmd: "stop"; job: JobId }) // cancels a running job; its item waits for a continue

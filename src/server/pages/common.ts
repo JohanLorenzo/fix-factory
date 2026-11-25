@@ -302,6 +302,7 @@ export const COMMAND_LABELS: Record<Command["cmd"], string> = {
   "revise-test-plan": "revising the test plan",
   "set-reviewer": "reviewer",
   "follow-up-bug": "follow-up bug number",
+  "follow-up-bug-comment": "message about a follow-up bug",
   "draft-meta-bug": "meta bug draft",
   "tell-factory": "message to the factory",
   "reply-recovery": "reply to the recovery plan",

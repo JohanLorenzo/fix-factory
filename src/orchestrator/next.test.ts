@@ -4948,9 +4948,16 @@ describe("9. review comments", () => {
     const job = sc.complete(address, { report: report(7) });
     const flag = sc.state().needsUser.find((n) => n.key === `follow-up-bug:${job}:0`)!;
     assert.deepEqual([flag.item, flag.bugDraft, flag.detail], ["i-test-a", draft, "Other callers leak (Firefox :: Address Bar), for comment 7"]);
+    // Asked about it first: its author gets it, the ⚑ goes (its report suggests it again if it still should be filed).
+    command(sc, { cmd: "follow-up-bug-comment", item: "i-test-a", key: flag.key, text: "How is it different from bug 2041420?" });
+    assert.ok(!sc.state().needsUser.some((n) => n.key === flag.key));
+    sc.add({ type: "needs-user", request: ID, key: flag.key, action: flag.action, detail: flag.detail, item: "i-test-a", patch: flag.patch, bugDraft: flag.bugDraft });
+    const asked = sc.state().queuedAuthors?.at(-1)?.message ?? [...sc.plans.values()].at(-1)?.agent?.message ?? "";
+    assert.match(asked, /About the follow-up bug you drafted, “Other callers leak” \(Firefox :: Address Bar\), not filed: How is it different from bug 2041420\?/);
     command(sc, { cmd: "follow-up-bug", item: "i-test-a", key: flag.key, bug: 2012345 });
     assert.ok(!sc.state().needsUser.some((n) => n.key === flag.key));
-    const told = sc.state().queuedAuthors?.at(-1)?.message ?? [...sc.plans.values()].at(-1)?.agent?.message ?? "";
+    // Its author is answering: the number goes to its session.
+    const told = sc.state().agentMessages.at(-1)?.text ?? "";
     assert.match(told, /You suggested the follow-up bug “Other callers leak”: it is filed as bug 2012345\./);
   });
 

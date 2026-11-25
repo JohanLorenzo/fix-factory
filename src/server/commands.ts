@@ -105,6 +105,7 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   "accept-review": { item: "string" },
   "allow-push": { item: "string" },
   "follow-up-bug": { item: "string", key: "string", bug: "int" },
+  "follow-up-bug-comment": { item: "string", key: "string", text: "string" },
   continue: { item: "string", text: "string" },
   retry: { job: "string" },
   stop: { job: "string" },
@@ -141,6 +142,7 @@ const NEEDS_REQUEST = new Set<string>([
   "accept-review",
   "allow-push",
   "follow-up-bug",
+  "follow-up-bug-comment",
   "continue",
   "retry",
   "stop",
@@ -346,9 +348,10 @@ export function commandsFromForm(form: URLSearchParams): unknown[] {
     if (text !== null) {
       c.text = text;
     }
-    // A follow-up bug's number, however you pasted it: a link, "Bug 123".
+    // A follow-up bug's number, however you pasted it: a link, "Bug 123"; anything else is for its author.
     if (bugOrText !== null && c.cmd === "follow-up-bug") {
-      return { ...c, bug: parseBugNumber(bugOrText) ?? bugOrText };
+      const bug = parseBugNumber(bugOrText);
+      return bug === null ? { cmd: "follow-up-bug-comment", request: c.request, item: c.item, key: c.key, text: bugOrText } : { ...c, bug };
     }
     if (bugOrText !== null && c.cmd === "set-bug") {
       const bug = parseBugNumber(bugOrText);

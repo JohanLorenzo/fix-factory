@@ -663,6 +663,19 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(ok, error);
       break;
     }
+    // Not filed: its author answers about it (a duplicate, say). Its ⚑ goes; the author's report suggests it again if
+    // it should still be filed, a ⚑ of its own.
+    case "follow-up-bug-comment": {
+      const n = s.needsUser.find((x) => x.key === c.key && x.item === c.item);
+      if (!n?.bugDraft) {
+        done(false, `${c.key} is no follow-up bug to file`);
+        break;
+      }
+      const [ok, error] = tell(c.item, `About the follow-up bug you drafted, “${n.bugDraft.summary}” (${n.bugDraft.product} :: ${n.bugDraft.component}), not filed: ${c.text}\nIf an existing bug already covers it, reference that bug where you would have referenced the new one, and say which in \`summary\`. If it should still be filed, put it in your report's \`followUpBugs\` again (its \`unrelatedBecause\`: that the reviewer asked for it), amended as you see fit: else it isn't filed.`);
+      if (ok) ev({ type: "user-done", key: c.key, text: c.text });
+      done(ok, error);
+      break;
+    }
     case "dismiss":
       if (!canDismiss(c.key)) {
         done(false, `${c.key} is answered by its own buttons`);

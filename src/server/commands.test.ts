@@ -160,6 +160,7 @@ describe("forms", () => {
   it("reads a follow-up bug's number however it was pasted", () => {
     const template = JSON.stringify({ cmd: "follow-up-bug", request: R, item: "i-a", key: "follow-up-bug:j:0" });
     assert.deepEqual(commandsFromForm(new URLSearchParams({ command: template, bugOrText: "https://bugzil.la/2081216" })), [{ cmd: "follow-up-bug", request: R, item: "i-a", key: "follow-up-bug:j:0", bug: 2081216 }]);
+    assert.deepEqual(commandsFromForm(new URLSearchParams({ command: template, bugOrText: "How is it different from bug 2041420?" })), [{ cmd: "follow-up-bug-comment", request: R, item: "i-a", key: "follow-up-bug:j:0", text: "How is it different from bug 2041420?" }]);
   });
 
   it("fills the revise box's text into revise-push; no form field turns one command into another", () => {

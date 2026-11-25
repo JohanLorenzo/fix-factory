@@ -120,7 +120,7 @@ export function flagControls(r: RequestState, n: NeedsUser, ctx: RenderContext):
     case "follow-up-bug":
       controls =
         n.bugDraft && item !== undefined
-          ? html`<a class="btn small" href="${enterBugUrl(n.bugDraft, { ...ctx, bugzillaEmail: undefined })}" target="_blank" rel="noopener">Bug to file ↗</a><form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "follow-up-bug", request: r.id, item, key: n.key }], back)}<input type="text" name="bugOrText" required placeholder="Paste the bug number"><button class="btn small" title="Its author references it">Send</button></form>${commandButton(r.id, { cmd: "dismiss", key: n.key }, "Don't file it", back)}`
+          ? html`<a class="btn small" href="${enterBugUrl(n.bugDraft, { ...ctx, bugzillaEmail: undefined })}" target="_blank" rel="noopener">Bug to file ↗</a><form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "follow-up-bug", request: r.id, item, key: n.key }], back)}<input type="text" name="bugOrText" required placeholder="Paste the bug number, or tell its author something about it"><button class="btn small" title="A bug number: its author references it. Anything else goes to its author">Send</button></form>${commandButton(r.id, { cmd: "dismiss", key: n.key }, "Don't file it", back)}`
           : null;
       break;
     case "meta-bug": {
