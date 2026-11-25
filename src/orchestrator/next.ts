@@ -1062,6 +1062,12 @@ class Planner {
     let revised: PushId[] | undefined;
     let replaced: PushId[] = [];
     const waiting = (id: PushId) => this.s.needsUser.some((n) => n.key === `approve-push:${id}`);
+    // What the request says of its pushes (its constraints and platforms, as you gave or edited them) goes with the goal.
+    const rules = [
+      ...(Array.isArray(this.s.config.constraints) ? (this.s.config.constraints as unknown[]).filter((x): x is string => typeof x === "string") : []),
+      ...(Array.isArray(this.s.config.platforms) && this.s.config.platforms.length ? [`Platforms: ${(this.s.config.platforms as unknown[]).join(", ")}.`] : []),
+    ];
+    if (rules.length) vars = { ...vars, goal: `${vars.goal} The request's rules, which every push follows: ${rules.join(" ")}` };
     let plan = this.wantAgent(key, "plan-pushes", "plan-try-pushes", vars, opts);
     for (let round = 0; ; round++) {
       if (!plan) return undefined;

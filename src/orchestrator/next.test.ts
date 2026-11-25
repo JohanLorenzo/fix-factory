@@ -2842,6 +2842,14 @@ describe("6. verify on try, the patches a push carried", () => {
   });
 });
 
+describe("6. verify on try, the request's rules", () => {
+  it("go to the push planner with its goal: the constraints and platforms you gave", () => {
+    const sc = stacked(undefined, { constraints: ["Run no wayland jobs on try."], platforms: ["linux", "mac"] });
+    const plan = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!;
+    assert.match(String(sc.plan(plan.purpose.key).agent?.vars?.goal), /The request's rules, which every push follows: Run no wayland jobs on try\. Platforms: linux, mac\.$/);
+  });
+});
+
 describe("6. verify on try, an author's answer", () => {
   it("the final run's triage reads what an author answered about a failure the early one pinned on its patch", () => {
     const sc = stacked();
