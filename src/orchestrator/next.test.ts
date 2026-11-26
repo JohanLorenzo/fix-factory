@@ -5535,7 +5535,7 @@ describe("9. changes after submission", () => {
   }
 
   it("a patch whose author changed its code since try verified it goes to try again; reworded, or for a reviewer, it doesn't", () => {
-    const changedSince = (code: string, renamed = false, review?: "review" | "backed out") => {
+    const changedSince = (code: string, renamed = false, review?: "review" | "backed out" | "comment" | "nits") => {
       const sc = inReview();
       if (review === "backed out") sc.add({ type: "backout", request: ID, patch: "p-test-a", at: "2026-10-15T10:00:00Z", reason: "r", culprit: true });
       const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
@@ -5545,14 +5545,15 @@ describe("9. changes after submission", () => {
       const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
       const imp = sc.view().byKey.get(`import:${first}`)![0].job;
       sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
-      // Your review comment's run.
-      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+      // Its author fixing another failure of its test.
+      const reason = review === "comment" || review === "nits" ? review : "same test";
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", reason, { message: "m" }, "investigating");
       assert.ok(plan && plan !== "busy");
-      plan.purpose.key = "author:i-test-a:comment:c-1";
+      plan.purpose.key = `author:i-test-a:${reason.replace(" ", "-")}:c-1`;
       // Or a reviewer's comments, addressed.
-      if (review) Object.assign(plan, { name: "address-review", purpose: { ...plan.purpose, patch: "p-test-a", comments: [] } });
+      if (review === "review" || review === "backed out") Object.assign(plan, { name: "address-review", purpose: { ...plan.purpose, patch: "p-test-a", comments: [] } });
       sc.startJob(plan);
-      const job = sc.complete(plan.purpose.key, { report: review ? { state: "addressed", summary: "s", commits: [sha("7")], replies: [], feedback: [] } : fixed([sha("7")]) });
+      const job = sc.complete(plan.purpose.key, { report: review === "review" || review === "backed out" ? { state: "addressed", summary: "s", commits: [sha("7")], replies: [], feedback: [] } : fixed([sha("7")]) });
       sc.settle();
       sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101, patchId: code })) });
       sc.settle();
@@ -5569,6 +5570,9 @@ describe("9. changes after submission", () => {
     assert.deepEqual(changedSince("verified"), []);
     // A change a reviewer asked for: its author asks for a push when it's significant. Unless it was backed out before.
     assert.deepEqual(changedSince("changed", false, "review"), []);
+    // So is one you asked for in a comment, or a critical reviewer's nits.
+    assert.deepEqual(changedSince("changed", false, "comment"), []);
+    assert.deepEqual(changedSince("changed", false, "nits"), []);
     assert.deepEqual(changedSince("changed", false, "backed out").map((t) => t.slice(0, 15)), ["Verify D101, wh"]);
   });
 
@@ -5581,9 +5585,9 @@ describe("9. changes after submission", () => {
       const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
       const imp = sc.view().byKey.get(`import:${first}`)![0].job;
       sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
-      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "same test", { message: "m" }, "investigating");
       assert.ok(plan && plan !== "busy");
-      plan.purpose.key = "author:i-test-a:comment:c-1";
+      plan.purpose.key = "author:i-test-a:same-test:c-1";
       sc.startJob(plan);
       const job = sc.complete(plan.purpose.key, { report: fixed([sha("7")]) });
       sc.settle();
@@ -5617,9 +5621,9 @@ describe("9. changes after submission", () => {
     const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
     const imp = sc.view().byKey.get(`import:${first}`)![0].job;
     sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
-    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "same test", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
-    plan.purpose.key = "author:i-test-a:comment:c-1";
+    plan.purpose.key = "author:i-test-a:same-test:c-1";
     sc.startJob(plan);
     const job = sc.complete(plan.purpose.key, { report: fixed([sha("7")]) });
     sc.settle();

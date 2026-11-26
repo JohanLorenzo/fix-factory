@@ -194,6 +194,8 @@ const TEST_PLAN_STATES = new Set<ItemState>(["reviewed", "in stack", "in try", "
 
 // The runs of an author answering its patch's checks and critical review.
 const CHECK_RUNS = ["review", "nits", "lint", "bug"];
+// The author runs that answer a review or a message rather than what try found: their changes ask for no push of their own.
+const REVIEW_CHANGES = [...CHECK_RUNS, "comment", "stack comments", "stack review", "continue", "removal"];
 // Past its critical review: what an asked try push of its fix waits for.
 const REVIEWED: ItemState[] = ["reviewed", "in stack", "in try", "waiting for review"];
 // A fix of its own, not in the stack yet.
@@ -3416,9 +3418,11 @@ class Planner {
         const from = hist.findIndex((x) => x.startsWith(since) || since.startsWith(x));
 
         if (first === 0 || from < 0 || pushed(hist.slice(from)) || !pushed(hist.slice(0, from))) continue;
-        // What a reviewer asked for is a change of its own: its author asks for a push (tryRequest) when it's
-        // significant, a new test say. Unless the patch was backed out before: try didn't check it enough then.
-        if (runs[first].name === "address-review" && !this.s.backouts[p.id]) continue;
+        // What a reviewer asked for (on Phabricator, a critical reviewer's findings and nits, your comments or messages,
+        // a lint or bug round) is a change of its own: its author asks for a push (tryRequest) when it's significant, a
+        // new test say. So is the skip-if removal made from what try ran. Unless the patch was backed out before: try
+        // didn't check it enough then.
+        if ((runs[first].name === "address-review" || REVIEW_CHANGES.includes(runs[first].purpose.reason ?? "")) && !this.s.backouts[p.id]) continue;
         // Asked once per change of its code (its run): one asked before under another name of the patch (its title,
         // then its revision once submitted) is the same ask, and its push still stands.
         const run = `, whose author changed its code since its last try push (${shortHash([runs[first].job]).slice(0, 4)}):`;
