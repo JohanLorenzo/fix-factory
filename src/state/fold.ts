@@ -314,6 +314,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
             ...(sentSha ? { sentSha } : {}),
             // Its commit's earlier shas (before rebases and rewrites): what agents may still call it by.
             pastShas: before && before.sha !== e.sha ? [...(before.pastShas ?? []), before.sha] : before?.pastShas,
+            shaAt: before?.sha === e.sha && before.shaAt !== undefined ? before.shaAt : e.t,
             deps: [],
             replyDrafts: [],
             // Your comments, with the runs answering them, outlive its commits.

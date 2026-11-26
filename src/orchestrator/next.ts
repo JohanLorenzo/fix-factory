@@ -281,7 +281,7 @@ type Ask = { n: number; text: string }; // your nth verify-stack, and why
 const GIVEN_PUSH = "verifypath-given"; // a burndown's try push from its text (config signalPush)
 
 function patchFields(p: PatchView): Omit<PatchView, "id" | "deps" | "review" | "replyDrafts"> & { patch: PatchId } {
-  const { id, deps: _d, review: _r, replyDrafts: _rd, ...rest } = p;
+  const { id, deps: _d, review: _r, replyDrafts: _rd, shaAt: _sa, ...rest } = p;
   return { patch: id, ...rest };
 }
 
@@ -2575,8 +2575,13 @@ class Planner {
           byItem.set(into.item, [...(byItem.get(into.item) ?? []), line]);
           continue;
         }
-        const item = p?.item ?? inStack[0].item;
-        byItem.set(item, [...(byItem.get(item) ?? []), `- ${p ? `${p.title}: ` : ""}${f.text}`]);
+        // A commit it can't place among the stack's patches is nobody's to fix: it asks you, rather than the author of
+        // whichever patch comes first.
+        if (!p?.item) {
+          this.raise(`stack-review:unplaced:${review.job}`, { action: "The stack review flags a commit that isn't one of the stack's patches", detail: `${f.patch.slice(0, 12)}: ${f.text}`.slice(0, 1000), job: review.job });
+          continue;
+        }
+        byItem.set(p.item, [...(byItem.get(p.item) ?? []), `- ${p.title}: ${f.text}`]);
       }
       let waiting = false;
       for (const [item, lines] of byItem) {

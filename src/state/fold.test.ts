@@ -124,7 +124,7 @@ test("jobs: started and finished, linked to their item, last report kept", () =>
   assert.equal(s.jobs.unknown, undefined);
 });
 
-test("patches: the latest event per id wins, deps and review survive rewrites", () => {
+test("patches: the latest event per id wins, with when it got its commit; deps and review survive rewrites", () => {
   const submitted = ev({ type: "patch", patch: "p1", sha: "b", worktree: "/wt", title: "Bug 1 - x", bug: 1, revision: 5 });
   const s = fold(
     ev({ type: "patch", patch: "p1", sha: "a", worktree: "/wt", title: "Bug XXXXXXX - x", bug: null, bugDraft: { product: "P", component: "C", summary: "s", description: "d" } }),
@@ -143,6 +143,7 @@ test("patches: the latest event per id wins, deps and review survive rewrites", 
     submittedAt: submitted.t,
     sentSha: "b",
     pastShas: ["a"],
+    shaAt: submitted.t,
     deps: [{ patch: "p1", needs: "p0", kind: "hard", reason: "r", source: "agent", reported: "p0" }],
     review: { revision: 5, status: "needs-review", reviewers: [{ name: "a", status: "pending" }], comments: [] },
     replyDrafts: [],

@@ -82,16 +82,18 @@ export function handleFinished(input: HandlerInput): HandlerResult {
   const json = <T>() => JSON.parse(input.output) as T;
   const patchEvent = (p: PatchView, changes: Partial<PatchView>) => {
     // diffSha only when given: a new sha's diff is another, unless what made it says otherwise.
-    const { deps: _d, review: _r, replyDrafts: _rd, id, diffSha: _ds, ...rest } = { ...p, ...changes };
+    const { deps: _d, review: _r, replyDrafts: _rd, id, diffSha: _ds, shaAt: _sa, ...rest } = { ...p, ...changes };
     ev("patch", { patch: id, ...rest, ...(changes.diffSha ? { diffSha: changes.diffSha } : {}) });
   };
   // Keyed by the sha an author reported, which may be shorter than 12 characters; the scripts answer with full ones.
-  // The patch a commit the job was given was, if it still is: one that changed meanwhile (an import of its author's answer
-  // while a rewrite ran) keeps its new commit, which the rewrite's would replace with the old one's copy.
+  // The patch a commit the job was given was (the stack's, or its author's an assembly rebuilds from), unless it got
+  // another commit while the job ran (its author's answer, imported): that one stays, which the job's would replace with
+  // the old one's copy.
   const byShaPrefix = (sha: string): PatchView | undefined => {
     const key = Object.keys(purpose.patches ?? {}).find((k) => sha.startsWith(k) || k.startsWith(sha.slice(0, 12)));
     const p = key === undefined ? undefined : s.patches[purpose.patches![key]];
-    return p?.sha.startsWith(key!) ? p : undefined;
+    if (!p || p.sha.startsWith(key!)) return p;
+    return p.shaAt !== undefined && Date.parse(p.shaAt) > job.startedAt ? undefined : p;
   };
 
   switch (purpose.what) {
@@ -262,7 +264,7 @@ export function handleFinished(input: HandlerInput): HandlerResult {
     }
     case "review-stack": {
       const r = input.report as ReviewStackReport;
-      const bySha = (sha: string) => Object.values(s.patches).find((p) => p.sha.startsWith(sha.slice(0, 12)));
+      const bySha = (sha: string) => Object.values(s.patches).find((p) => [p.sha, ...(s.patchShas[p.id] ?? [])].some((x) => x.startsWith(sha.slice(0, 12))));
       for (const d of r.addDeps) {
         const patch = bySha(d.patch);
         if (patch) ev("dep", { dep: { patch: patch.id, needs: bySha(d.needs)?.id ?? d.needs, kind: d.kind, reason: d.reason, source: "reviewer" } });
