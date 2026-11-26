@@ -359,6 +359,10 @@ test("since matches an earlier push's commits with the patches: same, changed (w
   assert.match(r.changes[1].interdiff!.diff, /^-fix b$/m);
   assert.match(r.changes[1].interdiff!.diff, /^\+fix b better$/m);
   assert.deepEqual(r.removed, [{ sha: dbg, title: "Bug 2 - DEBUG - log, r=x." }]);
+  // The DEBUG commit on top again (rebuilt on the new stack): not gone.
+  const dbg2 = await repo.commit({ "b.txt": lines(5, { 1: "fix b better", 4: "log" }) }, "Bug 2 - DEBUG - log, r=x.");
+  const again = await since(repo.dir, { old: [dbg, b1, a1], patches: [{ id: "p-b", title: "Bug 2 - B, r=x.", shas: [b2] }], kept: [dbg2] });
+  assert.deepEqual(again.removed, [{ sha: a1, title: "Bug 1 - A, r=x." }]);
 });
 
 test("check reports every pre-submit problem", async (t) => {

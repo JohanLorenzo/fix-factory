@@ -2788,12 +2788,15 @@ class Planner {
     // isn't pushed, and isn't a change since).
     const order = this.s.stacks[info.id]?.order ?? [];
     const patches = info.patches.filter((x) => order.includes(x.id)).map((x) => ({ id: x.id, title: this.s.patches[x.id].title, shas: [x.source, ...[...(this.s.patches[x.id].pastShas ?? [])].reverse()] }));
+    // The commits that go on top of it again aren't gone.
+    const withShas = this.tryWithBranch();
+    const kept = [...this.debugGroups().flatMap((g) => g.commits), ...(withShas?.shas ?? [])];
     const input = dataPath(this.config, this.s.id, `since-${info.id}-${last}-input.json`);
-    const key = `since:${info.id}:${last}:v2:${shortHash(patches.map((x) => x.shas[0])).slice(0, 8)}`;
+    const key = `since:${info.id}:${last}:v2:${shortHash(patches.map((x) => x.shas[0])).slice(0, 8)}${kept.length ? `:kept-${shortHash(kept).slice(0, 6)}` : ""}`;
     const job = this.want(key, () =>
       this.cli("since", "stack.ts", ["since", "--cwd", info.wt!, input], {
         cwd: info.wt!,
-        files: [{ path: input, content: JSON.stringify({ old: this.out<DryRunResult>(dry).commits, patches }, null, 2) + "\n" }],
+        files: [{ path: input, content: JSON.stringify({ old: this.out<DryRunResult>(dry).commits, patches, ...(kept.length ? { kept } : {}) }, null, 2) + "\n" }],
         purpose: { stack: info.id, push: last },
       }),
     );

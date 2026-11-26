@@ -4,11 +4,12 @@ import { interdiff, type InterdiffResult } from "./interdiff.ts";
 export interface SinceInput {
   old: string[]; // the commits an earlier push carried
   patches: { id: string; title: string; shas: string[] }[]; // each patch's current sha first, then its earlier ones
+  kept?: string[]; // the push's other commits (DEBUG ones, a try push's own): none is a change, nor removed
 }
 
 export interface SinceResult {
   changes: { patch: string; status: "same" | "changed" | "new"; old?: string; new: string; interdiff?: InterdiffResult }[];
-  removed: { sha: string; title: string }[]; // in the earlier push, no longer in the stack (DEBUG commits included)
+  removed: { sha: string; title: string }[]; // in the earlier push, no longer in the stack nor kept (DEBUG commits included)
 }
 
 export async function patchId(cwd: string, sha: string): Promise<string> {
@@ -37,6 +38,13 @@ export async function since(cwd: string, input: SinceInput): Promise<SinceResult
     const d = match.id === ids[0] ? undefined : await interdiff(cwd, match.sha, p.shas[0]);
     if (!d?.diff.trim()) changes.push({ patch: p.id, status: "same", old: match.sha, new: p.shas[0] });
     else changes.push({ patch: p.id, status: "changed", old: match.sha, new: p.shas[0], interdiff: d });
+  }
+  // The commits that go on top again, matched the same way (a DEBUG commit gets rebuilt on each new stack).
+  for (const sha of input.kept ?? []) {
+    const id = await patchId(cwd, sha);
+    const title = titleOf((await readCommit(cwd, sha)).message);
+    const match = old.find((o) => !used.has(o.sha) && o.id === id) ?? old.find((o) => !used.has(o.sha) && o.title === title);
+    if (match) used.add(match.sha);
   }
   return { changes, removed: old.filter((o) => !used.has(o.sha)).map((o) => ({ sha: o.sha, title: o.title })) };
 }
