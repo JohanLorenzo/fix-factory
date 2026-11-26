@@ -845,7 +845,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     const h = expanded("r-20261015-enterprisepolicies");
     assert.match(h, /<div class="closed-section"><details class="fold" data-fold="closed-groups">/, "one grey edge down the section, its header included");
     const fold = h.slice(h.indexOf('data-fold="closed-groups"'));
-    assert.match(fold, /^data-fold="closed-groups"><summary>\d+ closed work items?(<span class="sub"> · \$[\d.]+<\/span>)?<\/summary><div class="rows compact-rows">/);
+    assert.match(fold, /^data-fold="closed-groups"><summary class="sec-head"><span class="sec-name">Closed \(\d+\)<\/span>(<span class="sec-cost">\$[\d.]+<\/span>)?<\/summary><div class="rows compact-rows">/);
     assert.match(fold, /<details class="row b-closed"[^>]*><summary><span class="st abandoned" title="Left as-is[^"]*">/);
   });
 
@@ -1155,10 +1155,10 @@ describe("one fixture per step of docs/MVP.md", () => {
     r.items["i-new"] = { ...first, id: "i-new", state: "waiting for review" };
     const h = renderRequest(r, ctx, true).value;
     const notYet = h.indexOf("<h3>Not in a stack yet</h3>");
-    const landed = h.indexOf('<h3 class="landed-head">Landed</h3>');
+    const landed = h.indexOf('<h3 class="landed-head sec-head"><span class="sec-name">Landed (');
     assert.ok(notYet >= 0 && notYet < h.indexOf('data-item="i-new"') && h.indexOf('data-item="i-new"') < landed && landed < h.indexOf('data-item="i-gone"'));
     assert.doesNotMatch(expanded("r-20260930-errorsummary"), /Not in a stack yet/);
-    assert.match(expanded("r-20260930-errorsummary"), /<h3 class="landed-head">Landed<\/h3>/);
+    assert.match(expanded("r-20260930-errorsummary"), /<h3 class="landed-head sec-head"><span class="sec-name">Landed \(\d+\)<\/span>/);
   });
 
   it("a landed patch leaves its stack; a stack with no patch left isn't shown, its groups are under Landed", () => {
@@ -1169,7 +1169,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     r.patches["p-m1"].review!.status = "published";
     const h = renderRequest(r, ctx, true).value;
     assert.doesNotMatch(h, /<div class="stack-submit">/);
-    const landed = h.indexOf('<h3 class="landed-head">Landed</h3>');
+    const landed = h.indexOf('<h3 class="landed-head sec-head"><span class="sec-name">Landed (');
     assert.ok(landed >= 0 && landed < h.indexOf('id="patch-p-m1"') && landed < h.indexOf('id="patch-p-m2"'));
   });
 
@@ -1245,8 +1245,8 @@ describe("one fixture per step of docs/MVP.md", () => {
     r.patches[second.id] = second;
     st.order = [...st.order, second.id];
     const h = renderRequest(r, ctx, true).value;
-    const landed = h.slice(h.indexOf('<div class="landed-section">'));
-    assert.ok(h.indexOf('<div class="landed-section">') > 0 && landed.includes(`data-patch="${second.id}"`), "in the Landed section");
+    const landed = h.slice(h.indexOf('<div class="landed-section" data-fold="landed-folded">'));
+    assert.ok(h.indexOf('<div class="landed-section" data-fold="landed-folded">') > 0 && landed.includes(`data-patch="${second.id}"`), "in the Landed section");
     assert.ok(!landed.includes(`data-patch="${first.id}"`) && h.includes(`data-patch="${first.id}"`), "the other one still in the stack");
   });
 
@@ -1310,8 +1310,8 @@ describe("a burndown with closed groups, running agents and a dropped patch", ()
   });
   it("puts the running groups first, then the others, and folds the closed ones with their full reasons", () => {
     const at = (item: string) => h.indexOf(`data-item="${item}"`);
-    const fold = h.indexOf('<details class="fold" data-fold="closed-groups"><summary>4 closed work items');
-    assert.match(h, /<summary>4 closed work items<span class="sub"> · \$\d+\.\d\d<\/span><\/summary>/);
+    const fold = h.indexOf('<details class="fold" data-fold="closed-groups"><summary class="sec-head"><span class="sec-name">Closed (4)');
+    assert.match(h, /<span class="sec-name">Closed \(4\)<\/span><span class="sec-cost">\$\d+\.\d\d<\/span><\/summary>/);
     assert.ok(fold > 0);
     assert.ok(at("i-browser-policy-trackingprotection") < fold);
     for (const closed of ["i-annotations", "i-browser-policy-firefoxhome", "i-browser-policy-firefoxhome-2", "i-browser-policy-sitepolicies-jit"]) {
@@ -1324,7 +1324,7 @@ describe("a burndown with closed groups, running agents and a dropped patch", ()
     r.items["i-browser-policy-firefoxhome"].state = "handed back";
     const h2 = renderRequest(r, ctx, true).value;
     assert.ok(h2.indexOf('data-item="i-browser-policy-trackingprotection"') < h2.indexOf('data-item="i-browser-policy-sitepolicies-serviceworke-2"'), "not started after running");
-    assert.match(h2, /<summary>4 closed work items<span class="sub"> · /);
+    assert.match(h2, /<span class="sec-name">Closed \(4\)<\/span><span class="sec-cost">/);
   });
   it("offers to redo the skip-ifs group with today's skip-ifs, and only that group", () => {
     assert.ok(rowOf(h, "item-i-annotations").includes(cmd({ cmd: "redo-annotations", request: ID })));

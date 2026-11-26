@@ -119,6 +119,22 @@ export function requestSummary(r: RequestState): string {
   return parts.join(" · ");
 }
 
+// What landed, newest first: the first five, the others a click away (with the page: they're few). Its heading folds
+// it all (client.js), the fold remembered as an open one is.
+function landedSection(r: RequestState, ctx: RenderContext, rows: Html[], cost: { usd: number; running: boolean }): Html {
+  const rest = rows.slice(LANDED_SHOWN);
+  const folded = ctx.openFolds?.get(r.id)?.has("landed-folded") ?? false;
+  return html`<div class="landed-section${folded ? " folded" : null}" data-fold="landed-folded"><h3 class="landed-head sec-head">${sectionHead("Landed", rows.length, cost)}</h3><div class="landed-rows compact-rows"><div class="rows">${rows.slice(0, LANDED_SHOWN)}</div>${
+    rest.length ? html`<details class="fold rest" data-fold="landed-rest"><summary>+${rest.length} more</summary><div class="rows">${rest}</div></details>` : null
+  }</div></div>`;
+}
+
+// A section's heading, Landed's or Closed's: what's in it, how many, and their cost where its rows have theirs.
+function sectionHead(name: string, n: number, cost: { usd: number; running: boolean }): Html {
+  return html`<span class="sec-name">${name} (${n})</span>${cost.usd > 0 ? html`<span class="sec-cost">${shownCost(cost)}</span>` : null}`;
+}
+const LANDED_SHOWN = 5;
+
 // A landed patch leaves its stack, for the Landed section; a stack with nothing left isn't shown.
 function liveStacks(r: RequestState): StackView[] {
   return Object.values(r.stacks).filter((s) => livePatches(r, s).length > 0);
@@ -206,7 +222,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
       repro.length ? html`<h3>DEBUG commits for the stack's next try push</h3>${groupRows(r, repro, ctx, false)}` : null
     }
     ${toStack.some((i) => itemBucket(r, i, ctx) !== "closed") ? html`${stacks.length || loose.length ? html`<h3>Not in a stack yet</h3>` : null}${groupRows(r, toStack, ctx, false)}` : null}
-    ${landedRows.length ? html`<div class="landed-section"><h3 class="landed-head">Landed</h3><div class="landed-rows compact-rows"><div class="rows">${landedRows.map((x) => x.row)}</div></div></div>` : null}
+    ${landedRows.length ? landedSection(r, ctx, landedRows.map((x) => x.row), costOf(r, [...new Set([...landed.map((i) => i.id), ...partly.map((p) => p.item!)])].flatMap((i) => r.items[i].jobs.map((j) => r.jobs[j])), ctx)) : null}
     ${closedSection(handOffs(r, ctx), closedFold(r, items.filter((i) => (itemBucket(r, i, ctx) === "closed" && i.state !== "taken over") || r.movedTo?.[i.id] !== undefined), ctx))}
     ${stacks.length || loose.length || items.length || landed.length ? html`<hr class="part">` : null}
     ${requestJobs(r, ctx)}
@@ -452,7 +468,7 @@ function closedSection(...parts: (Html | null)[]): Html | null {
 }
 
 function closedFold(r: RequestState, closed: ItemView[], ctx: RenderContext): Html | null {
-  return closed.length ? html`<details class="fold" data-fold="closed-groups"><summary>${plural(closed.length, "closed work item")}${foldCost(costOf(r, closed.flatMap((i) => i.jobs.map((j) => r.jobs[j])), ctx))}</summary>${foldContent(r, ctx, "closed-groups", () => html`<div class="rows compact-rows">${closed.map((i) => itemRows(r, i, ctx))}</div>`)}</details>` : null;
+  return closed.length ? html`<details class="fold" data-fold="closed-groups"><summary class="sec-head">${sectionHead("Closed", closed.length, costOf(r, closed.flatMap((i) => i.jobs.map((j) => r.jobs[j])), ctx))}</summary>${foldContent(r, ctx, "closed-groups", () => html`<div class="rows compact-rows">${closed.map((i) => itemRows(r, i, ctx))}</div>`)}</details>` : null;
 }
 
 // Once a group has a reviewed patch, the patch's row replaces the group's.

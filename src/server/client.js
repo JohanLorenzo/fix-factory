@@ -173,7 +173,7 @@
       }
       var el = requestElement(request);
       if (el && root.contains(el) && !el.querySelector(":scope > .rbody[data-lazy]")) {
-        var present = Array.prototype.some.call(el.querySelectorAll("details[data-fold]"), function (d) {
+        var present = Array.prototype.some.call(el.querySelectorAll("details[data-fold], .landed-section"), function (d) {
           return d.dataset.fold === key.slice(sp + 1);
         });
         if (!present) opened.delete(key);
@@ -196,8 +196,9 @@
   }
   function reopenFolds(root) {
     pasteFields(false);
-    root.querySelectorAll("details.req, details[data-fold]").forEach(function (d) {
-      if (!d.open && opened.has(keyOf(d))) d.open = true;
+    root.querySelectorAll("details.req, details[data-fold], .landed-section").forEach(function (d) {
+      if (d.matches(".landed-section")) d.classList.toggle("folded", opened.has(keyOf(d)));
+      else if (!d.open && opened.has(keyOf(d))) d.open = true;
       // The page of one request comes with it open.
       else if (d.open && d.matches("details.req")) opened.add(keyOf(d));
     });
@@ -585,6 +586,21 @@
   }
   document.addEventListener("mouseover", easeLanded);
   document.addEventListener("mouseout", easeLanded);
+
+  // "Landed (n)" folds the landed rows, those past the first five folded again with them.
+  document.addEventListener("click", function (event) {
+    var head = event.target.closest && event.target.closest(".landed-head");
+    if (!head) return;
+    var section = head.parentElement;
+    var key = keyOf(section);
+    var folded = section.classList.toggle("folded");
+    if (folded) {
+      var rest = section.querySelector("details.rest");
+      if (rest) rest.open = false;
+      opened.add(key);
+    } else opened.delete(key);
+    saveOpened();
+  });
 
   // An open ⋯ menu closes on a click anywhere else. In a request's summary line, opening it mustn't fold the request.
   document.addEventListener("click", function (event) {

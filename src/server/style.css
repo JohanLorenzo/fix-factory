@@ -485,14 +485,25 @@ details.row.b-needs-you, details.row.you { border-left-color: var(--serious); an
 /* Landed: one green edge from its header down its rows. Its rows, and the closed ones, show their first line only,
    the rest when hovered, eased in and out. */
 .landed-section { margin: 0 -12px; padding: 1px 12px 0 9px; border-left: 3px solid var(--good); }
-.landed-section > h3 { margin: 8px 0 2px; }
 .landed-section .rows { margin-left: -9px; margin-top: 0; }
 .landed-section details.row { border-left: 0; animation: none; }
+.landed-section details.rest > summary { padding: 4px 0; }
+.landed-section details.rest > summary::before { content: none; }
+.landed-section details.rest > summary:hover { text-decoration: underline; color: var(--text-primary); }
+.landed-section details.rest[open] > summary { display: none; }
+.landed-section.folded > .landed-rows { display: none; }
 /* Taken over and closed: the same, grey. */
 .closed-section { margin: 0 -12px; padding: 1px 12px 0 9px; border-left: 3px solid color-mix(in srgb, var(--text-muted) 45%, var(--track)); }
 .closed-section > h3 { margin: 8px 0 2px; }
 .closed-section .rows { margin-left: -9px; margin-top: 0; }
-.closed-section > details.fold > summary { padding: 4px 0; }
+/* Landed's and Closed's headings: alike, folding what's under them, their cost where their rows have theirs. Padded
+   rather than with margins, which would leave a gap in the section's edge once folded. */
+.rbody .sec-head { display: flex; align-items: baseline; gap: 0; margin: 0; padding: 7px 0 5px; font-size: 12px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.rows > details.fold > summary.sec-head { padding: 7px 12px 5px; }
+.rbody .sec-head:hover { color: var(--text-primary); }
+.rbody .sec-head::before { content: "▾"; width: 1.1em; flex: none; color: var(--text-muted); font-weight: normal; }
+.landed-section.folded > .sec-head::before, details.fold:not([open]) > summary.sec-head::before { content: "▸"; }
+.rbody .sec-head > .sec-cost { margin-left: auto; font-weight: normal; color: var(--text-muted); }
 .closed-section details.row { border-left: 0; }
 .compact-rows details.row:not([open]) { border-bottom-color: transparent; }
 .compact-rows details.row:not([open]):hover { border-bottom-color: var(--border); box-shadow: 0 -1px 0 var(--border); }
