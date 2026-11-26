@@ -37,8 +37,9 @@ function within(dir: string, rel: string): string | undefined {
 
 // The rendered page can hold the agent's raw HTML: no script, no form posts, nothing loaded from elsewhere.
 // diff-viewer's pages need their inline scripts. In a sandbox without allow-same-origin they run in an opaque origin:
-// they can't read the factory's pages, and server.ts refuses commands posted from another origin.
-export const AGENT_FILE_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+// they can't read the factory's pages, and server.ts refuses commands posted from another origin. Its links open in a
+// tab (target=_blank), as from the context menu: a sandbox without allow-popups blocks them; the tab isn't sandboxed.
+export const AGENT_FILE_CSP = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
 export async function renderAgentFile(opts: { mdViewer: string[]; diffViewer: string[]; path: string; title: string }): Promise<string> {
   if (opts.path.endsWith(".diff") || opts.path.endsWith(".patch")) {

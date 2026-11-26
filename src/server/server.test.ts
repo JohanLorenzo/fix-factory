@@ -622,7 +622,7 @@ describe("agent files: symlinks and script", () => {
     const url = (which: string) => `${base}/requests/${ID}/items/${i.id}/files/${which}`;
     const evidence = await fetch(url("evidence"));
     assert.equal(evidence.status, 200);
-    assert.match(evidence.headers.get("content-security-policy")!, /^sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; /);
+    assert.match(evidence.headers.get("content-security-policy")!, /^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; /);
     assert.equal((await fetch(url("reproduction"))).status, 404, "symlink out of the worktree");
     rmSync(wt, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
