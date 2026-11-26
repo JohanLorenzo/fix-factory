@@ -574,9 +574,10 @@
     if (area.value.trim()) area.form.requestSubmit();
   });
 
-  // The landed list eases a row's lines open or closed only as the pointer enters or leaves it.
+  // The landed list, and the finished requests, ease a row's lines open or closed only as the pointer enters or leaves
+  // them.
   function easeLanded(event) {
-    var list = event.target.closest && event.target.closest(".compact-rows");
+    var list = event.target.closest && event.target.closest(".compact-rows, #section-finished");
     if (!list || list.contains(event.relatedTarget)) return;
     list.classList.add("easing");
     clearTimeout(list.easingTimer);
