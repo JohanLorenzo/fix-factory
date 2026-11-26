@@ -6,6 +6,7 @@ import { summary } from "./summary.ts";
 test("parses bug, reviewers and revision", () => {
   assert.equal(parseBug("Bug 1234567 - Fix it, r=a."), 1234567);
   assert.equal(parseBug("Bug XXXXXXX - Fix it, r=a."), null);
+  assert.equal(parseBug("Bug 0000000 - Fix it, r=a."), null, "the zeros some agents write for the placeholder");
   assert.equal(parseBug("WIP - Fix it"), null);
   assert.deepEqual(parseReviewers("Bug 1 - Fix it, r=mconley,#home-newtab-reviewers."), ["mconley", "#home-newtab-reviewers"]);
   assert.deepEqual(parseReviewers("Bug 1 - Fix it, r?foo!,bar."), ["foo", "bar"]);

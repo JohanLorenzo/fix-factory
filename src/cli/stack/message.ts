@@ -1,13 +1,14 @@
 // Commit message parsing and editing.
 
-export const PLACEHOLDER_RE = /\bBug X{3,}\b/i;
+// "Bug XXXXXXX", or the zeros some agents write for it.
+export const PLACEHOLDER_RE = /\bBug (?:X{3,}|0{3,})\b/i;
 const REVISION_RE = /^Differential Revision: (https?:\/\/\S+\/D(\d+))\s*$/m;
 export const TITLE_FORMAT_RE = /^Bug \d+ - \S.*, r=[^\s,]+(,[^\s,]+)*\.$/;
 
-// The bug number in the title; null for "Bug XXXXXXX" or no bug at all.
+// The bug number in the title; null for "Bug XXXXXXX" (or "Bug 0000000") or no bug at all.
 export function parseBug(title: string): number | null {
   const m = /^Bug (\d+)\b/i.exec(title.trim());
-  return m ? Number(m[1]) : null;
+  return m && Number(m[1]) !== 0 ? Number(m[1]) : null;
 }
 
 // Reviewers from "r=a,#group." (also "r?"), in order. Blocking markers ("!") are dropped.
