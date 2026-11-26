@@ -448,8 +448,10 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
         const from = n.key.startsWith("follow-up-bug:") && n.item === item ? input.state.jobs[n.key.split(":")[1]] : undefined;
         if (from?.name === "investigate-and-fix" && from.job !== job.job) ev("user-done", { key: n.key });
       }
+      // Suggested again after your message (about it, say): what its author answered you goes with it.
+      const answer = job.purpose.reason === "continue" && r.summary ? ` Its author answered you: ${r.summary}` : "";
       r.followUpBugs?.forEach(({ unrelatedBecause, ...draft }, i) =>
-        ev("needs-user", { key: `follow-up-bug:${job.job}:${i}`, action: "File the follow-up bug its author suggests", detail: `${draft.summary} (${draft.product} :: ${draft.component}). Unrelated to this failure: ${unrelatedBecause}`.slice(0, 600), item, bugDraft: draft }),
+        ev("needs-user", { key: `follow-up-bug:${job.job}:${i}`, action: "File the follow-up bug its author suggests", detail: `${`${draft.summary} (${draft.product} :: ${draft.component}). Unrelated to this failure: ${unrelatedBecause}`.slice(0, 600)}${answer.slice(0, 800)}`, item, bugDraft: draft }),
       );
       // One failure's fix is on one bug: a commit added after its first one had a bug doesn't get a bug of its own, unless
       // its draft says why it's a fix of its own (separateBecause: you asked for it in a new bug, say). A first commit

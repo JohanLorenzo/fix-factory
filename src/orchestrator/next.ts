@@ -2615,14 +2615,22 @@ class Planner {
         // and is still flagged, comes to you on its item's row, where you can tell it what to do, close it or dismiss it.
         const asked = this.view.jobs.filter((j) => j.item === item && j.purpose.key.startsWith(`author:${item}${this.itemEpoch(item)}:stack-review:`) && j.end).length;
         if (asked >= STACK_REVIEW_ROUNDS || this.view.byKey.get(key)?.some((j) => j.end)) {
-          this.raise(flag, { action: asked >= STACK_REVIEW_ROUNDS ? `The stack review still flags its patch after ${asked} rounds with its author` : "The stack review still flags its patch after its author's answer", detail: lines.join("\n").slice(0, 1000), job: review.job, item });
+          // What its author said to it, with the finding: you decide between them.
+          const answered = this.view.byKey.get(key)?.findLast(succeeded) ?? this.view.jobs.findLast((j) => j.item === item && j.purpose.key.startsWith(`author:${item}${this.itemEpoch(item)}:stack-review:`) && succeeded(j));
+          const said = answered && (this.rep<{ summary?: string }>(answered).summary ?? "").trim();
+          this.raise(flag, {
+            action: asked >= STACK_REVIEW_ROUNDS ? `The stack review still flags its patch after ${asked} rounds with its author` : "The stack review still flags its patch after its author's answer",
+            detail: `${lines.join("\n").slice(0, 700)}${said ? `\nIts author answered: ${said.slice(0, 600)}` : ""}`,
+            job: review.job,
+            item,
+          });
           continue;
         }
         this.resumeAuthor(
           item,
           key,
           "stack review",
-          `The review of the whole stack found problems with your patch:\n${lines.join("\n")}\n\nAddress them by amending your commit. If another patch of the stack already does what yours does, drop your commits and report "left as-is", with that commit's sha in \`coveredBy\`. Then end with the JSON report again.`,
+          `The review of the whole stack found problems with your patch:\n${lines.join("\n")}\n\nIt reviewed the stack's copy of your patch (branch ${info.branch}), which differs from your commit where a conflict with a patch under it was resolved: compare them (\`git log -p ${this.config.baseRef}..${info.branch}\`). Address them by amending your commit; a finding only in the stack's copy, say so in your summary. If another patch of the stack already does what yours does, drop your commits and report "left as-is", with that commit's sha in \`coveredBy\`. Then end with the JSON report again.`,
         );
       }
       if (waiting) return;
