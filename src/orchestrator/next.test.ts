@@ -1103,7 +1103,7 @@ describe("4. investigate and fix", () => {
       sc.settle();
       assert.equal(sc.state().items["i-test-a"].state, "reviewed");
       // You ask for a new message (or the factory for a bug): the author rewords its commit.
-      const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "shorter message" }, "investigating");
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "shorter message" }, "investigating");
       assert.ok(plan && plan !== "busy");
       plan.purpose.key = "author:i-test-a:continue:c-1";
       sc.startJob(plan);
@@ -1204,7 +1204,7 @@ describe("4. investigate and fix", () => {
     }
     assert.equal(sc.state().items["i-test-a"].state, "reviewed");
     // What continue does (commands.ts): the author resumed with reason "continue".
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "keep the wait" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "keep the wait" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = author = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
@@ -1220,7 +1220,7 @@ describe("4. investigate and fix", () => {
     sc.settle();
     sc.complete(`import:${job}`, { output: imported(sha("1"), "Bug XXXXXXX - Fix test_a, r=smaug.", ["a/test_a.js"]) });
     assert.deepEqual(sc.state().patches["p-test-a"].deps.map((d) => d.needs), ["D123", "D456"]);
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
@@ -1233,7 +1233,7 @@ describe("4. investigate and fix", () => {
     investigating(sc, "i-test-a");
     sc.complete("author:i-test-a:initial", { report: fixed([sha("1")]) });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "fix the leak instead" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "fix the leak instead" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
@@ -1274,6 +1274,7 @@ describe("4. investigate and fix", () => {
     command(sc, { cmd: "continue", item: "i-test-a", text: "Reword the comment." });
     const again = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("author:i-test-a:continue:"))!;
     assert.notEqual(again.job, asked.job);
+    assert.match(sc.plan(again.purpose.key).agent!.message!, /^You asked the user:\n\nDo you want the harness refactor\? 6 of its 89 callers finish late\.\n\nThey let your patch go ahead as it was: that's decided, don't ask it again\./, "told, so it doesn't ask it in other words");
     sc.complete(again.purpose.key, { report: fixed([sha("2")], { question: "Do you want the harness refactor? 6 of its 89 callers finish late." }) });
     assert.deepEqual(flags(), [], "you went ahead without it");
   });
@@ -1351,7 +1352,7 @@ describe("4. investigate and fix", () => {
   function asking(sc: Scenario): { job: string; planKey: string } {
     sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "push it on linux" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "push it on linux" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
@@ -1443,7 +1444,7 @@ describe("4. investigate and fix", () => {
     investigating(sc, "i-test-a");
     sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "push only the fix on media-nogpu" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "push only the fix on media-nogpu" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:comment:c-2";
     sc.startJob(plan);
@@ -1459,7 +1460,7 @@ describe("4. investigate and fix", () => {
     investigating(sc, "i-test-a");
     sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "push it on linux" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "push it on linux" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
@@ -1493,7 +1494,7 @@ describe("4. investigate and fix", () => {
     investigating(sc, "i-test-a");
     const { planKey } = asking(sc);
     // Told something else before its push was planned: that later run asks for nothing.
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "drop the push, keep the wait" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "drop the push, keep the wait" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-9";
     sc.startJob(plan);
@@ -1521,7 +1522,7 @@ describe("4. investigate and fix", () => {
     investigating(sc, "i-test-a");
     sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "log it on try" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "log it on try" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-3";
     sc.startJob(plan);
@@ -1564,7 +1565,7 @@ describe("4. investigate and fix", () => {
     sc.settle();
     sc.complete(`import:${second}`, { output: imported(sha("1"), "Bug 1 - Fix", ["a/test_a.js"], 1) });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "run it on a display" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "run it on a display" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
@@ -2207,7 +2208,7 @@ describe("4. author reports", () => {
     const first = sc.complete("author:i-test-a:initial", { report: fixed([sha("1"), sha("2")]) });
     sc.settle();
     drive(first, two(sha("1"), sha("2"), "pa", "pb"));
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "longer timeout" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "longer timeout" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-3";
     sc.startJob(plan);
@@ -4312,7 +4313,7 @@ describe("10. an answer after submission adding a commit", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "fix the race too" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "fix the race too" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-7";
     sc.startJob(plan);
@@ -4324,7 +4325,7 @@ describe("10. an answer after submission adding a commit", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "and fail fast, in a new bug" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "and fail fast, in a new bug" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-7";
     sc.startJob(plan);
@@ -4336,7 +4337,7 @@ describe("10. an answer after submission adding a commit", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "is the backout yours?" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "is the backout yours?" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-7";
     sc.startJob(plan);
@@ -4348,7 +4349,7 @@ describe("10. an answer after submission adding a commit", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "backout", { message: "is the backout yours?" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "backout", { message: "is the backout yours?" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:backout:c-8";
     sc.startJob(plan);
@@ -4427,7 +4428,7 @@ describe("9. a try push of a submitted stack", () => {
     sc.add({ type: "try-finished", request: ID, push: "root-abcd-1", result: "failures", summary: "1 failure" });
     sc.now += 60_000;
     const run = (reason: string, key: string, commits: string[]) => {
-      const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", reason, { message: "m" }, "investigating");
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", reason, { message: "m" }, "investigating");
       assert.ok(plan && plan !== "busy");
       plan.purpose.key = key;
       sc.startJob(plan);
@@ -4451,7 +4452,7 @@ describe("9. a try push of a submitted stack", () => {
     sc.add({ type: "try-planned", request: ID, push: "root-abcd-1", purpose: "p", command: ["./mach", "try"], taskCount: 1 });
     sc.add({ type: "try-pushed", request: ID, push: "root-abcd-1", rev: "fed", url: "u" });
     sc.add({ type: "try-finished", request: ID, push: "root-abcd-1", result: "failures", summary: "1 failure" });
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "try", { message: "fix it" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "try", { message: "fix it" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:try:root-abcd-1";
     sc.startJob(plan);
@@ -4468,7 +4469,7 @@ describe("9. a try push of a submitted stack", () => {
     sc.add({ type: "try-planned", request: ID, push: "root-abcd-1", purpose: "p", command: ["./mach", "try"], taskCount: 1 });
     sc.add({ type: "try-pushed", request: ID, push: "root-abcd-1", rev: "fed", url: "u" });
     sc.add({ type: "try-finished", request: ID, push: "root-abcd-1", result: "failures", summary: "1 failure" });
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "try", { message: "fix it" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "try", { message: "fix it" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:try:root-abcd-1";
     sc.startJob(plan);
@@ -4713,7 +4714,7 @@ describe("9. a try push of a submitted stack", () => {
 
   it("an author told of a push's failure that isn't its own keeps its submitted patch waiting for review", () => {
     const sc = inReview();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "try", { message: "Try push fed found these failures" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "try", { message: "Try push fed found these failures" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:try:x";
     sc.startJob(plan);
@@ -5064,7 +5065,7 @@ describe("9. review comments", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "push it" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "push it" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-9";
     sc.startJob(plan);
@@ -5166,7 +5167,7 @@ describe("9. review comments", () => {
     assert.equal(flag.detail, "Leaky helper (Core :: DOM). Unrelated to this failure: another test's helper");
     assert.equal(flag.bugDraft?.summary, "Leaky helper");
     // A later run of its author, its fix changed, no longer suggests it: the draft goes.
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-1";
     sc.startJob(plan);
@@ -5386,7 +5387,7 @@ describe("9. changes after submission", () => {
     let sc: Scenario;
     const key = `author:i-test-a:${reason.replace(/\s+/g, "-")}:c-1`;
     const start = () => {
-      const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", reason, { message: "m" }, "investigating");
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", reason, { message: "m" }, "investigating");
       assert.ok(plan && plan !== "busy");
       plan.purpose.key = key;
       sc.startJob(plan);
@@ -5436,7 +5437,7 @@ describe("9. changes after submission", () => {
       const imp = sc.view().byKey.get(`import:${first}`)![0].job;
       sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
       // Your review comment's run.
-      const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
       assert.ok(plan && plan !== "busy");
       plan.purpose.key = "author:i-test-a:comment:c-1";
       // Or a reviewer's comments, addressed.
@@ -5471,7 +5472,7 @@ describe("9. changes after submission", () => {
       const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
       const imp = sc.view().byKey.get(`import:${first}`)![0].job;
       sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
-      const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
       assert.ok(plan && plan !== "busy");
       plan.purpose.key = "author:i-test-a:comment:c-1";
       sc.startJob(plan);
@@ -5507,7 +5508,7 @@ describe("9. changes after submission", () => {
     const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
     const imp = sc.view().byKey.get(`import:${first}`)![0].job;
     sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:comment:c-1";
     sc.startJob(plan);
@@ -5547,7 +5548,7 @@ describe("9. changes after submission", () => {
     sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "pushed" }))));
     assert.equal(sc.state().patches["p-test-a"].revision, undefined);
     // Its fix for what that push found.
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "try", { message: "m" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "try", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = `author:i-test-a:try:${verify.id}`;
     sc.startJob(plan);
@@ -5568,7 +5569,7 @@ describe("9. changes after submission", () => {
     const run = (n: number, code: string, review?: object, key = `author:i-test-a:continue:c-${n}`) => {
       sc.now += 60_000;
       if (!sc.view().byKey.has(key)) {
-        const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
+        const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
         assert.ok(plan && plan !== "busy");
         plan.purpose.key = key;
         sc.startJob(plan);
@@ -5626,7 +5627,7 @@ describe("9. changes after submission", () => {
     const review = sc.state().patches["p-test-a"].review!;
     sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...review, diff: { id: 2, commit: sha("8"), created: new Date(sc.now).toISOString() } });
     sc.settle();
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-2";
     sc.startJob(plan);
@@ -5666,7 +5667,7 @@ describe("9. changes after submission", () => {
     sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...review, diff: { id: 2, commit: sha("8"), created: new Date(sc.now).toISOString() } });
     sc.settle();
     // Its author changes it again.
-    const plan = resumeAuthorPlan(ID, sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
     plan.purpose.key = "author:i-test-a:continue:c-2";
     sc.startJob(plan);

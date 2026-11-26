@@ -476,7 +476,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           if (reorg && s.stacks[reorg]) s.stacks[reorg].submittedOrder = [...s.stacks[reorg].order];
           // A question you dismissed: its patch goes ahead, and the same question from a later run of its author isn't asked again.
           const asked = e.dismissed && e.key.startsWith("question:") ? s.needsUser.find((n) => n.key === e.key) : undefined;
-          if (asked?.item) s.wentAhead[asked.item] = [...(s.wentAhead[asked.item] ?? []), firstLine(asked.detail)];
+          if (asked?.item) s.wentAhead[asked.item] = [...(s.wentAhead[asked.item] ?? []), asked.detail];
           s.needsUser = s.needsUser.filter((n) => n.key !== e.key);
           refused = refused.filter((x) => x.key !== e.key);
           if (e.text !== undefined) s.answers[e.key] = e.text;

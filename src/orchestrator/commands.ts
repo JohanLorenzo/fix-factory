@@ -68,7 +68,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
   // The key of the author run that answers it: the one resumed, or the one running, which gets it in its inbox.
   let answeredBy = "";
   const resume = (item: ItemId, reason: string, message: string): string | undefined => {
-    const plan = resumeAuthorPlan(s!.id, view!, item, reason, { message }, "investigating");
+    const plan = resumeAuthorPlan(s!, view!, item, reason, { message }, "investigating");
     if (plan === undefined) return `${itemName(item)} has no author session to resume`;
     if (plan === "busy") {
       const running = authorJobsOf(view!, item).at(-1);

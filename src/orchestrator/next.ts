@@ -368,25 +368,28 @@ export function freshAuthorPlan(s: RequestState, view: View, stateDir: string, i
 }
 
 export function resumeAuthorPlan(
-  request: string,
+  s: RequestState,
   view: View,
   item: ItemId,
   reason: string,
   input: { message: string } | { prompt: string; vars: Record<string, string | number> },
   state: ItemState,
 ): JobPlan | "busy" | undefined {
+  const request = s.id;
   const jobs = authorJobsOf(view, item);
   const session = jobs.filter((j) => j.purpose.reason === "initial" || j.purpose.reason === "start").at(-1);
   if (!session?.sessionId) return undefined;
   if (jobs.at(-1)!.end === undefined) return "busy";
-  const fromPrompt = "prompt" in input;
+  // The questions you went ahead without answering: decided, not to be asked again in other words.
+  const decided = (s.wentAhead[item] ?? []).map((q) => `You asked the user:\n\n${q}\n\nThey let your patch go ahead as it was: that's decided, don't ask it again.\n\n`).join("");
+  const told = "prompt" in input ? { vars: { ...input.vars, decided } } : { message: `${decided}${input.message}` };
   return {
     purpose: { key: "", what: "author", item, reason },
     kind: "agent",
-    name: fromPrompt ? input.prompt : session.name,
+    name: "prompt" in input ? input.prompt : session.name,
     item,
     cwd: session.cwd,
-    agent: { sessionId: session.sessionId, resume: true, ...(fromPrompt ? { vars: input.vars } : { message: input.message }) },
+    agent: { sessionId: session.sessionId, resume: true, ...told },
     startEvents: [{ type: "item-state", request, item, state, detail: reason }],
   };
 }
@@ -1571,7 +1574,7 @@ class Planner {
       const list = revs.map((p) => `D${p.revision} (https://phabricator.services.mozilla.com/D${p.revision})`).join(", ");
       message = `Your patch is on Phabricator as ${list}: read its reviews with the read-phabricator-comments skill. Your own commit doesn't carry its Differential Revision line; the factory keeps it in the stack.\n\n${message}`;
     }
-    const plan = resumeAuthorPlan(this.s.id, this.view, item, reason, { message }, state);
+    const plan = resumeAuthorPlan(this.s, this.view, item, reason, { message }, state);
     return plan === "busy" || plan === undefined ? undefined : this.want(key, () => plan);
   }
 
@@ -4086,7 +4089,7 @@ class Planner {
         }
         // Its worktree freed while it waited for review comes back first.
         if (this.restoreWorktree(item)) continue;
-        const plan = resumeAuthorPlan(this.s.id, this.view, item, "review comments", { prompt: "address-review", vars: { revision: `D${p.revision}`, commentsFile: file } }, "addressing review comments");
+        const plan = resumeAuthorPlan(this.s, this.view, item, "review comments", { prompt: "address-review", vars: { revision: `D${p.revision}`, commentsFile: file } }, "addressing review comments");
         if (plan === undefined || plan === "busy") continue;
         plan.purpose.patch = p.id;
         plan.purpose.comments = act.map((c) => c.id);

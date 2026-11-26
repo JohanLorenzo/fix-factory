@@ -521,7 +521,7 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       }
       // A decision it leaves to you: answered on its group's row, which resumes it.
       // Not one you already let its patch go ahead without answering.
-      if (r.question && !(input.state.wentAhead?.[item] ?? []).includes(firstLine(r.question))) ev("needs-user", { key: `question:${job.job}`, action: "Its author asks you", detail: r.question.slice(0, 1500), job: job.job, item });
+      if (r.question && !(input.state.wentAhead?.[item] ?? []).some((q) => firstLine(q) === firstLine(r.question!))) ev("needs-user", { key: `question:${job.job}`, action: "Its author asks you", detail: r.question.slice(0, 1500), job: job.job, item });
       if (reported !== "fix verified locally") return;
       const patch = patchAt(input.state, item, undefined, Math.max(0, r.commits.length - 1));
       // Each report says what its commits need now: what an earlier one said and this one doesn't is gone.

@@ -575,7 +575,7 @@ export interface RequestState {
   reopened: Record<PatchId, Iso>; // when its revision went from closed (landed) back to open: a backout
   landedAt: Record<PatchId, Iso>; // when a poll first saw its revision closed (landed), until a backout reopens it
   answers: Record<string, string>; // what you said with your answer to a ⚑, by its key (take-it: what its author should do)
-  wentAhead: Record<ItemId, string[]>; // the questions its author asked that you dismissed ("go ahead with its patch"), by their first line
+  wentAhead: Record<ItemId, string[]>; // the questions its author asked that you dismissed ("go ahead with its patch")
   followUps: string[]; // "<push> <item>": failures you left as follow-ups, which neither go to its author nor hold its patch back
   // Your messages to running agents, with when each got it; one it never got (its run ended first) resumes its session.
   agentMessages: { msg: string; item: ItemId; job: JobId; session: string; text: string; t: Iso; delivered?: Iso }[];
