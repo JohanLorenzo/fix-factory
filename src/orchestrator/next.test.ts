@@ -4861,7 +4861,8 @@ describe("9. a try push of a submitted stack", () => {
     const sc = inReview();
     const sent = sc.state().patches["p-test-a"].sentSha!;
     sc.complete("poll:0", { output: polled("needs-review", [], "pending").map((x) => ({ ...x, diff: { id: 9, commit: "75fcba685a34f24f98e8cad94c4ea933680747f6", created: "2026-01-01T00:00:00.000Z" } })) });
-    const inter = sc.settle().find((k) => k.startsWith("interdiff:p-test-a:phab-"));
+    const started = sc.settle();
+    const inter = started.find((k) => k.startsWith("interdiff:p-test-a:phab-"));
     if (inter) assert.equal(sc.plan(inter).cli!.args.at(-2), sent);
   });
 
@@ -5687,6 +5688,26 @@ describe("9. changes after submission", () => {
     const inter = `interdiff:p-test-a:${again}:${sha("8").slice(0, 12)}:msg`;
     assert.deepEqual(sc.settle(), [inter]);
     assert.deepEqual(sc.plan(inter).cli?.args.slice(-2), [sha("8"), sha("a")]);
+  });
+
+  it("a patch whose author asks you something before its answer to its review goes on shows that answer's interdiff, asking no resubmit yet", () => {
+    const sc = inReview();
+    const [d100, d101] = polled("needs-review", [], "pending");
+    sc.complete("poll:0", { output: [d100, { ...d101, diff: { id: 1, commit: sc.state().patches["p-test-a"].sha, created: "2026-10-15T09:00:00.000Z" } }] });
+    sc.settle();
+    const a = sc.state().patches["p-test-a"];
+    // Its answer imported; its author then asks you something.
+    sc.add({ type: "patch", request: ID, patch: a.id, item: a.item, sha: sha("7"), worktree: `/wt/${ID}-i-test-a`, title: a.title, bug: a.bug, revision: a.revision });
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "fix verified locally" });
+    sc.add({ type: "needs-user", request: ID, key: "question:j-q", action: "Its author asks you", detail: "Land as is?", item: "i-test-a", job: "j-q" });
+    const started = sc.settle();
+    const inter = started.find((k) => k.startsWith("interdiff:p-test-a:phab-"));
+    assert.ok(inter, "its interdiff against what Phabricator has");
+    assert.equal(sc.plan(inter).cli?.args.at(-1), sha("7"));
+    sc.complete(inter, { output: { diff: "-a\n+b\n", method: "same-parent" } });
+    sc.settle();
+    assert.ok(sc.state().patches["p-test-a"].interdiffFile, "on its row");
+    assert.ok(!sc.open().some((k) => k.startsWith("resubmit:")), "your answer first");
   });
 
   it("an author run that started before the submission is neither rewritten nor resubmitted", () => {

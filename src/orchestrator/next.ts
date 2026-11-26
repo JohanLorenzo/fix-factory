@@ -4024,17 +4024,21 @@ class Planner {
       if (n.patch !== undefined && /^(resubmit|reply):/.test(n.key) && this.s.patches[n.patch]?.review?.status === "published") this.clear(n.key);
     }
     // A patch whose code differs from what Phabricator has needs resubmitting, whatever happened to its flags: a
-    // waiting patch gets one once that interdiff shows a change.
+    // waiting patch gets one once that interdiff shows a change. One whose author asks you something first has its
+    // interdiff on its row too: its answer to its review waits there for yours, which you may want to read first.
     for (const p of revisions) {
       const st = Object.values(this.s.stacks).find((x) => x.order.includes(p.id));
       const base = this.phabBase(p);
       const item = p.item ? this.s.items[p.item] : undefined;
-      if (!st || !base || base === p.sha || item?.state !== "waiting for review" || p.review?.status === "published") continue;
-      if (this.s.needsUser.some((n) => n.patch === p.id && (n.key.startsWith("resubmit:") || n.key.startsWith("reply:")))) continue;
+      if (!st || !base || base === p.sha || p.review?.status === "published") continue;
+      const waiting = item?.state === "waiting for review";
+      if (!waiting && !this.s.needsUser.some((n) => n.item === p.item && (n.key.startsWith("question:") || n.key.startsWith("disagrees:")))) continue;
+      if (waiting && this.s.needsUser.some((n) => n.patch === p.id && (n.key.startsWith("resubmit:") || n.key.startsWith("reply:")))) continue;
       // By its diff's commit: a rewrite that changed only its message or its sha doesn't make it again.
       const inter = this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${(p.diffSha ?? p.sha).slice(0, 12)}`, () =>
         this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
       );
+      if (!waiting) continue;
       // You dismissed asking to resubmit that same change: not asked again until it changes (a rebase doesn't).
       const dismissed = Math.max(0, ...[...this.view.dismissed].filter(([k]) => k.startsWith("resubmit:") && this.view.flagPatch.get(k) === p.id).map(([, t]) => t));
       const seen = this.view.jobs.filter((j) => j.purpose.what === "interdiff" && j.purpose.patch === p.id && succeeded(j) && j.end!.at <= dismissed).at(-1);

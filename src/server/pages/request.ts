@@ -1190,7 +1190,8 @@ function reviewBox(r: RequestState, p: PatchView, interdiff: string | undefined)
   // Thanks, apologies: nothing to answer.
   const shown = comments.filter((c) => c.author !== p.review?.author && c.kind !== "none" && (!c.done || drafts.has(c.id)) && !isAnswered(p, c));
   // An empty interdiff (from before they stopped being recorded): nothing changed.
-  const changed = p.interdiffFile !== undefined && interdiff?.trim() !== "";
+  // One Phabricator has (resubmitted since): nothing left to look at.
+  const changed = p.interdiffFile !== undefined && interdiff?.trim() !== "" && p.review?.diff?.commit !== p.sha;
   if (!changed && !shown.length) {
     return null;
   }
