@@ -1,6 +1,7 @@
 // Starts planned jobs and records finished ones. The side-effecting half of the orchestrator:
 // writes the plan's files, renders prompts, starts the detached job, and turns its output into
 // events (src/orchestrator/handlers.ts says what they mean).
+import { makeBuildSlots } from "../agents/build-slots.ts";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -75,6 +76,7 @@ export function startPlan(deps: RunnerDeps, request: string, planned: JobPlan): 
     const schema = readFileSync(join(deps.factoryRoot, "schemas", `${plan.name}.json`), "utf8");
     // Its report is checked against the schema it was given, even if schemas/ changes meanwhile.
     jobFiles["schema.json"] = schema;
+    makeBuildSlots(config.stateDir, config.maxBuilds);
     cmd = buildAgentCommand(config, plan.agent.resume ? { model, schema, resume: plan.agent.sessionId } : { model, schema, sessionId: plan.agent.sessionId });
   } else if (plan.cli) {
     cmd = [...deps.cliCommand(plan.cli.tool), ...plan.cli.args];

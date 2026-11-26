@@ -51,13 +51,22 @@ export type AgentCommandOptions = {
 const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 // No AI attribution in their commits and PRs (the commit-message skill's rule, checked by lint-text's noAiAttribution),
 // whatever your own settings say: attribution for this version, includeCoAuthoredBy for older ones.
-const agentSettings = (stateDir: string) =>
+const agentSettings = (stateDir: string, buildSlots: number) =>
   JSON.stringify({
     includeCoAuthoredBy: false,
     attribution: { commit: "", pr: "" },
     env: { BASH_DEFAULT_TIMEOUT_MS: "7200000", BASH_MAX_TIMEOUT_MS: "7200000", SSH_AUTH_SOCK: "", CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1" },
     hooks: {
-      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: [process.execPath, join(import.meta.dirname, "no-push.ts"), stateDir].map(shellQuote).join(" ") }] }],
+      PreToolUse: [
+        {
+          matcher: "Bash",
+          hooks: [
+            { type: "command", command: [process.execPath, join(import.meta.dirname, "no-push.ts"), stateDir].map(shellQuote).join(" ") },
+            // A native build waits for one of maxBuilds slots (build-slots.ts): several at once run the machine out of memory.
+            { type: "command", command: [process.execPath, join(import.meta.dirname, "build-slots.ts"), "hook", stateDir, String(buildSlots)].map(shellQuote).join(" ") },
+          ],
+        },
+      ],
       SessionStart: [{ hooks: [{ type: "command", command: `echo ${shellQuote(`export PATH=${shellQuote(toolsBin(stateDir))}:"$PATH"`)} >> "$CLAUDE_ENV_FILE"` }] }],
       // Your messages to it while it runs (inbox.ts): after each tool call.
       PostToolUse: [{ hooks: [{ type: "command", command: [process.execPath, join(import.meta.dirname, "inbox.ts"), stateDir].map(shellQuote).join(" ") }] }],
@@ -68,7 +77,7 @@ const agentSettings = (stateDir: string) =>
 // the factory, as a plugin: agents need none from ~/.claude/skills. Claude Code lists them as fix-factory:<skill>.
 export const AGENT_PLUGIN_DIR = join(import.meta.dirname, "..", "..", "agent-plugin");
 
-export function buildAgentCommand(config: Pick<FactoryConfig, "claudeCommand" | "stateDir">, opts: AgentCommandOptions): string[] {
+export function buildAgentCommand(config: Pick<FactoryConfig, "claudeCommand" | "stateDir" | "maxBuilds">, opts: AgentCommandOptions): string[] {
   const schema = typeof opts.schema === "string" ? opts.schema : JSON.stringify(opts.schema);
   const session = opts.resume !== undefined ? ["--resume", opts.resume] : ["--session-id", opts.sessionId];
   return [
@@ -85,7 +94,7 @@ export function buildAgentCommand(config: Pick<FactoryConfig, "claudeCommand" | 
     "--plugin-dir",
     AGENT_PLUGIN_DIR,
     "--settings",
-    agentSettings(config.stateDir),
+    agentSettings(config.stateDir, config.maxBuilds),
   ];
 }
 

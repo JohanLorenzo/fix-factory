@@ -37,6 +37,7 @@ import { log, runCli, UsageError } from "../lib/cli.ts";
 import { netLog } from "../lib/netlog.ts";
 import { exec, execOk } from "../lib/exec.ts";
 import { loadConfig } from "../config.ts";
+import { makeBuildSlots } from "../agents/build-slots.ts";
 
 // artifact: opt artifact build; debug: debug artifact build; opt, full: opt and debug builds compiled locally (native
 // code changes); none: no build (a stack's worktree: git only).
@@ -176,7 +177,7 @@ export async function fetchRemoteBase(repo: string, base: string): Promise<void>
 }
 
 
-export async function create(name: string, opts: { base?: string; build: BuildKind; repo: string; worktreesDir: string; objdirsDir?: string; notes?: string; keepFailedBuild?: boolean }) {
+export async function create(name: string, opts: { base?: string; build: BuildKind; repo: string; worktreesDir: string; objdirsDir?: string; notes?: string; keepFailedBuild?: boolean; buildSlots?: { stateDir: string; slots: number } }) {
   validateName(name);
   const { repo } = opts;
   if (!existsSync(join(repo, "mach"))) throw new Error(`${repo} is not a Firefox checkout`);
@@ -255,7 +256,11 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
   // An inherited MOZCONFIG would win over the worktree's own mozconfig.
   const env = { ...process.env, MOZCONFIG: mozconfigPath };
   log(`./mach build (${flavor(opts.build)})`);
-  const buildStatus = await run(BUILD_COMMAND, dest, env, 2);
+  // A compiled build takes one of the native build slots agents' builds take too (build-slots.ts).
+  const compiled = opts.build === "opt" || opts.build === "full";
+  const command = compiled && opts.buildSlots ? [process.execPath, join(import.meta.dirname, "..", "agents", "build-slots.ts"), "run", opts.buildSlots.stateDir, String(opts.buildSlots.slots), BUILD_COMMAND.join(" ")] : BUILD_COMMAND;
+  if (compiled && opts.buildSlots) makeBuildSlots(opts.buildSlots.stateDir, opts.buildSlots.slots);
+  const buildStatus = await run(command, dest, env, 2);
   if (buildStatus !== 0 && opts.keepFailedBuild) {
     return { name, path: dest, branch: name, base, build: opts.build, mozconfig: mozconfigPath, objdir, buildFailed: `./mach build exited with ${buildStatus}` };
   }
@@ -389,7 +394,7 @@ async function main() {
           throw new UsageError(`usage: create <name> [--base <ref>] --build ${BUILD_KINDS.join("|")} [--notes <dir>] [--keep-failed-build]`);
         }
         const config = loadConfig();
-        return create(args[0], { base: values.base as string | undefined, build, repo: config.firefoxRepo, worktreesDir: config.worktreesDir, ...(config.objdirsDir ? { objdirsDir: config.objdirsDir } : {}), notes: values.notes as string | undefined, keepFailedBuild: values["keep-failed-build"] === true });
+        return create(args[0], { base: values.base as string | undefined, build, repo: config.firefoxRepo, worktreesDir: config.worktreesDir, ...(config.objdirsDir ? { objdirsDir: config.objdirsDir } : {}), notes: values.notes as string | undefined, keepFailedBuild: values["keep-failed-build"] === true, buildSlots: { stateDir: config.stateDir, slots: config.maxBuilds } });
       },
       remove: async (args) => {
         if (args.length !== 1) throw new UsageError("usage: remove <name>");

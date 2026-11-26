@@ -44,7 +44,7 @@ test("renderPrompt lists every missing variable", () => {
 
 test("buildAgentCommand with a new session", () => {
   const schema = { type: "object" };
-  const cmd = buildAgentCommand({ claudeCommand: ["mozsb", "claude"], stateDir: "/state" }, { model: "opus", schema, sessionId: "s1" });
+  const cmd = buildAgentCommand({ claudeCommand: ["mozsb", "claude"], stateDir: "/state", maxBuilds: 3 }, { model: "opus", schema, sessionId: "s1" });
   assert.deepEqual(cmd.slice(0, -1), [
     "mozsb", "claude", "-p", "--output-format", "stream-json", "--verbose",
     "--session-id", "s1", "--model", "opus", "--json-schema", '{"type":"object"}',
@@ -62,12 +62,14 @@ test("buildAgentCommand with a new session", () => {
   const [hook] = settings.hooks.PreToolUse;
   assert.equal(hook.matcher, "Bash");
   assert.match(hook.hooks[0].command, /^'\S+node\S*' '\S+\/src\/agents\/no-push\.ts' '\/state'$/);
-  const spaced = JSON.parse(buildAgentCommand({ claudeCommand: ["claude"], stateDir: "/my state/it's" }, { model: "opus", schema, sessionId: "s1" }).at(-1)!);
+  // Then build-slots.ts: a native build waits for one of maxBuilds slots.
+  assert.match(hook.hooks[1].command, /^'\S+node\S*' '\S+\/src\/agents\/build-slots\.ts' 'hook' '\/state' '3'$/);
+  const spaced = JSON.parse(buildAgentCommand({ claudeCommand: ["claude"], stateDir: "/my state/it's", maxBuilds: 3 }, { model: "opus", schema, sessionId: "s1" }).at(-1)!);
   assert.match(spaced.hooks.PreToolUse[0].hooks[0].command, / '\/my state\/it'\\''s'$/);
 });
 
 test("buildAgentCommand resuming a session", () => {
-  const cmd = buildAgentCommand({ claudeCommand: ["claude"], stateDir: "/state" }, { model: "haiku", schema: '{"type":"object"}', resume: "s1" });
+  const cmd = buildAgentCommand({ claudeCommand: ["claude"], stateDir: "/state", maxBuilds: 3 }, { model: "haiku", schema: '{"type":"object"}', resume: "s1" });
   assert.deepEqual(cmd.slice(4, 7), ["--verbose", "--resume", "s1"]);
   assert.ok(!cmd.includes("--session-id"));
   assert.equal(cmd[cmd.indexOf("--json-schema") + 1], '{"type":"object"}');
