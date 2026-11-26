@@ -142,11 +142,12 @@ export function selectArtifacts(listing: Artifact[]): { name: string; kind: Arti
 }
 
 // Downloads to a temporary name first, so an interrupted fetch never leaves a file that a rerun
-// would skip as already downloaded.
+// would skip as already downloaded. Its own name: several requests fetch the same task's artifacts into the shared
+// cache at once, and the rename of one would take another's file away.
 async function download(url: string, dest: string, fetchImpl: Fetch): Promise<{ ok: true } | { ok: false; status: number }> {
   const res = await fetchImpl(url, { redirect: "follow" });
   if (!res.ok || !res.body) return { ok: false, status: res.status };
-  const tmp = `${dest}.part`;
+  const tmp = `${dest}.${process.pid}-${Math.random().toString(36).slice(2, 8)}.part`;
   try {
     await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(tmp));
     renameSync(tmp, dest);
