@@ -1827,5 +1827,5 @@ function revisable(r: RequestState, p: PushView): boolean {
 // The agent that planned it gets what you write, in its session, and plans what replaces it.
 function reviseBox(r: RequestState, p: PushView): Html {
   const declined = p.declined !== undefined && p.declined !== DISCARDED ? p.declined : "";
-  return html`<form class="cmd revise joined" method="post" action="/api/commands">${commandFields([{ cmd: "revise-push", request: r.id, push: p.id }], requestUrl(r.id))}<textarea name="text" required rows="2" placeholder="What should it run instead? The agent that planned it gets this; the plan's other pushes stay as they are">${declined}</textarea><button class="btn small" title="Enter sends; Shift+Enter for a new line">Send</button></form>`;
+  return html`<form class="cmd revise joined" method="post" action="/api/commands">${commandFields([{ cmd: "revise-push", request: r.id, push: p.id }], requestUrl(r.id))}<textarea name="text" required rows="2" placeholder="What should it run instead? The agent that planned it gets this; what it returns replaces this push and its plan's others still waiting">${declined}</textarea><button class="btn small" title="Enter sends; Shift+Enter for a new line">Send</button></form>`;
 }
