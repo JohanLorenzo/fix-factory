@@ -430,6 +430,8 @@ class Planner {
 
   private stepSet = false;
   private readonly stackInfos = new Map<string, StackInfo>();
+  // Stacks held back only by items waiting for your answer: a try push you ask for doesn't wait for it.
+  private readonly heldStacks = new Map<string, StackInfo>();
   private removing = false; // a burndown's skip-if removal isn't in its stack yet
   readonly s: RequestState;
   readonly ctx: Ctx;
@@ -2160,9 +2162,18 @@ class Planner {
       const existing = Object.values(this.s.stacks).find((st) => st.folder === folder);
       const outside = (i: ItemView) => existing !== undefined && existing.order.some((pid) => this.s.patches[pid]?.revision !== undefined) && !existing.order.some((pid) => this.s.patches[pid]?.item === i.id);
       // An item whose asked try push isn't answered yet is still being fixed.
-      if (items.some((i) => (!SETTLED.includes(i.state) || this.pendingAsk(i)) && !outside(i))) continue;
+      const unsettled = items.filter((i) => (!SETTLED.includes(i.state) || this.pendingAsk(i)) && !outside(i));
+      // Only for a try push you ask for: a submitted stack whose unsettled items only wait for your answer, their
+      // patches as the stack has them (their new commits wait for your answer).
+      const asksYou = (i: ItemView) => this.s.needsUser.some((n) => n.item === i.id && (n.key.startsWith("question:") || n.key.startsWith("disagrees:")));
+      const held = unsettled.length > 0;
+      if (held && !(existing?.order.some((pid) => this.s.patches[pid]?.revision !== undefined) && unsettled.every(asksYou))) continue;
       const patches: StackInfo["patches"] = [];
       for (const item of items) {
+        if (held && unsettled.includes(item)) {
+          for (const pid of existing!.order) if (this.s.patches[pid]?.item === item.id) patches.push({ id: pid, source: this.s.patches[pid].sha, item: item.id });
+          continue;
+        }
         if (!WITH_PATCHES.includes(item.state)) continue;
         const author = this.authorReport(item.id);
         author?.commits.forEach((source, i) => {
@@ -2177,7 +2188,7 @@ class Planner {
       const info: StackInfo = { id, folder, hash, code, patches, branch: `${this.s.id}-${id}`, ready: false };
       if (wtJob) info.wt = this.out<{ path: string }>(wtJob).path;
       info.ready = this.view.byKey.get(`summary:${id}:${hash}`)?.some(succeeded) ?? false;
-      this.stackInfos.set(id, info);
+      (held ? this.heldStacks : this.stackInfos).set(id, info);
     }
   }
 
@@ -3349,7 +3360,7 @@ class Planner {
   private askedVerify(plannerAsks: Set<string>): void {
     const n = this.s.verifyAsked?.length ?? 0;
     if (!n || at(this.s.step) <= at("verify on try")) return;
-    for (const info of this.stackInfos.values()) {
+    for (const info of [...this.stackInfos.values(), ...this.heldStacks.values()]) {
       const answeredBy = (k: number) => Object.values(this.s.pushes).some((p) => p.id.startsWith(`${info.id}-ask${k}-`) && (p.rev || (p.declined !== undefined && !p.withdrawn && !p.replan)));
       // An ask is answered by its push or a later ask's, or by any push of the stack planned after it (one asked before
       // the stack was verified: its verification pushes are planned with it).

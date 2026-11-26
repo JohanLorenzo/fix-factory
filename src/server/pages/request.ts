@@ -129,7 +129,7 @@ function landedSection(r: RequestState, ctx: RenderContext, rows: Html[], cost: 
 }
 
 // The try push of the stack you asked for (Push to try…), until a push is planned since: what it waits for. The planner
-// plans it once every work item with a patch in the stack has settled.
+// plans it once every work item with a patch in the stack has settled or only waits for your answer.
 function askedPush(r: RequestState): Html | null {
   const asks = r.verifyAsked ?? [];
   const at = r.verifyAskedAt?.at(-1);
@@ -138,7 +138,8 @@ function askedPush(r: RequestState): Html | null {
   if (text === undefined || at === undefined || /^Verify the fix of .* found broken by it \(|, whose author changed its code since its last try push \(/.test(text)) return null;
   if (Object.values(r.pushes).some((p) => p.plannedAt !== undefined && p.plannedAt > at)) return null;
   const stacked = new Set(Object.values(r.stacks).flatMap((s) => s.order.map((pid) => r.patches[pid]?.item)));
-  const waiting = Object.values(r.items).filter((i) => stacked.has(i.id) && !SETTLED.includes(i.state));
+  const asksYou = (i: ItemView) => r.needsUser.some((n) => n.item === i.id && (n.key.startsWith("question:") || n.key.startsWith("disagrees:")));
+  const waiting = Object.values(r.items).filter((i) => stacked.has(i.id) && !SETTLED.includes(i.state) && !asksYou(i));
   const why = (i: ItemView) => r.needsUser.find((n) => n.item === i.id)?.action.toLowerCase() ?? i.state;
   return html`<div class="asked-push">You asked for a try push of the stack: “${text}” <span class="sub">· ${
     waiting.length ? `planned once ${waiting.map((i) => `${groupLabel(r, i)} (${why(i)})`).join(", ")} ${waiting.length === 1 ? "is" : "are"} settled` : "being planned"

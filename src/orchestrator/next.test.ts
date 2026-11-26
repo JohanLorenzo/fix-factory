@@ -4380,6 +4380,27 @@ describe("10. an answer after submission adding a commit", () => {
 });
 
 describe("9. a try push of a submitted stack", () => {
+  it("you ask for doesn't wait for a work item that only waits for your answer: its patches go as the stack has them", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    sc.settle();
+    const sent = sc.state().patches["p-test-a"].sha;
+    // Its author's next answer, waiting for yours.
+    const author = sc.view().jobs.findLast((j) => j.purpose.what === "author" && j.purpose.item === "i-test-a")!.job;
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "fix verified locally" });
+    sc.add({ type: "needs-user", request: ID, key: `question:${author}`, action: "Its author asks you", detail: "Land as is?", item: "i-test-a", job: author });
+    command(sc, { cmd: "verify-stack", reason: "the harness change, across browser-chrome" });
+    const sinceKey = sc.settle().find((k) => k.startsWith("since:root:"));
+    assert.ok(sinceKey, "planned");
+    sc.complete(sinceKey, { output: { changes: [], removed: [] } });
+    const after = sc.settle();
+    assert.equal(sc.state().items["i-test-a"].state, "fix verified locally", "still waiting for your answer");
+    const planKey = after.find((k) => k.startsWith("plan:verify:root:"))!;
+    const failures = JSON.parse(sc.plan(planKey).files!.find((f) => f.path.includes("failures-root"))!.content) as { patch?: string }[];
+    assert.ok(failures.some((f) => f.patch === "p-test-a"), "with its patch");
+    assert.equal(sc.state().patches["p-test-a"].sha, sent);
+  });
+
   it("is planned when you ask, once, without the step going back", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
