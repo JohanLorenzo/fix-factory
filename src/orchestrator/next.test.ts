@@ -5993,6 +5993,17 @@ describe("10. landing: the reorg flag", () => {
     assert.ok(sc.open().some((k) => k.startsWith("land:root:")));
     return { sc, order };
   };
+  it("says how many are still to land when that changes, the stack's order unchanged", () => {
+    const { sc, order } = reordered();
+    // Something that makes them landable changes (a dep): ordered again, the same order, one more landable.
+    sc.add({ type: "dep", request: ID, dep: { patch: order[1], needs: "elsewhere", kind: "hard", reason: "r", source: "agent" } });
+    const key = sc.settle().find((k) => k.startsWith("order-landable:"))!;
+    sc.complete(key, { output: { order: sc.state().stacks.root.order, flippedSoftDeps: [], landable: [...order] } });
+    sc.settle();
+    const flags = sc.state().needsUser.filter((n) => n.key.startsWith("land:root:"));
+    assert.deepEqual(flags.map((n) => n.action), ["Stack reordered: 2 landable patches moved to the bottom"], "the earlier flag replaced");
+  });
+
   const pollAgain = (sc: Scenario, out: unknown) => {
     sc.now += 3 * HOUR;
     sc.settle();

@@ -4547,8 +4547,10 @@ class Planner {
       // What it needed from outside the stack landed: that dep is gone for good.
       for (const d of o.metDeps ?? []) if (this.s.patches[d.patch]?.deps.some((x) => x.needs === d.needs)) this.event(this.ev("dep-removed", { patch: d.patch, needs: d.needs, final: true }));
       // One reorg to ask for at a time, for the stack's order: an earlier one's is moot.
-      // Keyed by Phabricator's order too: the same order asked for again after a reorg elsewhere is a new question.
-      const landKey = `land:${st.id}:${shortHash([...st.order, "|", ...(this.phabOrder(st) ?? [])]).slice(0, 10)}`;
+      // Keyed by Phabricator's order too: the same order asked for again after a reorg elsewhere is a new question. And by
+      // how many are still to land: one landing since (it leaves the stack) changes what the flag says.
+      const toLand = o.landable.filter((pid) => st.order.includes(pid) && this.s.patches[pid] && !landingState(this.s, this.s.patches[pid]).landed).length;
+      const landKey = `land:${st.id}:${shortHash([...st.order, "|", ...(this.phabOrder(st) ?? []), "|", String(toLand)]).slice(0, 10)}`;
       for (const n of this.s.needsUser) if (n.key.startsWith(`land:${st.id}:`) && n.key !== landKey) this.clear(n.key);
       // Nothing to land: its landed patches still leave it, unless all did (a request reopened after they landed, for an
       // author's question): nothing to rewrite then.
@@ -4602,7 +4604,7 @@ class Planner {
         this.clear(landKey);
         continue;
       }
-      const n = o.landable.length;
+      const n = toLand;
       const k = o.flippedSoftDeps.length;
       const adapted = k ? ` (${k} soft ${k === 1 ? "dependency" : "dependencies"} adapted)` : "";
       this.raise(landKey, { action: `Stack reordered: ${n} landable ${n === 1 ? "patch" : "patches"} moved to the bottom`, detail: `Run moz-phab reorg so Phabricator has the new order${adapted}.`, stack: st.id });
