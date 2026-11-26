@@ -117,6 +117,11 @@ function waitedFor(s: RequestState, view: View, item: ItemId): boolean {
   return (s.queuedAuthors ?? []).some((q) => q.item === item && !view.byKey.has(q.key));
 }
 
+// A push planned in the worktree, still waiting for you or to be made: try pushes from it.
+function pushWaitsIn(s: RequestState, view: View, path: string): boolean {
+  return Object.values(s.pushes).some((p) => !p.rev && p.declined === undefined && view.byKey.get(`dry-run:${p.id}`)?.find(succeeded)?.purpose.cwd === path);
+}
+
 export function itemWorktrees(s: RequestState, view: View, worktreesDir: string): ItemWorktree[] {
   const out = new Map<string, ItemWorktree>();
   for (const j of view.jobs.filter((j) => j.purpose.what === "worktree" && j.purpose.item !== undefined && (!j.end || succeeded(j)))) {
@@ -132,7 +137,7 @@ export function itemWorktrees(s: RequestState, view: View, worktreesDir: string)
     const item = s.items[j.purpose.item!];
     const inIt = view.jobs.filter((x) => x.cwd === path || x.cwd.startsWith(`${path}/`));
     const lastUsed = Math.max(j.end?.at ?? j.startedAt, ...inIt.map((x) => x.end?.at ?? Infinity));
-    const idle = j.end !== undefined && item !== undefined && IDLE_WORKTREE.includes(item.state) && inIt.every((x) => x.end) && !waitedFor(s, view, item.id);
+    const idle = j.end !== undefined && item !== undefined && IDLE_WORKTREE.includes(item.state) && inIt.every((x) => x.end) && !waitedFor(s, view, item.id) && !pushWaitsIn(s, view, path);
     out.set(name, { name, build: (j.purpose.reason as WorktreeBuild | undefined) ?? "artifact", item: j.purpose.item!, idle, lastUsed, made: j.end !== undefined });
   }
   // An item moved from another request keeps the worktree it was made there: its author's session runs in it.
@@ -142,7 +147,7 @@ export function itemWorktrees(s: RequestState, view: View, worktreesDir: string)
     const name = basename(session.cwd);
     if (out.has(name) || view.jobs.some((j) => j.purpose.what === "worktree" && j.purpose.key.startsWith(`wt-restore:${name}:`)) || removedWorktree(view, session.cwd)) continue;
     const inIt = view.jobs.filter((x) => x.cwd === session.cwd || x.cwd.startsWith(`${session.cwd}/`));
-    const idle = IDLE_WORKTREE.includes(item.state) && inIt.every((x) => x.end) && !waitedFor(s, view, item.id);
+    const idle = IDLE_WORKTREE.includes(item.state) && inIt.every((x) => x.end) && !waitedFor(s, view, item.id) && !pushWaitsIn(s, view, session.cwd);
     out.set(name, { name, build: "artifact", item: item.id, idle, lastUsed: Math.max(...inIt.map((x) => x.end?.at ?? Infinity)), made: true });
   }
   return [...out.values()];
@@ -754,7 +759,10 @@ class Planner {
     // elsewhere, whatever its earlier tries.
     if (make && (last.end.error?.startsWith(CANNOT_RUN) || last.end.error?.startsWith(CANNOT_START))) {
       const again = make();
-      if (again.cwd !== last.cwd) {
+      // Or where it was, that worktree brought back since: it never ran, so even one not retried (a push) runs again.
+      const name = basename(last.cwd ?? "");
+      const restored = this.view.jobs.some((j) => j.purpose.key.startsWith(`wt-restore:${name}:`) && succeeded(j) && j.startedAt > last.startedAt);
+      if (again.cwd !== last.cwd || restored) {
         this.clear(`failed:${last.job}`);
         this.start(key, again);
         return undefined;
@@ -1157,6 +1165,14 @@ class Planner {
         const items = stack ? (this.stackInfos.get(stack)?.patches.map((x) => x.item) ?? []).filter((i) => !this.submittedItem(i)) : [];
         // mach try commits on top of the branch and moves HEAD back after: not while moz-phab rewrites it.
         if (!this.view.byKey.has(`push:${push.id}`) && cwd === this.s.stacks[stack ?? ""]?.worktree && this.submitting(stack)) continue;
+        // Its worktree removed meanwhile (one from before worktrees with a push waiting stayed): back from its kept branch
+        // first, as it was, with no build.
+        const removed = !this.view.byKey.get(`push:${push.id}`)?.some(succeeded) && removedWorktree(this.view, cwd);
+        if (removed) {
+          const removal = this.view.jobs.findLast((j) => isRemoval(j.purpose.key, removed) && succeeded(j))!;
+          this.want(`wt-restore:${removed}:${removal.job}:v2`, () => ({ ...this.worktree(removed, {}, "none"), cli: { tool: "worktree.ts", args: ["create", removed, "--build", "none"] } }));
+          continue;
+        }
         const pushed = this.want(`push:${push.id}`, () =>
           this.cli("push", "try.ts", ["push", "--cwd", cwd, "--no-wait", "--expect-commits", commits.join(","), "--", ...args], {
             cwd,
@@ -4740,8 +4756,10 @@ class Planner {
   // Each worktree is ~6 GB: those of groups closed without a fix, and the signal worktrees a redo replaced, go
   // right away, once nothing runs in them; those of items that landed 4 hours after, when a backout gets unlikely (one
   // restores it from its kept branch).
+  // A push planned in it, still waiting for you or to be made, uses it too.
   private worktreeUsed(path: string): boolean {
     return (
+      pushWaitsIn(this.s, this.view, path) ||
       this.view.jobs.some((r) => r.end === undefined && (r.cwd === path || r.cwd?.startsWith(`${path}/`))) ||
       this.actions.some((a) => a.type === "start" && (a.plan.cwd === path || a.plan.cwd?.startsWith(`${path}/`)))
     );

@@ -383,6 +383,32 @@ describe("2. first signal", () => {
     assert.deepEqual(sc.plan(`watch:verifypath:${again}`).cli?.args.slice(0, 3), ["watch", "--lando", "8"]);
   });
 
+  it("a push whose worktree was removed while it waited brings it back first, then is made from it; one that couldn't start there runs again", () => {
+    const sc = burndown();
+    signalWorktree(sc);
+    sc.complete("annotations", { output: [ann("debug", "fail-if")] });
+    sc.settle();
+    sc.complete("plan:verifypath", { report: { pushes: [{ purpose: "test-verify", tryArgs: ["fuzzy", "-q", "'test-verify-path", "dom/base/test"], rebuild: 1 }], feedback: [] } });
+    sc.settle();
+    sc.complete("dry-run:verifypath", { output: { command: ["./mach", "try", "fuzzy"], taskCount: 9, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.settle();
+    const cwd = sc.plan("dry-run:verifypath").cwd!;
+    const name = cwd.split("/").pop()!;
+    // Removed by an earlier version, which didn't keep it for the push, and the push tried there.
+    sc.startJob({ purpose: { key: `remove:${name}`, what: "remove" }, kind: "script", name: "worktree.ts remove", cwd: "/repo" } as never);
+    sc.complete(`remove:${name}`, { output: { name, removed: true } });
+    sc.add({ type: "user-done", request: ID, key: "approve-push:verifypath" });
+    sc.startJob({ purpose: { key: "push:verifypath", what: "push", push: "verifypath" }, kind: "script", name: "try.ts push", cwd } as never);
+    sc.complete("push:verifypath", { exitCode: 127, error: `It couldn't start: ${cwd} doesn't exist anymore` });
+    const restore = sc.settle().find((k) => k.startsWith(`wt-restore:${name}:`));
+    assert.ok(restore, "brought back");
+    assert.deepEqual(sc.plan(restore).cli?.args, ["create", name, "--build", "none"]);
+    sc.complete(restore, { output: { name, path: cwd } });
+    assert.ok(sc.settle().includes("push:verifypath"), "made again where it was");
+    assert.equal(sc.plan("push:verifypath").cwd, cwd);
+    assert.ok(!sc.open().some((k) => k.startsWith("failed:")));
+  });
+
   it("without skip-ifs, the work list comes from the folder's history on central", () => {
     const sc = burndown();
     // Central's failures are investigated from the start, while the first signal's push is planned and runs.
