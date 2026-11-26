@@ -1414,9 +1414,17 @@ function sinceSection(r: RequestState, p: PushView, ctx: RenderContext): Html | 
       ? null
       : html`<form class="cmd inline-tell" method="post" action="/api/commands">${commandFields([{ cmd: "continue", request: r.id, item }], requestUrl(r.id))}<textarea class="oneline" name="text" required rows="1">${`The stack's last try push still has this regression from your patch, and nothing since fixes it: ${g.failure} Fix it, or show it fails the same way on central.`}</textarea><button class="btn small">Tell its author</button></form>`;
   };
-  const regression = (g: Regression) =>
-    html`<li><div class="clamp1" data-expand title="Click to see all of it">${md(g.failure)}</div><div class="sub clamp1" data-expand title="Click to see all of it">${g.causedBy ? html`broken by ${link(g.causedBy)} · ` : null}${g.fixedBy ? html`fixed by ${link(g.fixedBy)}: ` : null}${g.how}</div>${statusOf(g) === "not fixed" ? tell(g) : null}</li>`;
-  const STATUSES: [string, string][] = [["not fixed", "not fixed yet"], ["fixed", "fixed since"], ["patch removed", "gone with the patch that caused it"], ["pre-existing", "fails the same way on central"]];
+  // One central has too isn't the stack's, but in a burndown it's still the request's to fix: who fixes it.
+  const fixer = (g: Regression): Html => {
+    const item = g.fixedBy ? r.items[r.patches[g.fixedBy]?.item ?? ""] : [...g.failure.matchAll(/[\w.-]+\.(?:js|html|xhtml|py)\b/g)].map((m) => itemOfTest(r, m[0])).find((i) => i !== undefined);
+    if (!item) return html`no work item for it yet`;
+    return html`${g.fixedBy ? html`its fix: ${link(g.fixedBy)}, ` : null}<a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>`;
+  };
+  const regression = (g: Regression) => {
+    const central = statusOf(g) === "pre-existing";
+    return html`<li><div class="clamp1" data-expand title="Click to see all of it">${md(g.failure)}</div><div class="sub clamp1" data-expand title="Click to see all of it">${g.causedBy && !central ? html`broken by ${link(g.causedBy)} · ` : null}${g.fixedBy && !central ? html`fixed by ${link(g.fixedBy)}: ` : null}${g.how}</div>${central ? html`<div class="next">→ ${fixer(g)}</div>` : null}${statusOf(g) === "not fixed" ? tell(g) : null}</li>`;
+  };
+  const STATUSES: [string, string][] = [["not fixed", "not fixed yet"], ["fixed", "fixed since"], ["patch removed", "gone with the patch that caused it"], ["pre-existing", "not from the stack: central fails the same way"]];
   const regressions = p.regressions?.length
     ? html`<h4 class="part">The regressions of push ${pushName(r, since)}</h4>${STATUSES.map(([st, label]) => {
         const these = p.regressions!.filter((g) => statusOf(g) === st);
@@ -1653,7 +1661,7 @@ function stackPushAnalysis(r: RequestState, p: PushView, ctx: RenderContext, com
   if (!o.failed.length && !o.others.length && !o.held.length) return null;
   const testLine = (t: FailedTest, next: Html | null) =>
     html`<li>${t.test}${t.configs.length ? html` <span class="sub">on ${t.configs.join(", ")}</span>` : null}${t.evidence ? html`<div class="sub clamp1" data-expand title="Click to see all of it">${t.evidence}</div>` : null}${next ? html`<div class="next">→ ${next}</div>` : null}</li>`;
-  const fixLink = (item: ItemView, pids: PatchId[]) => html`<a href="#${itemAnchor(r, item)}">${pids.length === 1 ? patchTitle(r.patches[pids[0]]) : groupLabel(r, item)}</a>`;
+  const fixLink = (item: ItemView, pids: PatchId[]) => join(pids.map((pid) => html`<a href="#${itemAnchor(r, item)}">${patchTitle(r.patches[pid])}</a>`), " + ");
   // The pushes made or planned after this one that carry a patch of the item: what checks its fix now.
   const later = (item: ItemView): PushView[] => {
     const pids = Object.values(r.patches).filter((x) => x.item === item.id).map((x) => x.id);

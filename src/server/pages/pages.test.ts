@@ -1852,6 +1852,7 @@ describe("a push after an earlier one of the stack", () => {
         { failure: "`window.promiseDocumentFlushed is not a function` in toolkit/content/tests/chrome", status: "fixed", fixedBy: "p-panel", how: "guards the call in chrome windows" },
         { failure: "timeout in test_x.html", status: "not fixed", causedBy: "p-nimbus", how: "nothing changed for it" },
         { failure: "1x1 window in test_windowminmaxsize.xhtml", status: "patch removed", how: "its author dropped the patch" },
+        { failure: "timeout in browser_nimbus.js on linux", status: "pre-existing", causedBy: "p-nimbus", how: "central shows it at 2%" },
       ],
     };
     r.pushChanges = { root: { since: "prev", changes: [{ patch: "p-panel", status: "changed", old: "a", new: "b", interdiffFile: "x.diff" }, { patch: "p-glean", status: "same", old: "c", new: "c" }], removed: [{ sha: "d", title: "DEBUG - log" }] } };
@@ -1865,6 +1866,9 @@ describe("a push after an earlier one of the stack", () => {
     assert.ok(row.includes(cmd({ cmd: "continue", request: r.id, item: r.patches["p-nimbus"].item })));
     assert.match(row, /<button class="btn small">Tell its author<\/button>/);
     assert.match(row, /not fixed yet <span class="count">1<\/span>: this push won't fix them<\/h5><ul class="regressions"><li>[^]*timeout in test_x\.html[^]*nothing changed for it/);
+    // One central has too: not the stack's, still its work item's to fix, and no "broken by".
+    assert.match(row, /not from the stack: central fails the same way <span class="count">1<\/span><\/h5><ul class="regressions"><li>[^]*?timeout in browser_nimbus\.js on linux<\/p><\/div><\/div><div[^>]*>central shows it at 2%<\/div><div class="next">→ <a href="#[^"]*">[^<]+<\/a><\/div>/);
+    assert.doesNotMatch(row, /broken by [^·]*· central shows it/);
     assert.match(row, /Changed since push .*20 failed/);
     assert.match(row, /<b>changed<\/b>: <a href="#patch-p-panel">/);
     assert.doesNotMatch(row, /href="#patch-p-glean"/, "unchanged patches aren't listed");
