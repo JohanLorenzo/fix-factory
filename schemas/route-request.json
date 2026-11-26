@@ -63,6 +63,13 @@
           },
           "description": "Failures the text says not to fix, each as a phrase their message contains, quoted from the text (\"This test exceeded the timeout threshold\")."
         },
+        "excludePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tests or subfolders of the request's folder the text says to leave out (another request handles them, say), as paths in the tree (\"browser/components/extensions/test/browser/\"). Their failures make no work item."
+        },
         "withPushCommits": {
           "type": "boolean",
           "description": "true when the text says the try push carries patches its fixes must be tested with (the jobs it adds, like mochitest-repeat): every try push of the fixes carries them."

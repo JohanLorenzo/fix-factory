@@ -1294,11 +1294,16 @@ class Planner {
     if (this.out<CollectedFailure[]>(collect).length === 0) return [];
     const cluster = this.want(`cluster:${scope}:${run}`, () => this.cli("cluster", "failures.ts", ["cluster", outPath(this.config, collect.job)]));
     if (!cluster) return undefined;
-    // Failures the request says not to fix (its config's ignoreFailures) make no group: clusters share one message.
+    // Failures the request says not to fix (its config's ignoreFailures) make no group: clusters share one message. Nor
+    // do the tests it leaves out (excludePaths): a group keeps its other tests.
     const kept = (g: ClusterGroup) => !this.ignoredFailure(g.message);
+    const inScope = (g: ClusterGroup): ClusterGroup[] => {
+      const tests = g.tests.filter((t) => !this.excludedTest(t));
+      return tests.length ? [{ ...g, tests }] : [];
+    };
     const out = this.out<{ groups: ClusterGroup[]; singles: ClusterGroup[] }>(cluster);
-    const groups = out.groups.filter(kept);
-    const singles = out.singles.filter(kept);
+    const groups = out.groups.filter(kept).flatMap(inScope);
+    const singles = out.singles.filter(kept).flatMap(inScope);
     const strip = ({ key: _, ...g }: ClusterGroup): FailureGroup => g;
     // A single's test that already has an item or is in a group is investigated there. Earlier
     // versions also sent singles to merge-clusters, which folded some into groups.
@@ -1339,12 +1344,26 @@ class Planner {
     return phrases.some((p) => norm(message).includes(norm(p)));
   }
 
-  // Items made before the request said not to fix their failure (an edit-config since), no author run yet: closed.
+  // Whether the request leaves that test out (its config's excludePaths: a test, or a folder's tests).
+  private excludedTest(test: string): boolean {
+    const paths = Array.isArray(this.s.config.excludePaths) ? (this.s.config.excludePaths as unknown[]).filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+    return paths.some((p) => {
+      const path = p.trim().replace(/\/+$/, "");
+      return test === path || test.startsWith(`${path}/`);
+    });
+  }
+
+  // Items made before the request said not to fix their failure or left their tests out (an edit-config since), no
+  // author run yet: closed.
   private ignoredItems(): Set<ItemId> {
     const closed = new Set<ItemId>();
     for (const i of Object.values(this.s.items)) {
-      if (TERMINAL.includes(i.state) || this.authorJobs(i.id).length > 0 || !this.ignoredFailure(i.group.message)) continue;
-      this.setItem(i.id, "left as-is", "The request says not to fix this failure");
+      if (TERMINAL.includes(i.state) || this.authorJobs(i.id).length > 0) continue;
+      const excluded = i.group.tests.length > 0 && i.group.tests.every((t) => this.excludedTest(t));
+      if (!excluded && !this.ignoredFailure(i.group.message)) continue;
+      this.setItem(i.id, "left as-is", excluded ? "The request leaves its tests out" : "The request says not to fix this failure");
+      // What it asked you (someone else may be fixing it, say) goes with it.
+      for (const n of this.s.needsUser) if (n.item === i.id) this.clear(n.key);
       closed.add(i.id);
     }
     return closed;

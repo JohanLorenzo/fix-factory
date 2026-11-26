@@ -75,6 +75,30 @@ describe("failures the request says not to fix", () => {
   });
 });
 
+describe("tests the request leaves out", () => {
+  it("make no item, a group keeping its other tests", () => {
+    const sc = tryPushFinished();
+    sc.add({ type: "config-set", request: ID, config: { excludePaths: ["a/sub/"] } });
+    sc.step();
+    sc.complete("try-table:initial:final", { output: table() });
+    sc.complete("collect:initial:final", { output: [failure("a/sub/test_x.js", "boom"), failure("a/test_a.js", "bang"), failure("b/test_b.js", "bang")] });
+    sc.step();
+    sc.complete("cluster:initial:final", { output: { groups: [], singles: [group("kx", "a/sub/test_x.js", "boom"), { ...group("ka", "a/test_a.js", "bang"), tests: ["a/test_a.js", "a/sub/test_y.js"] }] } });
+    sc.settle();
+    assert.deepEqual(Object.values(sc.state().items).map((i) => i.group.tests), [["a/test_a.js"]]);
+  });
+  it("close the items already made for them before their author starts, with what they asked you", () => {
+    const sc = workList([group("ka", "a/sub/test_a.js", "boom")]);
+    const item = Object.values(sc.state().items)[0];
+    sc.add({ type: "needs-user", request: ID, key: `take-it:${item.id}`, action: "Someone else may be fixing test_a.js", detail: "", item: item.id });
+    sc.add({ type: "config-set", request: ID, config: { ...sc.state().config, excludePaths: ["a/sub"] } });
+    sc.settle();
+    const after = sc.state().items[item.id];
+    assert.deepEqual([after.state, after.detail], ["left as-is", "The request leaves its tests out"]);
+    assert.ok(!sc.open().includes(`take-it:${item.id}`));
+  });
+});
+
 // An item through prior art to its investigate-and-fix run.
 function investigating(sc: Scenario, item: string): void {
   sc.settle();
