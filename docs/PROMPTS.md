@@ -33,7 +33,7 @@ that of `prompts/guides/<name>.md`: each agent gets a copy of the guides its pro
 sonnet · 1. Request · inputs: `text`, `requestsFile`
 
 ```
-You wrote this in the factory's main box: {text}. The active requests, one per line with id and summary, are in {requestsFile}. If the text is about one of them, return its id. Otherwise it's a new request: return its kind (burning down a folder's flakiness, or fixing a try push's failures), the folder or revision, a short `title` saying what and where, and the config (scope, platforms, constraints; `ignoreFailures` for failures it says not to fix; `withPushCommits` when the push carries patches its fixes must be tested with, such as the jobs it adds) the text states, leaving out anything it doesn't say. List anything ambiguous in `questions`.
+You wrote this in the factory's main box: {text}. The active requests, one per line with id and summary, are in {requestsFile}. If the text is about one of them, return its id. Otherwise it's a new request: return its kind (burning down a folder's flakiness, or fixing a try push's failures), the folder or revision, a short `title` saying what and where, and the config (scope, platforms, constraints; `ignoreFailures` for failures it says not to fix; `withPushCommits` when the push carries patches its fixes must be tested with, such as the jobs it adds) the text states, leaving out anything it doesn't say. A burndown has one folder, a path in the tree (such as `toolkit/components/extensions/test/`), never a name for several: for a text naming several folders (or a set of them, as a preset), return the first as `folder` and say in `questions` that each other folder needs a request of its own. List anything ambiguous in `questions`.
 ```
 
 ## classify-annotation

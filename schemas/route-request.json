@@ -15,7 +15,7 @@
     },
     "folder": {
       "type": "string",
-      "description": "The folder to burn down (burndown)."
+      "description": "The folder to burn down (burndown): one path in the tree, never a name for several."
     },
     "rev": {
       "type": "string",
