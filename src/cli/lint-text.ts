@@ -47,10 +47,11 @@ function matching(rule: string, lines: string[], re: RegExp, from = 0): Violatio
 // Commit message rules. Each takes the message split into lines.
 
 // The description can't contain ", r=", so a second "r=" can't hide in it.
-const FIRST_LINE = /^Bug (\d+|XXXXXXX) - \S(?:(?!, r=).)*, r=([^\s,=]+(?:,\s*[^\s,=]+)*)\.$/;
+// No zeros for the placeholder ("Bug 0000000"): Lando refuses a push naming bug 0.
+const FIRST_LINE = /^Bug ([1-9]\d*|XXXXXXX) - \S(?:(?!, r=).)*, r=([^\s,=]+(?:,\s*[^\s,=]+)*)\.$/;
 
 export const firstLineFormat: Rule = (lines) =>
-  FIRST_LINE.test(lines[0] ?? "") ? [] : [{ rule: "firstLineFormat", line: 1, text: `expected "Bug N - <text>, r=<reviewers>.": ${lines[0] ?? ""}` }];
+  FIRST_LINE.test(lines[0] ?? "") ? [] : [{ rule: "firstLineFormat", line: 1, text: `expected "Bug N - <text>, r=<reviewers>." (Bug XXXXXXX until its bug is filed): ${lines[0] ?? ""}` }];
 
 export const reviewerNotRequest: Rule = (lines) => matching("reviewerNotRequest", lines.slice(0, 1), /\br\?/);
 

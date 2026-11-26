@@ -308,7 +308,7 @@ describe("2. first signal", () => {
     sc.complete("plan:unskip", { report: { pushes: [{ purpose: "reproduce", tryArgs: ["fuzzy", "-q", "xpcshell"], rebuild: 10 }], feedback: [] } });
     assert.deepEqual(sc.settle(), ["dry-run:unskip"]);
     assert.deepEqual(sc.plan("dry-run:unskip").cli?.args, ["dry-run", "--cwd", `/wt/${ID}-signal`, "--ref", sha("2"), "--pending", `/state/requests/${ID}/data/pending-unskip.json`, "--", "fuzzy", "-q", "xpcshell", "--rebuild", "10"], "its rebuild count, which its arguments didn't say");
-    sc.complete("dry-run:unskip", { output: { command: ["./mach", "try", "fuzzy", "-q", "xpcshell"], taskCount: 40, tasks: [], tryTaskConfig: {}, commits: ["c2", "c1"], warnings: ["artifact push"] } });
+    sc.complete("dry-run:unskip", { output: { command: ["./mach", "try", "fuzzy", "-q", "xpcshell"], taskCount: 40, tasks: [], tryTaskConfig: {}, commits: [sha("2"), "c1"], warnings: ["artifact push"] } });
     sc.settle();
     assert.deepEqual(sc.open(), ["approve-push:unskip"]);
     assert.equal(sc.state().needsUser[0].detail, "40 tasks · reproduce · artifact push");
@@ -317,7 +317,7 @@ describe("2. first signal", () => {
     // Approved: pushed, watched, and the step moves on once the push exists.
     sc.add({ type: "user-done", request: ID, key: "approve-push:unskip" });
     assert.deepEqual(sc.settle(), ["push:unskip"]);
-    assert.deepEqual(sc.plan("push:unskip").cli?.args, ["push", "--cwd", `/wt/${ID}-signal`, "--no-wait", "--expect-commits", "c2,c1", "--", "fuzzy", "-q", "xpcshell", "--rebuild", "10"]);
+    assert.deepEqual(sc.plan("push:unskip").cli?.args, ["push", "--cwd", `/wt/${ID}-signal`, "--no-wait", "--expect-commits", `${sha("2")},c1`, "--", "fuzzy", "-q", "xpcshell", "--rebuild", "10"]);
     sc.complete("push:unskip", { output: { landoJobId: 7, landoUrl: "l", treeherderUrl: "t" } });
     assert.deepEqual(sc.settle(), ["watch:unskip"]);
     assert.deepEqual(sc.plan("watch:unskip").cli?.args, ["watch", "--lando", "7"]);

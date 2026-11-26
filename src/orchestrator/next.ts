@@ -1000,7 +1000,18 @@ class Planner {
       setStep("work list");
       return;
     }
-    const e = this.annotationsEpoch();
+    // Planned again for a DEBUG commit changed since (its author reworded the commits under it, say): the push carries
+    // the commits it was planned with.
+    const base = this.annotationsEpoch();
+    const carried = Object.keys(this.s.pushes)
+      // The pushes of its first plan only: unskip<epoch>, unskip<epoch>-<n>.
+      .filter((id) => id === `unskip${base.replaceAll("@", "-")}` || new RegExp(`^unskip${base.replaceAll("@", "-")}-\\d{1,2}$`).test(id))
+      .map((id) => this.view.byKey.get(`dry-run:${id}`)?.find(succeeded))
+      .filter((d) => d !== undefined)
+      .map((d) => this.out<DryRunResult>(d).commits);
+    const same = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+    const changed = carried.length > 0 && !carried.some((cs) => cs.some((c) => same(c, debug)));
+    const e = `${base}${changed ? `@${debug.slice(0, 8)}` : ""}`;
     const told = item.redoneBecause ? ` The user redid this step saying: “${item.redoneBecause}”: the pushes follow that.` : "";
     const planned = this.planPushes(
       `plan:unskip${e}`,
@@ -1020,11 +1031,14 @@ class Planner {
       (i, count) => `unskip${e.replaceAll("@", "-")}${count === 1 ? "" : `-${i + 1}`}`,
       wt.path,
     );
-    // The un-skip pushes of an earlier time (you redid it) still waiting for you: what this plan makes replaces them.
+    // The un-skip pushes of an earlier time (you redid it, or its DEBUG commit changed) not made yet: what this plan
+    // makes replaces them, and a push of them that failed asks nothing anymore.
     const plan = this.view.byKey.get(`plan:unskip${e}`)?.[0];
     for (const id of Object.keys(this.s.pushes).filter((x) => x.startsWith("unskip"))) {
       const dry = this.view.byKey.get(`dry-run:${id}`)?.[0];
-      if (plan && dry && dry.startedAt < plan.startedAt && this.s.needsUser.some((n) => n.key === `approve-push:${id}`)) this.event(this.ev("try-declined", { push: id, text: "replaced: the un-skip step was redone", by: "factory" }));
+      if (!plan || !dry || dry.startedAt >= plan.startedAt || this.s.pushes[id].rev) continue;
+      if (this.s.needsUser.some((n) => n.key === `approve-push:${id}`)) this.event(this.ev("try-declined", { push: id, text: "replaced: the un-skip step was redone", by: "factory" }));
+      for (const j of this.view.byKey.get(`push:${id}`) ?? []) this.clear(`failed:${j.job}`);
     }
     if (!planned) return;
     if (planned.made.every((id) => this.s.pushes[id]?.rev)) setStep("work list");
