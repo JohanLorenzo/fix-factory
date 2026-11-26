@@ -1439,6 +1439,11 @@ describe("a burndown with closed groups, running agents and a dropped patch", ()
     const row = rowOf(renderRequest(r, ctx, true).value, "patch-p-close");
     assert.ok(row.includes(cmd({ cmd: "comment-fix", request: r.id, patch: "p-close" })), "listed under Your comments with its answer");
     assert.match(row, />Send</);
+    // Also while a try push its author asked for waits for your approval: that ⚑ has no box of its own.
+    r.pushes["close-ask-1"] = { id: "close-ask-1", purpose: "its reviewer's question", command: ["./mach", "try"] };
+    r.needsUser.push({ key: "approve-push:close-ask-1", action: "Approve try push close-ask-1", detail: "", item: "i-close", push: "close-ask-1", since: r.createdAt });
+    const asked = rowOf(renderRequest(r, ctx, true).value, "patch-p-close");
+    assert.ok(asked.includes(cmd({ cmd: "comment-fix", request: r.id, patch: "p-close" })), "its author still told what to change");
   });
 
   it("names the test a patch fixes on its second line, linked to its tests.firefox.dev dashboard", () => {

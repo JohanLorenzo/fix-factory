@@ -78,6 +78,17 @@ export function flagText(r: RequestState, n: NeedsUser): string {
 
 // The buttons of a ⚑ (also on its group row): every ⚑ has a way out.
 export function flagControls(r: RequestState, n: NeedsUser, ctx: RenderContext): Html | null {
+  return flagControlsOf(r, n, ctx).controls;
+}
+
+// Its buttons, and whether they have the box to talk to its author (the row then doesn't add its own).
+export function flagControlsOf(r: RequestState, n: NeedsUser, ctx: RenderContext): { controls: Html | null; talks: boolean } {
+  let talks = false;
+  const said = (x: Html | null): Html | null => {
+    if (x !== null) talks = true;
+    return x;
+  };
+  const done = (controls: Html | null) => ({ controls, talks });
   const back = requestUrl(r.id);
   const job = n.job === undefined ? undefined : r.jobs[n.job];
   const item = n.item ?? job?.item;
@@ -87,10 +98,10 @@ export function flagControls(r: RequestState, n: NeedsUser, ctx: RenderContext):
   let controls: Html | null = null;
   // Skips whose tests still fail: yes puts them back; anything else, say it to the author (fix them, say).
   if (n.key.startsWith("keep-skips:") && item !== undefined) {
-    return buttons(
+    return done(buttons(
       commandButton(r.id, { cmd: "continue", item, text: "Yes, keep them: put exactly those skip-ifs back in your removal commit, change nothing else, and report it as `removal`." }, "Keep them", back, true, "Those failures stay unfixed, skipped as before"),
-      talk,
-    );
+      said(talk),
+    ));
   }
   switch (actionKind(n, r)) {
     case "approve-push": {
@@ -174,7 +185,7 @@ export function flagControls(r: RequestState, n: NeedsUser, ctx: RenderContext):
         accept ? commandButton(r.id, { cmd: "accept-review", item }, "Accept the patch as it is", back, true, "Takes the patch without another critical review") : retry,
         take,
         // Its findings are its author's to address: what you tell it goes to that author, as on its row.
-        job?.kind === "agent" && !isAuthorJob(job) && !accept ? null : talk,
+        job?.kind === "agent" && !isAuthorJob(job) && !accept ? null : said(talk),
         accept ? null : handBack,
         // A script of the request's own (a try dry run, say) that later work made moot: a note, not a question.
         item === undefined && job?.kind !== "agent" ? dismissButton(r.id, n.key, back) : null,
@@ -182,25 +193,25 @@ export function flagControls(r: RequestState, n: NeedsUser, ctx: RenderContext):
       break;
     }
     case "stopped":
-      return buttons(retry, talk, handBack, dismissButton(r.id, n.key, back));
+      return done(buttons(retry, said(talk), handBack, dismissButton(r.id, n.key, back)));
     case "question":
-      return buttons(talk, commandButton(r.id, { cmd: "dismiss", key: n.key }, "Go ahead with its patch", back, false, "Its patch goes on as it is, the question left unanswered"), handBack);
+      return done(buttons(said(talk), commandButton(r.id, { cmd: "dismiss", key: n.key }, "Go ahead with its patch", back, false, "Its patch goes on as it is, the question left unanswered"), handBack));
     case "disagrees":
-      return buttons(talk, commandButton(r.id, { cmd: "dismiss", key: n.key }, "Go ahead with its patch", back, false, "Its patch goes on to critical review as it is"), handBack);
+      return done(buttons(said(talk), commandButton(r.id, { cmd: "dismiss", key: n.key }, "Go ahead with its patch", back, false, "Its patch goes on to critical review as it is"), handBack));
     case "disowned":
-      return buttons(
+      return done(buttons(
         commandButton(r.id, { cmd: "not-its-patch", key: n.key }, "Its author is right", back, true, "Its patch goes on as it is, and these failures become a work item of their own"),
         commandButton(r.id, { cmd: "dismiss", key: n.key }, "Ignore them", back, false, "Its patch goes on as it is, and these failures aren't fixed"),
-        talk,
-      );
+        said(talk),
+      ));
     case "recovery":
     case "other":
       break;
   }
   if (controls?.value) {
-    return controls;
+    return done(controls);
   }
-  return canDismiss(n.key) ? dismissButton(r.id, n.key, back) : null;
+  return done(canDismiss(n.key) ? dismissButton(r.id, n.key, back) : null);
 }
 
 // Its author's latest run stopped with a fix of a failure it couldn't reproduce (this ⚑): you can take that fix.

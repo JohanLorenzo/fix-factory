@@ -657,11 +657,11 @@ function groupRow(r: RequestState, i: ItemView, ctx: RenderContext): Html {
 }
 
 // Whatever its state, you can tell its author what to change, or close it; a group asking you has these in its
-// question, a closed one Reopen.
+// question (when its ⚑'s controls have them: one approving a try push hasn't), a closed one Reopen.
 // On a patch's row, what you say is a comment on its fix: listed under Your comments with its answer.
 function talkBox(r: RequestState, i: ItemView, ctx: RenderContext, p?: PatchView): Html | null {
   const s = itemSentence(r, i, ctx);
-  if (s.ask || s.cls === "run" || ["fixed", "landed", "left as-is", "handed back", "taken over"].includes(i.state)) {
+  if ((s.ask && s.talks !== false) || s.cls === "run" || ["fixed", "landed", "left as-is", "handed back", "taken over"].includes(i.state)) {
     return null;
   }
   if (!hasAuthorSession(r, i.id)) return null;

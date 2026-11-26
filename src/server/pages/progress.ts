@@ -7,7 +7,7 @@ import { canRetry, disowned, reviewLimitFlag } from "../../state/flags.ts";
 import { reviewStatus } from "../../state/approval.ts";
 import type { ItemState, ItemView, JobView, NeedsUser, RequestState, ReviewPatchReport } from "../../types.ts";
 import { html, join, type Html } from "../html.ts";
-import { continueBox, flagControls, flagItemOf, flagText, handBackButton, hasAuthorSession, isAuthorJob, retryButton, untakenFix } from "./actions.ts";
+import { continueBox, flagControlsOf, flagItemOf, flagText, handBackButton, hasAuthorSession, isAuthorJob, retryButton, untakenFix } from "./actions.ts";
 import { actionKind, elapsed, itemFileLink, selfReview, isDropped, isLandable, linkify, jobLabel, jobNoun, modelLabel, refusedOf, requestUrl, type RenderContext, type StateClass } from "./common.ts";
 
 // What a running job does to its group. Author runs say why they were resumed (purpose.reason).
@@ -79,6 +79,7 @@ export interface ItemSentence {
   controls: Html | null; // the ⚑'s buttons, or Continue/Retry for a stalled group
   detail?: string; // what adds to the sentence
   ask?: Html; // what you're asked to decide, and what you need to decide it
+  talks?: boolean; // its controls have the box to talk to its author (a ⚑ approving a try push hasn't)
 }
 
 export function runningJobOf(r: RequestState, i: ItemView): JobView | undefined {
@@ -98,7 +99,8 @@ export function itemSentence(r: RequestState, i: ItemView, ctx: RenderContext): 
   // Filing its bug is the ⚑ Bug to file on its row, and its box: not said again.
   const flag = r.needsUser.find((n) => flagItemOf(r, n) === i.id && actionKind(n, r) !== "file-bug");
   if (flag) {
-    return { text: html`needs you: ${flagText(r, flag)}`, cls: "find", controls: flagControls(r, flag, ctx), ask: flagAsk(r, i, flag) };
+    const { controls, talks } = flagControlsOf(r, flag, ctx);
+    return { text: html`needs you: ${flagText(r, flag)}`, cls: "find", controls, ask: flagAsk(r, i, flag), talks };
   }
   const idle = IDLE[i.state];
   if (idle.active) {
