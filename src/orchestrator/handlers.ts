@@ -85,9 +85,12 @@ export function handleFinished(input: HandlerInput): HandlerResult {
     ev("patch", { patch: id, ...rest, ...(changes.diffSha ? { diffSha: changes.diffSha } : {}) });
   };
   // Keyed by the sha an author reported, which may be shorter than 12 characters; the scripts answer with full ones.
+  // The patch a commit the job was given was, if it still is: one that changed meanwhile (an import of its author's answer
+  // while a rewrite ran) keeps its new commit, which the rewrite's would replace with the old one's copy.
   const byShaPrefix = (sha: string): PatchView | undefined => {
     const key = Object.keys(purpose.patches ?? {}).find((k) => sha.startsWith(k) || k.startsWith(sha.slice(0, 12)));
-    return key === undefined ? undefined : s.patches[purpose.patches![key]];
+    const p = key === undefined ? undefined : s.patches[purpose.patches![key]];
+    return p?.sha.startsWith(key!) ? p : undefined;
   };
 
   switch (purpose.what) {

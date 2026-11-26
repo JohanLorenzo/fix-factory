@@ -5877,6 +5877,26 @@ describe("10. landing: a landed patch with nothing landable", () => {
   });
 });
 
+describe("10. landing: a rewrite while a patch changes", () => {
+  it("leaves a patch its author answered meanwhile with the answer, not the rewrite's copy of the old commit", () => {
+    const sc = inReview();
+    // D101 (p-test-a) accepted, moved below D100 (p-test-b), whose author answers a review comment.
+    const [d100, d101] = polled("accepted");
+    sc.complete("poll:0", { output: [{ ...d100, status: "needs-review", reviewers: [{ name: "smaug", status: "pending" }] }, d101] });
+    sc.settle();
+    const key = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:"))!.purpose.key;
+    sc.complete(key, { output: { order: ["p-test-a", "p-test-b"], flippedSoftDeps: [], landable: ["p-test-a"] } });
+    const rewrite = sc.settle().find((k) => k.startsWith("rewrite-land:"))!;
+    // The answer, imported while the rewrite runs.
+    const b = sc.state().patches["p-test-b"];
+    sc.add({ type: "patch", request: ID, patch: b.id, item: b.item, sha: sha("9"), worktree: `/wt/${ID}-${b.item}`, title: b.title, bug: b.bug });
+    sc.complete(rewrite, { output: { mapping: { [sha("e")]: sha("6"), [sha("f")]: sha("5") }, empty: [] } });
+    sc.settle();
+    assert.equal(sc.state().patches["p-test-b"].sha, sha("9"));
+    assert.equal(sc.state().patches["p-test-a"].sha, sha("5"));
+  });
+});
+
 describe("10. landing: the reorg flag", () => {
   const accepted = () => {
     const sc = inReview();
