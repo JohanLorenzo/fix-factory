@@ -508,7 +508,7 @@ details.row.b-needs-you, details.row.you { border-left-color: var(--serious); an
 .landed-section details.rest > summary::before { content: none; }
 .landed-section details.rest > summary:hover { text-decoration: underline; color: var(--text-primary); }
 .landed-section details.rest[open] > summary { display: none; }
-.landed-section.folded > .landed-rows { display: none; }
+.sec.folded > .sec-body { display: none; }
 /* Taken over and closed: the same, grey. */
 .closed-section { margin: 0 -12px; padding: 1px 12px 0 9px; border-left: 3px solid color-mix(in srgb, var(--text-muted) 45%, var(--track)); }
 .closed-section > h3 { margin: 8px 0 2px; }
@@ -519,8 +519,11 @@ details.row.b-needs-you, details.row.you { border-left-color: var(--serious); an
 .rows > details.fold > summary.sec-head { padding: 7px 12px 5px; }
 .rbody .sec-head:hover { color: var(--text-primary); }
 .rbody .sec-head::before { content: "▾"; width: 1.1em; flex: none; color: var(--text-muted); font-weight: normal; }
-.landed-section.folded > .sec-head::before, details.fold:not([open]) > summary.sec-head::before { content: "▸"; }
+.sec.folded > .sec-head::before, details.fold:not([open]) > summary.sec-head::before { content: "▸"; }
 .rbody .sec-head > .sec-cost { margin-left: auto; font-weight: normal; color: var(--text-muted); }
+.rbody .sec-head > .sec-controls { margin-left: 8px; font-weight: normal; cursor: default; }
+/* Its sub-headings (a stack's, Not in a stack yet) under its arrow. */
+.wip-section > .sec-body > h3 { margin-top: 8px; }
 .closed-section details.row { border-left: 0; }
 .compact-rows details.row:not([open]) { border-bottom-color: transparent; }
 .compact-rows details.row:not([open]):hover { border-bottom-color: var(--border); box-shadow: 0 -1px 0 var(--border); }

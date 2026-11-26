@@ -123,15 +123,20 @@ export function requestSummary(r: RequestState): string {
 // it all (client.js), the fold remembered as an open one is.
 function landedSection(r: RequestState, ctx: RenderContext, rows: Html[], cost: { usd: number; running: boolean }): Html {
   const rest = rows.slice(LANDED_SHOWN);
-  const folded = ctx.openFolds?.get(r.id)?.has("landed-folded") ?? false;
-  return html`<div class="landed-section${folded ? " folded" : null}" data-fold="landed-folded"><h3 class="landed-head sec-head">${sectionHead("Landed", rows.length, cost)}</h3><div class="landed-rows compact-rows"><div class="rows">${rows.slice(0, LANDED_SHOWN)}</div>${
+  return foldSection(r, ctx, "landed", "landed-section", sectionHead("Landed", rows.length, cost), html`<div class="landed-rows compact-rows"><div class="rows">${rows.slice(0, LANDED_SHOWN)}</div>${
     rest.length ? html`<details class="fold rest" data-fold="landed-rest"><summary>+${rest.length} more</summary><div class="rows">${rest}</div></details>` : null
-  }</div></div>`;
+  }</div>`);
+}
+
+// A section open unless you folded it, clicking its heading (client.js): that fold remembered as an open one is.
+function foldSection(r: RequestState, ctx: RenderContext, name: string, cls: string, head: Html, body: Html): Html {
+  const folded = ctx.openFolds?.get(r.id)?.has(`${name}-folded`) ?? false;
+  return html`<div class="sec ${cls}${folded ? " folded" : null}" data-fold="${name}-folded"><h3 class="sec-head">${head}</h3><div class="sec-body">${body}</div></div>`;
 }
 
 // A section's heading, Landed's or Closed's: what's in it, how many, and their cost where its rows have theirs.
-function sectionHead(name: string, n: number, cost: { usd: number; running: boolean }): Html {
-  return html`<span class="sec-name">${name} (${n})</span>${cost.usd > 0 ? html`<span class="sec-cost">${shownCost(cost)}</span>` : null}`;
+function sectionHead(name: string, n: number, cost?: { usd: number; running: boolean }, extra?: Html | null): Html {
+  return html`<span class="sec-name">${name} (${n})</span>${extra ?? null}${cost && cost.usd > 0 ? html`<span class="sec-cost">${shownCost(cost)}</span>` : null}`;
 }
 const LANDED_SHOWN = 5;
 
@@ -197,31 +202,52 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
 
   const repro = items.filter((i) => i.state === "waiting for a try repro");
   const toStack = items.filter((i) => i.state !== "waiting for a try repro");
+  const open = toStack.filter((i) => itemBucket(r, i, ctx) !== "closed");
+  // What's worked on: a row each (a patch of a stack, or a work item not in one), by its work item for its cost.
+  const wip = [...stacks.flatMap((s) => livePatches(r, s).filter((p) => !isDropped(r, p))), ...loose].map((p) => p.item).concat([...repro, ...open].map((i) => i.id));
   return html`<div class="rbody">
     ${others.length ? html`<div class="jobs">${others.map((j) => jobLine(r, j, ctx))}</div>` : null}
     ${configLine(r)}
     ${splitLine(r)}
-    ${pushes.length ? html`${active.length ? html`<h3>Try pushes${planned.length > 1 ? html` ${approvePushControls(r, planned, back)}` : null}</h3><div class="rows">${active.map((p) => pushRowOf(r, p, ctx))}</div>` : null}${
-      finished.length || declined.length
-        ? html`<details class="fold pushes" data-fold="finished-pushes"><summary>${plural(finished.length, active.length ? "finished try push" : "try push")}${declined.length ? `, ${declined.length} declined or withdrawn` : ""}</summary>${foldContent(
-            r,
-            ctx,
-            "finished-pushes",
-            () =>
-              html`<div class="rows">${finished.map((p) => pushRowOf(r, p, ctx))}${
-                declined.length ? html`<details class="fold" data-fold="declined-pushes"><summary>${declined.length} declined or withdrawn</summary>${foldContent(r, ctx, "declined-pushes", () => html`<div class="rows">${declined.map((p) => pushRowOf(r, p, ctx))}</div>`)}</details>` : null
-              }</div>`,
-          )}</details>`
-        : null
-    }` : null}${stacks.length === 1 ? stackSubmit(r, stacks[0], ctx) : null}${pushes.length || stacks.length === 1 ? html`<hr class="part">` : null}
+    ${pushes.length
+      ? foldSection(
+          r,
+          ctx,
+          "pushes",
+          "pushes-section",
+          sectionHead("Try pushes", pushes.length, undefined, planned.length > 1 ? html`<span class="sec-controls">${approvePushControls(r, planned, back)}</span>` : null),
+          html`${active.length ? html`<div class="rows">${active.map((p) => pushRowOf(r, p, ctx))}</div>` : null}${
+            finished.length || declined.length
+              ? html`<details class="fold pushes" data-fold="finished-pushes"><summary>${plural(finished.length, "finished try push")}${declined.length ? `, ${declined.length} declined or withdrawn` : ""}</summary>${foldContent(
+                  r,
+                  ctx,
+                  "finished-pushes",
+                  () =>
+                    html`<div class="rows">${finished.map((p) => pushRowOf(r, p, ctx))}${
+                      declined.length ? html`<details class="fold" data-fold="declined-pushes"><summary>${declined.length} declined or withdrawn</summary>${foldContent(r, ctx, "declined-pushes", () => html`<div class="rows">${declined.map((p) => pushRowOf(r, p, ctx))}</div>`)}</details>` : null
+                    }</div>`,
+                )}</details>`
+              : null
+          }`,
+        )
+      : null}${stacks.length === 1 ? stackSubmit(r, stacks[0], ctx) : null}${pushes.length || stacks.length === 1 ? html`<hr class="part">` : null}
     ${r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : null}
-    ${stacks.map((s) => stackSection(r, s, ctx, stacks.length > 1))}
+    ${wip.length
+      ? foldSection(
+          r,
+          ctx,
+          "wip",
+          "wip-section",
+          sectionHead("Work in progress", wip.length, costOf(r, [...new Set(wip.flatMap((x) => (x === undefined ? [] : r.items[x]?.jobs ?? [])))].map((j) => r.jobs[j]), ctx)),
+          html`${stacks.map((s) => stackSection(r, s, ctx, stacks.length > 1))}
     ${loose.length ? html`<h3>Patches</h3><div class="rows">${loose.map((p) => patchRow(r, p, ctx))}</div>` : null}
     ${
       // Groups with only DEBUG commits aren't on their way into the stack: those commits ride on top of its next push.
       repro.length ? html`<h3>DEBUG commits for the stack's next try push</h3>${groupRows(r, repro, ctx, false)}` : null
     }
-    ${toStack.some((i) => itemBucket(r, i, ctx) !== "closed") ? html`${stacks.length || loose.length ? html`<h3>Not in a stack yet</h3>` : null}${groupRows(r, toStack, ctx, false)}` : null}
+    ${open.length ? html`${stacks.length || loose.length ? html`<h3>Not in a stack yet</h3>` : null}${groupRows(r, toStack, ctx, false)}` : null}`,
+        )
+      : null}
     ${landedRows.length ? landedSection(r, ctx, landedRows.map((x) => x.row), costOf(r, [...new Set([...landed.map((i) => i.id), ...partly.map((p) => p.item!)])].flatMap((i) => r.items[i].jobs.map((j) => r.jobs[j])), ctx)) : null}
     ${closedSection(handOffs(r, ctx), closedFold(r, items.filter((i) => (itemBucket(r, i, ctx) === "closed" && i.state !== "taken over") || r.movedTo?.[i.id] !== undefined), ctx))}
     ${stacks.length || loose.length || items.length || landed.length ? html`<hr class="part">` : null}
@@ -483,10 +509,6 @@ function itemRows(r: RequestState, i: ItemView, ctx: RenderContext): Html {
 }
 
 // What the rows a fold hides cost, on its summary.
-function foldCost(c: { usd: number; running: boolean }): Html | null {
-  return c.usd > 0 ? html`<span class="sub"> · ${shownCost(c)}</span>` : null;
-}
-
 // A work item's cost opens its own profile.
 function costLabel(r: RequestState, i: ItemView, ctx: RenderContext): Html | null {
   const c = costOf(r, i.jobs.map((j) => r.jobs[j]), ctx);
@@ -944,7 +966,7 @@ function pastPlan(r: RequestState, p: RequestState["recoveryPlans"][number]): Ht
 // The factory's notes and the recovery plans already answered are all notes, oldest first.
 function notesFold(r: RequestState, plans: RequestState["recoveryPlans"]): Html | null {
   const notes = [...r.notes.slice(-10).map((n) => ({ t: n.t, h: noteHtml(n) })), ...plans.map((p) => ({ t: p.t, h: pastPlan(r, p) }))].sort((a, b) => a.t.localeCompare(b.t));
-  return notes.length ? html`<details class="fold" data-fold="notes"><summary>${plural(notes.length, "note")}</summary><div class="notes">${notes.map((n) => n.h)}</div></details>` : null;
+  return notes.length ? html`<details class="fold" data-fold="notes"><summary class="sec-head">${sectionHead("Notes", notes.length)}</summary><div class="notes">${notes.map((n) => n.h)}</div></details>` : null;
 }
 
 function noteHtml(n: RequestState["notes"][number]): Html {
@@ -1057,7 +1079,7 @@ function requestJobs(r: RequestState, ctx: RenderContext): Html | null {
   const jobs = Object.values(r.jobs)
     .filter((j) => j.item === undefined && j.endedAt !== undefined)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  return jobs.length ? html`<details class="fold" data-fold="jobs"><summary>${plural(jobs.length, "task")}${foldCost(costOf(r, jobs, ctx))}</summary>${foldContent(r, ctx, "jobs", () => html`<div class="jobs">${jobs.map((j) => jobLine(r, j, ctx))}</div>`)}</details>` : null;
+  return jobs.length ? html`<details class="fold" data-fold="jobs"><summary class="sec-head">${sectionHead("Tasks", jobs.length, costOf(r, jobs, ctx))}</summary>${foldContent(r, ctx, "jobs", () => html`<div class="jobs">${jobs.map((j) => jobLine(r, j, ctx))}</div>`)}</details>` : null;
 }
 
 // A bug draft's description, its markdown to copy: to paste in the form when it's too long for the form's URL. Its id
