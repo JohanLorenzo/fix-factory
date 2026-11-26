@@ -9,7 +9,8 @@ import { appendEvent, listRequests, readEvents, type EventInput } from "../state
 import { foldEvents } from "../state/fold.ts";
 import { groupMembers, jobDir, readPidFile, startJob } from "../state/jobs.ts";
 import type { Event, FactoryConfig } from "../types.ts";
-import { Orchestrator, withDryRun, worktreeLock } from "./main.ts";
+import { fairOrder, Orchestrator, withDryRun, worktreeLock } from "./main.ts";
+import type { JobPlan } from "./plan.ts";
 import { ANNOTATIONS_ITEM, CANCELLED } from "./next.ts";
 import { sessionIdFor } from "./plan.ts";
 
@@ -380,5 +381,13 @@ describe("Orchestrator", () => {
     const tick2 = worktreeLock(config, []);
     assert.equal(tick2(resolve), true);
     assert.equal(tick2(rewrite), false);
+  });
+});
+
+describe("fairOrder", () => {
+  it("by priority; among agents alike, the request with the fewest running first, counting those it starts", () => {
+    const st = (request: string, key: string, priority?: number, kind = "agent") => ({ request, plan: { purpose: { key, what: "author" }, kind, name: "x", ...(priority === undefined ? {} : { priority }) } as unknown as JobPlan });
+    const order = fairOrder([st("busy", "b1"), st("busy", "b2"), st("idle", "i1"), st("idle", "i2"), st("busy", "urgent", 0)], ["busy", "busy"]);
+    assert.deepEqual(order.map((x) => x.plan.purpose.key), ["urgent", "i1", "i2", "b1", "b2"]);
   });
 });

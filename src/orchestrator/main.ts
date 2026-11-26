@@ -451,7 +451,7 @@ export class Orchestrator {
     const running = this.requests().flatMap((id) => Object.values(this.load(id).s.jobs).filter((j) => j.endedAt === undefined));
     let agents = running.filter((j) => j.kind === "agent").length;
     let builds = running.filter((j) => j.kind === "build").length;
-    starts.sort((a, b) => (a.plan.priority ?? DEFAULT_PRIORITY) - (b.plan.priority ?? DEFAULT_PRIORITY));
+    starts = fairOrder(starts, this.requests().flatMap((id) => Object.values(this.load(id).s.jobs).filter((j) => j.endedAt === undefined && j.kind === "agent").map(() => id)));
     // The jobs planned but not started this pass, and why: the page tells those from an item nothing will start for.
     const held: PlanningPass["held"] = this.deferred.map((d) => ({ request: d.request, item: d.plan.item, key: d.plan.purpose.key, why: "worktree busy" }));
     const hold = (request: RequestId, plan: JobPlan, why: PlanningPass["held"][number]["why"]) => held.push({ request, item: plan.item, key: plan.purpose.key, why });
@@ -596,4 +596,25 @@ if (import.meta.main) {
 function readPlan(stateDir: string, job: JobId): JobPlan | undefined {
   const path = join(jobDir(stateDir, job), "plan.json");
   return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as JobPlan) : undefined;
+}
+
+// By priority; among agents of the same priority, the request with the fewest agents running (counting those it starts
+// before) goes first, so a request with many items doesn't take every slot that frees up.
+export function fairOrder<T extends { request: RequestId; plan: JobPlan }>(starts: T[], runningAgents: RequestId[]): T[] {
+  const count = new Map<RequestId, number>();
+  for (const r of runningAgents) count.set(r, (count.get(r) ?? 0) + 1);
+  const left = [...starts];
+  const out: T[] = [];
+  while (left.length) {
+    let best = 0;
+    for (let i = 1; i < left.length; i++) {
+      const a = left[i], b = left[best];
+      const pa = a.plan.priority ?? DEFAULT_PRIORITY, pb = b.plan.priority ?? DEFAULT_PRIORITY;
+      if (pa !== pb ? pa < pb : a.plan.kind === "agent" && b.plan.kind === "agent" && (count.get(a.request) ?? 0) < (count.get(b.request) ?? 0)) best = i;
+    }
+    const [next] = left.splice(best, 1);
+    if (next.plan.kind === "agent") count.set(next.request, (count.get(next.request) ?? 0) + 1);
+    out.push(next);
+  }
+  return out;
 }
