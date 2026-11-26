@@ -713,3 +713,11 @@ test("a push's task count is its test jobs, each chunk, times their rebuild coun
   assert.equal(jobCount(jobs, 3), 9);
   assert.equal(jobCount(jobs, { "test-mac/opt-test-verify-path": 2 }), 5);
 });
+
+test("unaskedVariants: the test-verify variants a broad query takes in, not those a query names", async () => {
+  const { unaskedVariants } = await import("./try.ts");
+  const tasks = ["test-linux2404-64/debug-test-verify", "test-linux2404-64/debug-test-verify-gpu", "test-linux2404-64/debug-test-verify-wpt", "test-android-em-14-x86_64/debug-geckoview-test-verify-isolated", "test-linux2404-64/opt-test-verify-nofis"];
+  assert.deepEqual(unaskedVariants(["-q", "'test-verify !-path"], tasks), ["gpu", "wpt", "no-fission", "Android", "isolated-process"]);
+  assert.deepEqual(unaskedVariants(["-q", "'test-verify !-path"], ["test-linux2404-64/debug-test-verify"]), []);
+  assert.deepEqual(unaskedVariants(["-q", "'test-verify-gpu", "-q", "'test-verify !-path"], tasks.slice(0, 2)), []);
+});

@@ -1113,9 +1113,10 @@ class Planner {
       if (revised) for (const id of these) if (this.s.pushes[id] && !this.s.pushes[id].revises) this.event({ type: "try-context", request: this.s.id, push: id, revises: revised });
       ids.push(...these);
       dry.push(...(d as DryRunResult[]));
-      // A query that selected nothing goes back to its planner before you see it, once: not after its own revision.
+      // A query that selected nothing, or test-verify jobs no query named (try.ts unaskedVariants), goes back to its
+      // planner before you see it, once: not after its own revision.
       these.forEach((id, i) => {
-        const nothing = (d[i] as DryRunResult).warnings.filter((w) => w.includes(" selected nothing: "));
+        const nothing = (d[i] as DryRunResult).warnings.filter((w) => w.includes(" selected nothing: ") || w.startsWith("Its queries selected nothing they name for test-verify's"));
         const again = (revised ?? []).some((x) => this.s.pushes[x]?.withdrawn);
         if (nothing.length && !again && waiting(id)) this.event(this.ev("try-declined", { push: id, text: `its dry run: ${nothing.join(" ")}`, replan: true, by: "factory" }));
       });

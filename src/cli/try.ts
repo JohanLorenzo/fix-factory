@@ -234,6 +234,21 @@ export function findDuplicate(result: { tryTaskConfig: Record<string, unknown>; 
 
 // The -q queries no selected task matches, judged by their exact terms ('x, ^x, x$) as fzf matches them; fuzzy terms,
 // negations and alternatives (|) aren't judged.
+// The test-verify variants a push selects that none of its queries names: a broad query (\`'test-verify\`) takes in
+// every one, gpu, wpt, no-fission and Android ones included, whatever the tests it changes.
+const TV_VARIANTS: [string, RegExp, RegExp][] = [
+  ["gpu", /test-verify-gpu/, /gpu/],
+  ["wpt", /test-verify-wpt/, /wpt/],
+  ["no-fission", /test-verify.*-nofis|nofis.*test-verify/, /nofis|no-fission/],
+  ["Android", /^test-android.*test-verify/, /android/],
+  ["isolated-process", /test-verify.*isolated|isolated.*test-verify/, /isolated|-iso/],
+];
+
+export function unaskedVariants(args: string[], tasks: string[]): string[] {
+  const queries = args.flatMap((a, i) => (args[i - 1] === "-q" || args[i - 1] === "--query" ? [a] : [])).join(" ");
+  return TV_VARIANTS.filter(([, label, named]) => !named.test(queries) && tasks.some((t) => label.test(t))).map(([name]) => name);
+}
+
 export function unmatchedQueries(args: string[], tasks: string[]): string[] {
   const queries = args.flatMap((a, i) => (args[i - 1] === "-q" || args[i - 1] === "--query" ? [a] : []));
   return queries.filter((q) => {
@@ -282,7 +297,11 @@ async function dryRunHere(cwd: string, args: string[], opts: { pending?: Pending
   }
   const parsed = parseDryRunOutput(r.stdout);
   const commits = await stackCommits(cwd, run);
-  const warnings = [...parsed.warnings, ...unmatchedQueries(args, parsed.tasks).map((q) => `-q "${q}" selected nothing: no task of the push matches it (a platform or suite name that doesn't exist, tasks that don't run that folder, or tasks only in the full task set, like macOS standalone mochitests: those need --full).`)];
+  const variants = unaskedVariants(args, parsed.tasks);
+  const warnings = [
+    ...parsed.warnings,
+    ...(variants.length ? [`Its queries selected nothing they name for test-verify's ${variants.join(", ")} jobs: a query that doesn't say which test-verify jobs takes them all, on every platform. Name the platforms and test-verify jobs the changed tests run in (plain test-verify for desktop browser-chrome tests), and a variant only when a changed test runs in it.`] : []),
+    ...unmatchedQueries(args, parsed.tasks).map((q) => `-q "${q}" selected nothing: no task of the push matches it (a platform or suite name that doesn't exist, tasks that don't run that folder, or tasks only in the full task set, like macOS standalone mochitests: those need --full).`)];
   if (commits.length === 0) {
     warnings.push("The stack has no commits that aren't on a remote: the push would only carry the try config.");
   }
