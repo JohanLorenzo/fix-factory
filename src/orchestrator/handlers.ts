@@ -128,8 +128,8 @@ export function handleFinished(input: HandlerInput): HandlerResult {
       break;
     }
     case "merge": {
-      // Merging and splitting moves tests between groups, never adds or drops one: a dropped test
-      // would never get an item.
+      // Merging and splitting moves tests between groups, never adds one. A test it leaves out stays in its input
+      // cluster (next.ts groups()): with thousands of clusters, an agent can't list them all.
       const cluster = input.view.byKey.get(purpose.key.replace(/^merge:/, "cluster:"))!.findLast(succeeded)!;
       const clusters = (JSON.parse(input.outputOf(cluster.job)) as { groups: ClusterGroup[] }).groups;
       const given = new Set(clusters.flatMap((g) => g.tests));
@@ -137,17 +137,15 @@ export function handleFinished(input: HandlerInput): HandlerResult {
       const keys = new Set(clusters.flatMap((g) => [g.key, g.message]));
       const report = input.report as MergeClustersReport;
       const got = new Set(report.groups.flatMap((g) => g.tests));
-      const missing = [...given].filter((t) => !got.has(t));
       const extra = [...got].filter((t) => !given.has(t));
       // Where each group failed comes from the clusters it names: an unknown key would lose it.
       const unknown = [...new Set(report.groups.flatMap((g) => g.from).filter((k) => !keys.has(k)))];
-      if (missing.length || extra.length || unknown.length) {
+      if (extra.length || unknown.length) {
         const problems = [
-          missing.length ? `tests missing from your groups: ${missing.join(", ")}` : "",
           extra.length ? `tests that weren't in the input groups: ${extra.join(", ")}` : "",
           unknown.length ? `\`from\` names clusters that don't exist: ${unknown.join(", ")} (use the input groups' \`key\` values)` : "",
         ];
-        throw new InvalidReport(`${problems.filter(Boolean).join("; ")}. Every test of the input groups must be in your groups, and only those.`);
+        throw new InvalidReport(`${problems.filter(Boolean).join("; ")}. Your groups have only the input groups' tests.`);
       }
       break;
     }

@@ -1354,7 +1354,14 @@ class Planner {
         ...(taskIds.length ? { taskIds } : {}),
       };
     });
-    return withSingles(merged);
+    // The tests it left out stay in their clusters, each in its first one.
+    const placed = new Set(merged.flatMap((g) => g.tests));
+    const left = groups.flatMap((g) => {
+      const tests = g.tests.filter((t) => !placed.has(t));
+      for (const t of tests) placed.add(t);
+      return tests.length ? [strip({ ...g, tests })] : [];
+    });
+    return withSingles([...merged, ...left]);
   }
 
   // Whether the request says not to fix a failure with that message.

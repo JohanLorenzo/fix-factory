@@ -638,7 +638,7 @@ describe("3. work list", () => {
     assert.deepEqual(sc.state().items["i-test-a"].group.tests, ["a/test_a.js", "c/browser_c.js"]);
   });
 
-  it("rejects a merge-clusters report that drops or adds a test: one retry with the error, then it comes to you", () => {
+  it("rejects a merge-clusters report that adds a test: one retry with the error, then it comes to you", () => {
     const sc = tryPushFinished();
     sc.step();
     sc.complete("try-table:initial:final", { output: table() });
@@ -646,21 +646,32 @@ describe("3. work list", () => {
     sc.step();
     sc.complete("cluster:initial:final", { output: { groups: [group("ka", "a/test_a.js", "boom"), group("kb", "b/test_b.js", "bang")], singles: [] } });
     sc.step();
-    const dropped = { groups: [{ message: "boom", tests: ["a/test_a.js"], configs: [], from: ["ka"], reason: "unchanged" }], feedback: [] };
-    assert.throws(() => sc.complete("merge:initial:final", { report: dropped }), (e: Error) => e instanceof InvalidReport && /missing from your groups: b\/test_b\.js/.test(e.message));
     const added = { groups: [{ message: "boom", tests: ["a/test_a.js", "b/test_b.js", "z/test_z.js"], configs: [], from: ["ka", "kb"], reason: "same" }], feedback: [] };
-    assert.throws(() => sc.complete("merge:initial:final", { report: added }), /weren't in the input groups: z\/test_z\.js/);
+    assert.throws(() => sc.complete("merge:initial:final", { report: added }), (e: Error) => e instanceof InvalidReport && /weren't in the input groups: z\/test_z\.js/.test(e.message));
     assert.deepEqual(sc.of("agent-report"), []);
     // What the runner records for it.
-    sc.complete("merge:initial:final", { error: "invalid report: tests missing from your groups: b/test_b.js" });
+    sc.complete("merge:initial:final", { error: "invalid report: tests that weren't in the input groups: z/test_z.js" });
     assert.deepEqual(sc.step(), ["merge:initial:final"]);
     const retry = sc.plan("merge:initial:final");
     assert.equal(retry.agent?.resume, true);
-    assert.match(retry.agent?.message ?? "", /tests missing from your groups: b\/test_b\.js/);
-    sc.complete("merge:initial:final", { error: "invalid report: tests missing from your groups: b/test_b.js" });
+    assert.match(retry.agent?.message ?? "", /weren't in the input groups: z\/test_z\.js/);
+    sc.complete("merge:initial:final", { error: "invalid report: tests that weren't in the input groups: z/test_z.js" });
     sc.step();
     assert.ok(sc.open()[0].startsWith("failed:"));
     assert.deepEqual(Object.keys(sc.state().items), []);
+  });
+
+  it("keeps a test a merge-clusters report leaves out in its own cluster: with thousands of them, an agent can't list every one", () => {
+    const sc = tryPushFinished();
+    sc.step();
+    sc.complete("try-table:initial:final", { output: table() });
+    sc.complete("collect:initial:final", { output: [failure("a/test_a.js", "boom"), failure("b/test_b.js", "bang"), failure("c/test_c.js", "bang")] });
+    sc.step();
+    sc.complete("cluster:initial:final", { output: { groups: [group("ka", "a/test_a.js", "boom"), { ...group("kb", "b/test_b.js", "bang"), tests: ["b/test_b.js", "c/test_c.js"] }], singles: [] } });
+    sc.step();
+    sc.complete("merge:initial:final", { report: { groups: [{ message: "boom", tests: ["a/test_a.js", "b/test_b.js"], configs: [], from: ["ka"], reason: "same" }], feedback: [] } });
+    sc.settle();
+    assert.deepEqual(Object.values(sc.state().items).map((i) => [i.group.message, i.group.tests]).sort(), [["bang", ["c/test_c.js"]], ["boom", ["a/test_a.js", "b/test_b.js"]]]);
   });
 
   // The clusters of tryPushFinished: two groups failing on different configs and tasks.
