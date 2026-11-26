@@ -1602,13 +1602,16 @@ class Planner {
     const session = this.authorJobs(item).filter((j) => j.purpose.reason === "initial" || j.purpose.reason === "start").at(-1);
     const removed = session && removedWorktree(this.view, session.cwd);
     if (!removed) return false;
+    // One restore of it at a time (a retry of an earlier one may still run).
+    if (this.view.jobs.some((j) => !j.end && j.purpose.key.startsWith(`wt-restore:${removed}:`))) return true;
     const removal = this.view.jobs.findLast((j) => isRemoval(j.purpose.key, removed) && succeeded(j))!;
     const build = this.itemBuild(item);
-    if (!this.view.byKey.has(`wt-restore:${removed}:${removal.job}:v2`) && this.ctx.claimWorktree && !this.ctx.claimWorktree(`wt-restore:${removed}`, build)) return true;
+    if (!this.view.byKey.has(`wt-restore:${removed}:${removal.job}:v3`) && this.ctx.claimWorktree && !this.ctx.claimWorktree(`wt-restore:${removed}`, build)) return true;
     // On its kept branch, as it was: no --base; with the build its author asked for, if any.
     // A compiled build that fails still gives it its tree: its author's commits may be what doesn't compile (switchBuild).
     const keep = build === "opt" || build === "full" ? ["--keep-failed-build"] : [];
-    this.want(`wt-restore:${removed}:${removal.job}:v2`, () => ({ ...this.worktree(removed, { item }, build), cli: { tool: "worktree.ts", args: ["create", removed, "--build", build, "--notes", itemDir(this.config.stateDir, this.s.id, item), ...keep] } }));
+    // v3: a failed compiled build gives the tree (v2's failed restores are made again that way).
+    this.want(`wt-restore:${removed}:${removal.job}:v3`, () => ({ ...this.worktree(removed, { item }, build), cli: { tool: "worktree.ts", args: ["create", removed, "--build", build, "--notes", itemDir(this.config.stateDir, this.s.id, item), ...keep] } }));
     return true;
   }
 
