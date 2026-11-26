@@ -278,6 +278,8 @@ export function similarMessages(a: string, b: string): boolean {
 // A patch event's fields from its view, to change one of them.
 type Ask = { n: number; text: string }; // your nth verify-stack, and why
 
+const GIVEN_PUSH = "verifypath-given"; // a burndown's try push from its text (config signalPush)
+
 function patchFields(p: PatchView): Omit<PatchView, "id" | "deps" | "review" | "replyDrafts"> & { patch: PatchId } {
   const { id, deps: _d, review: _r, replyDrafts: _rd, ...rest } = p;
   return { patch: id, ...rest };
@@ -1055,6 +1057,8 @@ class Planner {
   // No un-skip push: one of test-verify-path tasks (bug 2086055) on the folder, so what fails test-verify there is known
   // before anything is fixed. Done once it's made, or declined.
   private verifyPathPush(wt: { path: string; branch: string }): boolean {
+    this.givenPush();
+    if (this.s.pushes[GIVEN_PUSH]?.rev) return true;
     const e = this.annotationsEpoch();
     const file = dataPath(this.config, this.s.id, "no-push-yet.json");
     const planned = this.planPushes(
@@ -1253,6 +1257,15 @@ class Planner {
       .map((p) => ({ push: p.id, purpose: p.purpose, command: p.command, ...(p.replan ? { userAskedToRevise: p.declined! } : { declinedByTheUser: p.declined! }) }));
   }
 
+  // The try push a burndown's text says to start from (its test-verify-path results, say: config signalPush): one of
+  // its signal pushes, read as one it made, and no test-verify-path push of its own.
+  private givenPush(): void {
+    const rev = typeof this.s.config.signalPush === "string" ? this.s.config.signalPush.trim() : "";
+    if (this.s.kind !== "burndown" || !rev || this.s.pushes[GIVEN_PUSH]) return;
+    this.event(this.ev("try-planned", { push: GIVEN_PUSH, purpose: "The try push the request starts from: its failures of this folder's tests", title: "The try push you gave", command: [] }));
+    this.event(this.ev("try-pushed", { push: GIVEN_PUSH, rev, url: `https://treeherder.mozilla.org/jobs?repo=try&revision=${rev}` }));
+  }
+
   private signalPushes(): PushId[] {
     // A declined un-skip push gives no signal: the work list then comes from the folder's history.
     return Object.keys(this.s.pushes).filter((id) => (id === "initial" || id.startsWith("unskip") || id.startsWith("verifypath")) && this.s.pushes[id].declined === undefined);
@@ -1264,6 +1277,7 @@ class Planner {
     // what central has no data on, the skipped tests and test-verify.
     const first = this.s.kind === "burndown" && this.s.step === "first signal";
     if ((at(this.s.step) < at("work list") && !first) || at(this.s.step) > at("verify on try")) return;
+    this.givenPush();
     const pushes = this.signalPushes().filter((id) => this.s.pushes[id].rev);
     const goal = this.s.text.trim() || "find the failures to fix";
     const e = this.stepEpoch("work list");
@@ -1298,7 +1312,7 @@ class Planner {
             this.workListPending = this.workListUnread = true;
             continue;
           }
-          this.itemsFromTriage(this.rep<TriageTryReport>(triage));
+          this.itemsFromTriage(this.rep<TriageTryReport>(triage), push === GIVEN_PUSH);
         }
         firstRunDone = true;
       }
@@ -1327,8 +1341,12 @@ class Planner {
     // Failures the request says not to fix (its config's ignoreFailures) make no group: clusters share one message. Nor
     // do the tests it leaves out (excludePaths): a group keeps its other tests.
     const kept = (g: ClusterGroup) => !this.ignoredFailure(g.message);
+    // A burndown's pushes may run other folders too (the one it was given, for several requests): only its folder's
+    // tests are its own. Of the push it was given, only those with no item yet: what it showed may have come by message.
+    const folder = this.s.kind === "burndown" && scope !== "folder" && this.s.folder ? this.s.folder.replace(/\/+$/, "") : undefined;
+    const known = scope === GIVEN_PUSH ? this.knownTests() : undefined;
     const inScope = (g: ClusterGroup): ClusterGroup[] => {
-      const tests = g.tests.filter((t) => !this.excludedTest(t));
+      const tests = g.tests.filter((t) => !this.excludedTest(t) && (folder === undefined || t.startsWith(`${folder}/`)) && !known?.has(t));
       return tests.length ? [{ ...g, tests }] : [];
     };
     const out = this.out<{ groups: ClusterGroup[]; singles: ClusterGroup[] }>(cluster);
@@ -1509,11 +1527,13 @@ class Planner {
   // A test try found failing that no patch reaches gets a work item; in a burndown, one of its folder failing on central
   // too as well: burning that flakiness down is what the request is for. Not a test with an item already (one you
   // handed back stays handed back).
-  private itemsFromTriage(report: TriageTryReport): void {
+  // Of a push given for several folders, only this one's tests.
+  private itemsFromTriage(report: TriageTryReport, onlyOurs = false): void {
     const tests = this.knownTests();
-    const ours = (test: string) => this.s.kind === "burndown" && this.s.folder !== undefined && test.startsWith(`${this.s.folder}/`);
+    const ours = (test: string) => this.s.kind === "burndown" && this.s.folder !== undefined && test.startsWith(`${this.s.folder.replace(/\/+$/, "")}/`);
     for (const c of report.cells) {
       if (!(c.verdict === "still failing" || (c.verdict === "pre-existing" && c.test && ours(c.test))) || c.patch || !c.test || tests.has(c.test)) continue;
+      if (onlyOurs && !ours(c.test)) continue;
       tests.add(c.test);
       this.createItem({ message: c.evidence.slice(0, 300), tests: [c.test], configs: c.config ? [c.config] : [], ...(c.taskId ? { taskIds: [c.taskId] } : {}) });
     }

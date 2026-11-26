@@ -409,6 +409,28 @@ describe("2. first signal", () => {
     assert.ok(!sc.open().some((k) => k.startsWith("failed:")));
   });
 
+  it("with a try push its text gives (signalPush), reads that push's failures of its folder's tests, and plans no test-verify-path push", () => {
+    const sc = burndown();
+    sc.add({ type: "config-set", request: ID, config: { signalPush: "abc123" } });
+    sc.settle();
+    signalWorktree(sc);
+    sc.complete("annotations", { output: [ann("debug", "fail-if")] });
+    const started = sc.settle();
+    assert.ok(!started.some((k) => k.startsWith("plan:verifypath")), "no push of its own");
+    assert.equal(sc.state().pushes["verifypath-given"].rev, "abc123");
+    assert.ok(sc.view().byKey.has("watch:verifypath-given"), "watched like one it made");
+    sc.add({ type: "try-finished", request: ID, push: "verifypath-given", result: "failures", summary: "2 failed" });
+    sc.settle();
+    sc.complete("collect:verifypath-given:final", { output: [failure("dom/base/test/test_c.html", "bang"), failure("toolkit/other/test_x.js", "bang")] });
+    sc.settle();
+    sc.complete("cluster:verifypath-given:final", { output: { groups: [], singles: [group("kc", "dom/base/test/test_c.html", "bang"), group("kx", "toolkit/other/test_x.js", "bang")] } });
+    sc.complete("try-table:verifypath-given:final", { output: { rev: "abc123", rows: [], unparsed: [] } });
+    sc.settle();
+    const tests = Object.values(sc.state().items).flatMap((i) => i.group.tests);
+    assert.ok(tests.includes("dom/base/test/test_c.html"));
+    assert.ok(!tests.includes("toolkit/other/test_x.js"), "another folder's test, for another request");
+  });
+
   it("without skip-ifs, the work list comes from the folder's history on central", () => {
     const sc = burndown();
     // Central's failures are investigated from the start, while the first signal's push is planned and runs.
