@@ -1045,6 +1045,13 @@ describe("4. investigate and fix", () => {
     assert.doesNotMatch(summary, /Wait in test_a/);
   });
 
+  it("gives its authors the request's constraints with its text: a cause found already, a bug to check first", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom", 2)]);
+    sc.add({ type: "config-set", request: ID, config: { ...sc.state().config, constraints: ["Bug 2096673 explains chaos mode timeouts on macOS."] } });
+    investigating(sc, "i-test-a");
+    assert.equal(sc.plan("author:i-test-a:initial").agent?.vars?.request, `${sc.state().text.trim()}” Its constraints, which stand over what you find: “Bug 2096673 explains chaos mode timeouts on macOS.`);
+  });
+
   it("investigates in the worktree, imports the commits, lints, reviews; a bug draft doesn't ask you to file it yet", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom", 2)]);
     investigating(sc, "i-test-a");

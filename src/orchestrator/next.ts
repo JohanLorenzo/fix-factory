@@ -1257,6 +1257,13 @@ class Planner {
       .map((p) => ({ push: p.id, purpose: p.purpose, command: p.command, ...(p.replan ? { userAskedToRevise: p.declined! } : { declinedByTheUser: p.declined! }) }));
   }
 
+  // The request as its authors get it: its text, and the constraints given since (a known cause, a bug to check
+  // first), which its text doesn't have.
+  private requestForAuthors(): string {
+    const constraints = Array.isArray(this.s.config.constraints) ? (this.s.config.constraints as unknown[]).filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+    return constraints.length ? `${this.s.text.trim()}” Its constraints, which stand over what you find: ${constraints.map((c) => `“${c.trim()}`).join("”; ")}` : this.s.text.trim();
+  }
+
   // The try push a burndown's text says to start from (its test-verify-path results, say: config signalPush): one of
   // its signal pushes, read as one it made, and no test-verify-path push of its own.
   private givenPush(): void {
@@ -1809,7 +1816,7 @@ class Planner {
         this.agent(
           "author",
           "investigate-and-fix",
-          { test: tests, worktree: path, notes: join(itemDir(this.config.stateDir, this.s.id, item.id), "notes"), failureSummary: `"${item.group.message}" on ${item.group.configs.length} configs${rate}; the full group, with its configs and task ids, is in ${groupFile}.${reuse}${before}${sharedNote}${withPush}${others}`, request: this.s.text.trim() },
+          { test: tests, worktree: path, notes: join(itemDir(this.config.stateDir, this.s.id, item.id), "notes"), failureSummary: `"${item.group.message}" on ${item.group.configs.length} configs${rate}; the full group, with its configs and task ids, is in ${groupFile}.${reuse}${before}${sharedNote}${withPush}${others}`, request: this.requestForAuthors() },
           {
             key: `${prefix}:initial`,
             item: item.id,
