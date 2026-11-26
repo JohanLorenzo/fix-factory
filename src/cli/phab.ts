@@ -219,9 +219,12 @@ export async function unknownReviewers(names: string[], conduit: Conduit = makeC
 
 // The revision's Test Plan field, which Phabricator shows when it isn't empty. Its firewall refuses (HTTP 406) any
 // request with <script>, <iframe> or <link …> in it, escaped or not: a zero-width space after each "<" before a
-// letter gets the text through, shown the same.
+// letter gets the text through, shown the same. Phabricator doesn't render code in a link's text, showing its
+// brackets and backticks: they're dropped from the text of [`x` job](url).
 export async function setTestPlan(revision: number, text: string, conduit: Conduit = makeConduit()): Promise<{ revision: number; testPlan: string }> {
-  const value = text.replace(/<(?=[A-Za-z])/g, "<\u200b");
+  const value = text
+    .replace(/\[([^\]\n]*`[^\]\n]*)\]\(/g, (_, label: string) => `[${label.replaceAll("`", "")}](`)
+    .replace(/<(?=[A-Za-z])/g, "<\u200b");
   await conduit("differential.revision.edit", { objectIdentifier: `D${revision}`, transactions: [{ type: "testPlan", value }] });
   return { revision, testPlan: text };
 }

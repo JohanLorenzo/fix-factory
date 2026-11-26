@@ -215,6 +215,13 @@ test("setTestPlan gets a tag past Phabricator's firewall, which refuses <script>
   assert.equal((calls[0][1].transactions as { value: string }[])[0].value, "delaying the module `<\u200bscript>` by 500ms, a < b");
 });
 
+test("setTestPlan drops the backticks of a link's text, which Phabricator shows rather than renders", async () => {
+  const calls: [string, Record<string, unknown>][] = [];
+  const conduit: Conduit = async (method, params) => (calls.push([method, params]), { object: { id: 5 } });
+  await setTestPlan(1, "- Seen in a [`mochitest-plain-repeat` job](https://x/t) with `--repeat 9`.", conduit);
+  assert.equal((calls[0][1].transactions as { value: string }[])[0].value, "- Seen in a [mochitest-plain-repeat job](https://x/t) with `--repeat 9`.");
+});
+
 test("a call refused (429) through one client goes through the other, which later calls use first", async () => {
   const dir = mkdtempSync(join(tmpdir(), "phab-client-"));
   const file = join(dir, "phab-client");
