@@ -1588,7 +1588,12 @@ class Planner {
       return;
     }
     if (!this.want(key)) return;
-    this.resumeAuthor(item.id, `author:${item.id}${this.itemEpoch(item.id)}:build:${author.job}`, "build", `Your worktree, at the same path, now has a ${build} build compiled locally (\`./mach build\` rebuilds what you change). Carry on from where you stopped, then end with the JSON report.`);
+    const restore = this.view.jobs.findLast((j) => j.purpose.key.startsWith(`wt-restore:${name}:`) && succeeded(j));
+    const failed = restore && this.out<{ buildFailed?: string }>(restore).buildFailed;
+    const message = failed
+      ? `Your worktree, at the same path, is now on a tree for a ${build} build compiled locally, but that build failed (${failed}): your commits may be what doesn't compile. Run \`./mach build\` to see the errors, fix them (amend the commit that has them), and build again. Then carry on from where you stopped, and end with the JSON report.`
+      : `Your worktree, at the same path, now has a ${build} build compiled locally (\`./mach build\` rebuilds what you change). Carry on from where you stopped, then end with the JSON report.`;
+    this.resumeAuthor(item.id, `author:${item.id}${this.itemEpoch(item.id)}:build:${author.job}`, "build", message);
   }
 
   // Whether the item's worktree was removed: then it's brought back (on its kept branch), a place in the pool permitting.
@@ -1600,7 +1605,9 @@ class Planner {
     const build = this.itemBuild(item);
     if (!this.view.byKey.has(`wt-restore:${removed}:${removal.job}:v2`) && this.ctx.claimWorktree && !this.ctx.claimWorktree(`wt-restore:${removed}`, build)) return true;
     // On its kept branch, as it was: no --base; with the build its author asked for, if any.
-    this.want(`wt-restore:${removed}:${removal.job}:v2`, () => ({ ...this.worktree(removed, { item }, build), cli: { tool: "worktree.ts", args: ["create", removed, "--build", build, "--notes", itemDir(this.config.stateDir, this.s.id, item)] } }));
+    // A compiled build that fails still gives it its tree: its author's commits may be what doesn't compile (switchBuild).
+    const keep = build === "opt" || build === "full" ? ["--keep-failed-build"] : [];
+    this.want(`wt-restore:${removed}:${removal.job}:v2`, () => ({ ...this.worktree(removed, { item }, build), cli: { tool: "worktree.ts", args: ["create", removed, "--build", build, "--notes", itemDir(this.config.stateDir, this.s.id, item), ...keep] } }));
     return true;
   }
 

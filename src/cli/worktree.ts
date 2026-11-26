@@ -12,6 +12,8 @@
 //     a new one; its objdir is <objdirsDir>/<slot>.
 //     --notes: the artifacts/ of an item's folder (its agents' notes) are copied into the tree's, for an item
 //     whose worktree comes back.
+//     --keep-failed-build: a build that fails still gives the tree, with buildFailed (an author's tree, whose own
+//     commits may be what fails to compile: it fixes them there).
 //     A failed build leaves the worktree in place. Running create again with the same name reuses it (the
 //     worktree at that path on branch <name>) and runs the build again, so a failed create can be retried.
 //
@@ -174,7 +176,7 @@ export async function fetchRemoteBase(repo: string, base: string): Promise<void>
 }
 
 
-export async function create(name: string, opts: { base?: string; build: BuildKind; repo: string; worktreesDir: string; objdirsDir?: string; notes?: string }) {
+export async function create(name: string, opts: { base?: string; build: BuildKind; repo: string; worktreesDir: string; objdirsDir?: string; notes?: string; keepFailedBuild?: boolean }) {
   validateName(name);
   const { repo } = opts;
   if (!existsSync(join(repo, "mach"))) throw new Error(`${repo} is not a Firefox checkout`);
@@ -254,6 +256,9 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
   const env = { ...process.env, MOZCONFIG: mozconfigPath };
   log(`./mach build (${flavor(opts.build)})`);
   const buildStatus = await run(BUILD_COMMAND, dest, env, 2);
+  if (buildStatus !== 0 && opts.keepFailedBuild) {
+    return { name, path: dest, branch: name, base, build: opts.build, mozconfig: mozconfigPath, objdir, buildFailed: `./mach build exited with ${buildStatus}` };
+  }
   if (buildStatus !== 0) {
     throw new Error(`tree created at ${dest} but the build failed (exit ${buildStatus}); running create again reuses it and retries the build`);
   }
@@ -381,10 +386,10 @@ async function main() {
       create: async (args, values) => {
         const build = values.build as BuildKind;
         if (args.length !== 1 || !BUILD_KINDS.includes(build)) {
-          throw new UsageError(`usage: create <name> [--base <ref>] --build ${BUILD_KINDS.join("|")} [--notes <dir>]`);
+          throw new UsageError(`usage: create <name> [--base <ref>] --build ${BUILD_KINDS.join("|")} [--notes <dir>] [--keep-failed-build]`);
         }
         const config = loadConfig();
-        return create(args[0], { base: values.base as string | undefined, build, repo: config.firefoxRepo, worktreesDir: config.worktreesDir, ...(config.objdirsDir ? { objdirsDir: config.objdirsDir } : {}), notes: values.notes as string | undefined });
+        return create(args[0], { base: values.base as string | undefined, build, repo: config.firefoxRepo, worktreesDir: config.worktreesDir, ...(config.objdirsDir ? { objdirsDir: config.objdirsDir } : {}), notes: values.notes as string | undefined, keepFailedBuild: values["keep-failed-build"] === true });
       },
       remove: async (args) => {
         if (args.length !== 1) throw new UsageError("usage: remove <name>");
@@ -392,7 +397,7 @@ async function main() {
         return remove(args[0], { repo: config.firefoxRepo, worktreesDir: config.worktreesDir, stateDir: config.stateDir });
       },
     },
-    { base: { type: "string" }, build: { type: "string" }, notes: { type: "string" } },
+    { base: { type: "string" }, build: { type: "string" }, notes: { type: "string" }, "keep-failed-build": { type: "boolean" } },
   );
 }
 

@@ -4270,6 +4270,21 @@ describe("4. an author that needs a build compiled locally", () => {
     assert.match(String(sc.plan(resumed).agent?.message), /now has a debug build compiled locally/);
     assert.deepEqual(itemWorktrees(sc.state(), sc.view(), config.worktreesDir).map((w) => [w.name, w.build]), [[name, "full"]]);
   });
+  it("whose build fails gets its tree all the same, and is told to fix what doesn't compile", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    sc.pool = { claim: () => true, evicting: new Set() };
+    investigating(sc, "i-test-a");
+    const name = `${ID}-i-test-a`;
+    const job = sc.complete("author:i-test-a:initial", { report: fixed([sha("1")], { state: "needs a build", build: "debug" }) });
+    sc.settle();
+    sc.complete(`remove:${name}:for:${job}`, { output: { name, removed: true } });
+    const restore = sc.settle().find((k) => k.startsWith(`wt-restore:${name}:`))!;
+    assert.equal(sc.plan(restore).cli?.args.at(-1), "--keep-failed-build");
+    sc.complete(restore, { output: { name, path: `/wt/${name}`, buildFailed: "./mach build exited with 2" } });
+    const resumed = sc.settle().find((k) => k.startsWith("author:i-test-a:build:"))!;
+    assert.match(String(sc.plan(resumed).agent?.message), /but that build failed \(\.\/mach build exited with 2\): your commits may be what doesn't compile/);
+    assert.ok(!sc.open().some((k) => k.startsWith("failed:")));
+  });
 });
 
 describe("4. the worktree pool: a retry", () => {
