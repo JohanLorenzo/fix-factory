@@ -450,6 +450,13 @@
     }
     var clamped = t.closest("[data-expand]");
     if (clamped && !t.closest("a")) clamped.classList.toggle("open");
+    // Push to try… opens its box under its line, focused; again, closes it.
+    var ask = t.closest("[data-ask-push]");
+    if (ask) {
+      var box = ask.closest(".stack-submit").nextElementSibling;
+      box.hidden = !box.hidden;
+      if (!box.hidden) box.querySelector("textarea").focus();
+    }
     // Revise… opens its push's row at the box.
     var revise = t.closest("[data-revise]");
     if (revise) {

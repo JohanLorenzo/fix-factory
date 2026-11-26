@@ -157,6 +157,11 @@ describe("forms", () => {
     ]);
   });
 
+  it("makes what you typed in Push to try… the reason of verify-stack", () => {
+    const template = JSON.stringify({ cmd: "verify-stack", reason: "", request: R });
+    assert.deepEqual(commandsFromForm(new URLSearchParams({ command: template, text: "browser-chrome for the BrowserTestUtils change" })), [{ cmd: "verify-stack", reason: "browser-chrome for the BrowserTestUtils change", request: R }]);
+  });
+
   it("reads a follow-up bug's number however it was pasted", () => {
     const template = JSON.stringify({ cmd: "follow-up-bug", request: R, item: "i-a", key: "follow-up-bug:j:0" });
     assert.deepEqual(commandsFromForm(new URLSearchParams({ command: template, bugOrText: "https://bugzil.la/2081216" })), [{ cmd: "follow-up-bug", request: R, item: "i-a", key: "follow-up-bug:j:0", bug: 2081216 }]);

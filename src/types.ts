@@ -512,6 +512,7 @@ export interface PushView {
   since?: PushId; // the stack's push it follows: its changes since then are in RequestState.pushChanges
   regressions?: Regression[];
   purpose: string;
+  plannedAt?: string; // its first plan's
   title?: string; // what it's for, in a few words
   command: string[];
   taskCount?: number;
@@ -571,6 +572,7 @@ export interface RequestState {
   askedTestsAt?: Iso; // when you last asked
   queuedAuthors?: { item: ItemId; key: string; reason: string; message: string; plan?: JobPlan }[]; // your messages, and runs you retried, waiting for their author's worktree
   verifyAsked?: string[];
+  verifyAskedAt?: string[]; // when each was asked
   debugPushAsked?: { item: ItemId; t: Iso }; // your last ask for a push of the DEBUG commits of their own, from that item's row
   reopened: Record<PatchId, Iso>; // when its revision went from closed (landed) back to open: a backout
   landedAt: Record<PatchId, Iso>; // when a poll first saw its revision closed (landed), until a backout reopens it

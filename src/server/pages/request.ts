@@ -6,7 +6,7 @@ import type { BugDraft, ItemId, ItemView, PatchId, JobView, NeedsUser, PatchView
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
-import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
+import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
@@ -128,6 +128,23 @@ function landedSection(r: RequestState, ctx: RenderContext, rows: Html[], cost: 
   }</div>`);
 }
 
+// The try push of the stack you asked for (Push to try…), until a push is planned since: what it waits for. The planner
+// plans it once every work item with a patch in the stack has settled.
+function askedPush(r: RequestState): Html | null {
+  const asks = r.verifyAsked ?? [];
+  const at = r.verifyAskedAt?.at(-1);
+  const text = asks.at(-1);
+  // The planner's own asks (a fix to verify) are its business.
+  if (text === undefined || at === undefined || /^Verify the fix of .* found broken by it \(|, whose author changed its code since its last try push \(/.test(text)) return null;
+  if (Object.values(r.pushes).some((p) => p.plannedAt !== undefined && p.plannedAt > at)) return null;
+  const stacked = new Set(Object.values(r.stacks).flatMap((s) => s.order.map((pid) => r.patches[pid]?.item)));
+  const waiting = Object.values(r.items).filter((i) => stacked.has(i.id) && !SETTLED.includes(i.state));
+  const why = (i: ItemView) => r.needsUser.find((n) => n.item === i.id)?.action.toLowerCase() ?? i.state;
+  return html`<div class="asked-push">You asked for a try push of the stack: “${text}” <span class="sub">· ${
+    waiting.length ? `planned once ${waiting.map((i) => `${groupLabel(r, i)} (${why(i)})`).join(", ")} ${waiting.length === 1 ? "is" : "are"} settled` : "being planned"
+  }</span></div>`;
+}
+
 // A section open unless you folded it, clicking its heading (client.js): that fold remembered as an open one is.
 function foldSection(r: RequestState, ctx: RenderContext, name: string, cls: string, head: Html, body: Html): Html {
   const folded = ctx.openFolds?.get(r.id)?.has(`${name}-folded`) ?? false;
@@ -209,14 +226,14 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
     ${others.length ? html`<div class="jobs">${others.map((j) => jobLine(r, j, ctx))}</div>` : null}
     ${configLine(r)}
     ${splitLine(r)}
-    ${pushes.length
+    ${pushes.length || askedPush(r)
       ? foldSection(
           r,
           ctx,
           "pushes",
           "pushes-section",
           sectionHead("Try pushes", pushes.length, undefined, planned.length > 1 ? html`<span class="sec-controls">${approvePushControls(r, planned, back)}</span>` : null),
-          html`${active.length ? html`<div class="rows">${active.map((p) => pushRowOf(r, p, ctx))}</div>` : null}${
+          html`${askedPush(r)}${active.length ? html`<div class="rows">${active.map((p) => pushRowOf(r, p, ctx))}</div>` : null}${
             finished.length || declined.length
               ? html`<details class="fold pushes" data-fold="finished-pushes"><summary>${plural(finished.length, "finished try push")}${declined.length ? `, ${declined.length} declined or withdrawn` : ""}</summary>${foldContent(
                   r,
@@ -354,7 +371,7 @@ function stackSection(r: RequestState, s: StackView, ctx: RenderContext, header:
 // Verifying and submitting the stack: with one stack, right under the try pushes (so its rows meet what landed below
 // them); with several, under each.
 function stackSubmit(r: RequestState, s: StackView, ctx: RenderContext, submitted = livePatches(r, s).some((p) => p.revision !== undefined) && r.step !== "done"): Html {
-  return html`<div class="stack-submit">${submitted ? verifyStackButton(r.id, requestUrl(r.id)) : null}${submitControls(r, s, requestUrl(r.id), ctx)}</div>`;
+  return html`<div class="stack-submit">${submitted ? verifyStackButton() : null}${submitControls(r, s, requestUrl(r.id), ctx)}</div>${submitted ? verifyStackBox(r.id, requestUrl(r.id)) : null}`;
 }
 
 function stackMenu(r: RequestState, s: StackView, ctx: RenderContext): Html | null {

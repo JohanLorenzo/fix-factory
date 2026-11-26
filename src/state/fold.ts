@@ -144,6 +144,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           break;
         case "verify-asked":
           s.verifyAsked = [...(s.verifyAsked ?? []), e.text];
+          s.verifyAskedAt = [...(s.verifyAskedAt ?? []), e.t];
           break;
         case "debug-push-asked":
           s.debugPushAsked = { item: e.item, t: e.t };
@@ -394,6 +395,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           break;
         case "try-planned": {
           const p = push(e.push);
+          p.plannedAt ??= e.t;
           p.purpose = e.purpose;
           if (e.title) p.title = e.title;
           p.command = e.command;

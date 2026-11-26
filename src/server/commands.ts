@@ -345,6 +345,8 @@ export function commandsFromForm(form: URLSearchParams): unknown[] {
     if (!isObject(c)) {
       return c;
     }
+    // A try push of the stack: what you typed is why.
+    if (text !== null && c.cmd === "verify-stack") return { ...c, reason: text };
     if (text !== null) {
       c.text = text;
     }

@@ -272,8 +272,13 @@ export function pollPhabButton(request: string, back: string): Html {
   return commandButton(request, { cmd: "poll-phab" }, "Check Phabricator now", back, false, "Otherwise checked every 10 minutes while you're on the page, every few hours while you're away");
 }
 
-export function verifyStackButton(request: string, back: string): Html {
-  return commandButton(request, { cmd: "verify-stack", reason: "asked from the page" }, "Push to try", back, false, "Plans a try push of the stack as it stands, for your approval");
+// Opens the box under its line (client.js): what the push should verify, for the agent that plans it.
+export function verifyStackButton(): Html {
+  return html`<button type="button" class="btn small" data-ask-push title="Plans a try push of the stack as it stands, for your approval">Push to try…</button>`;
+}
+
+export function verifyStackBox(request: string, back: string): Html {
+  return html`<form class="cmd joined ask-push" method="post" action="/api/commands" hidden>${commandFields([{ cmd: "verify-stack", reason: "", request }], back)}<textarea class="oneline" name="text" required rows="1" placeholder="What should this try push verify? The agent that plans try pushes gets this"></textarea><button class="btn small">Send</button></form>`;
 }
 
 export function pushDebugButton(request: string, item: string, back: string, commits: string[], replaces?: string): Html {

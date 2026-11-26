@@ -303,8 +303,9 @@ test("stacks: latest event per stack wins", () => {
 });
 
 test("pushes: creation order, progress, result, stubs for unplanned pushes", () => {
+  const planned = ev({ type: "try-planned", push: "push-b", purpose: "product code", command: ["mach", "try"], taskCount: 10 });
   const s = fold(
-    ev({ type: "try-planned", push: "push-b", purpose: "product code", command: ["mach", "try"], taskCount: 10 }),
+    planned,
     ev({ type: "try-planned", push: "push-a", purpose: "tests", command: ["mach", "try", "x"] }),
     ev({ type: "try-pushed", push: "push-b", rev: "r1", url: "u1" }),
     ev({ type: "try-progress", push: "push-b", done: 3, total: 10, failures: 1 }),
@@ -316,6 +317,7 @@ test("pushes: creation order, progress, result, stubs for unplanned pushes", () 
   assert.deepEqual(Object.keys(s.pushes), ["push-b", "push-a", "existing"]);
   assert.deepEqual(s.pushes["push-b"], {
     id: "push-b",
+    plannedAt: planned.t,
     purpose: "product code, replanned",
     command: ["mach", "try"],
     taskCount: 10,

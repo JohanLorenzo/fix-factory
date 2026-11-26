@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { FixtureStateSource } from "../state-source.ts";
 import type { RequestState } from "../../types.ts";
-import { isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
+import { groupLabel, isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
 import { configTable, diff, lineDiff, parseConfig, renderRequest, requestSummary } from "./request.ts";
@@ -642,6 +642,20 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(rowOf(h, "push-root-b71e-1-v1"), /<span class="name" title="[^"]*">push verify-fixes-2: /);
     assert.match(rowOf(h, "push-prefs-ask-1234"), /<span class="name" title="[^"]*">push debug-test_windowminmaxsize-1: /);
     assert.equal(flagText(r, r.needsUser.at(-1)!), "Approve try push verify-fixes-2", "its flag names it the same way");
+  });
+
+  it("a try push of the stack you asked for says what it waits for, until a push is planned since", () => {
+    const r = structuredClone(get("r-20261005-newtab"));
+    const st = Object.values(r.stacks)[0];
+    const item = r.items[r.patches[st.order[0]].item!];
+    item.state = "fix verified locally";
+    r.needsUser.push({ key: "question:j-q", action: "Its author asks you", detail: "?", item: item.id, job: "j-q", since: r.createdAt });
+    r.verifyAsked = ["the BrowserTestUtils change, across browser-chrome"];
+    r.verifyAskedAt = ["2026-11-26T12:00:00.000Z"];
+    const line = () => /<div class="asked-push">[^]*?<\/div>/.exec(renderRequest(r, ctx, true).value)?.[0];
+    assert.equal(line(), `<div class="asked-push">You asked for a try push of the stack: “the BrowserTestUtils change, across browser-chrome” <span class="sub">· planned once ${groupLabel(r, item)} (its author asks you) is settled</span></div>`);
+    r.pushes["root-ask1-abcd-1"] = { id: "root-ask1-abcd-1", purpose: "verify", command: [], plannedAt: "2026-11-26T12:05:00.000Z" };
+    assert.equal(line(), undefined, "planned");
   });
 
   it("shows a planned push's dry-run warnings on its row, without its task count and purpose again", () => {
