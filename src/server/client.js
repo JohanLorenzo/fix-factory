@@ -244,6 +244,9 @@
         });
         var typed = typedFields(main);
         var typing = keepTyping(main, fresh);
+        // The finished requests you unfolded stay so.
+        var rest = main.querySelector("#finished-rest[open]") && fresh.querySelector("#finished-rest");
+        if (rest) rest.open = true;
         main.replaceChildren(fresh);
         restoreFields(main, typed);
         typing();

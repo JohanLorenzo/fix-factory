@@ -121,12 +121,24 @@ export function renderMain(requests: RequestState[], ctx: RenderContext): Html {
   <div id="section-active">${active.map((r) => renderRequest(r, ctx))}</div>
 
   ${finished.length ? html`<h2>Finished requests <span class="count">${finished.length}</span></h2>
-  <div id="section-finished">${finished.filter((r) => r.kind !== "unrouted").map((r) => renderRequest(r, ctx, ctx.open?.includes(r.id)))}</div>
+  <div id="section-finished">${finishedRequests(finished.filter((r) => r.kind !== "unrouted"), ctx)}</div>
   ${finished.some((r) => r.kind === "unrouted") ? html`<div class="simple">${finished.filter((r) => r.kind === "unrouted").map(
     (r) =>
       html`<div class="row" data-request="${r.id}" data-section="finished"><span class="grow"><b>${requestName(r)}</b> <span class="sub">· ${routeOutcome(r)}</span></span>${requestCost(r) > 0 ? html`<a class="cost" href="${profileUrl(ctx, r.id)}" target="_blank" rel="noopener" title="What its agents cost: its profile">${formatCost(requestCost(r))}</a>` : null}</div>`,
   )}</div>` : null}` : null}`;
 }
+
+// The last five finished, and any finished in the last day; the others under "+n more", unfolded with one of them open.
+function finishedRequests(finished: RequestState[], ctx: RenderContext): Html {
+  const recent = (r: RequestState) => ctx.now - Date.parse(r.finishedAt ?? r.updatedAt) < 24 * 3600 * 1000;
+  const shown = finished.filter((r, i) => i < FINISHED_SHOWN || recent(r));
+  const rest = finished.filter((r) => !shown.includes(r));
+  const row = (r: RequestState) => renderRequest(r, ctx, ctx.open?.includes(r.id));
+  return html`${shown.map(row)}${
+    rest.length ? html`<details class="fold rest" id="finished-rest"${rest.some((r) => ctx.open?.includes(r.id)) ? html` open` : null}><summary>+${rest.length} more</summary>${rest.map(row)}</details>` : null
+  }`;
+}
+const FINISHED_SHOWN = 5;
 
 // Its own box, refreshed on every change: a request's refresh redraws only that request.
 export function renderOnTry(requests: RequestState[]): Html {

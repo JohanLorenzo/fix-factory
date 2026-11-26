@@ -83,6 +83,22 @@ describe("overview", () => {
     assert.ok(page.includes(cmd({ cmd: "start-now", request: "r-20261016-popups" })));
   });
 
+  it("shows the last five finished requests, and those finished in the last day; the others under +n more", () => {
+    const done = get("r-20260930-errorsummary");
+    const day = 24 * 3600 * 1000;
+    // Seven finished in the last hour, then three more than a day ago.
+    const at = (n: number) => new Date(ctx.now - n).toISOString();
+    const rs = [...Array(10).keys()].map((n) => ({ ...structuredClone(done), id: `r-done-${n}`, finishedAt: at(n < 7 ? (n + 1) * 60_000 : (n + 2) * day) }));
+    const h = renderOverview(rs, ctx);
+    const fold = h.indexOf('<details class="fold rest" id="finished-rest"><summary>+3 more</summary>');
+    assert.ok(fold > 0, "folded");
+    for (const id of ["r-done-0", "r-done-6"]) assert.ok(h.indexOf(`data-request="${id}"`) < fold, id);
+    for (const id of ["r-done-7", "r-done-9"]) assert.ok(h.indexOf(`data-request="${id}"`) > fold, id);
+    const old = rs.slice(7);
+    assert.match(renderOverview([...old, ...old.map((r) => ({ ...r, id: `${r.id}-b` }))], ctx), /<summary>\+1 more<\/summary>/, "five of six older than a day");
+    assert.match(renderOverview(rs, { ...ctx, open: ["r-done-9"] }), /<details class="fold rest" id="finished-rest" open>/, "unfolded with one of them open");
+  });
+
   it("shows one line per active request with its cost, a link to its profile", () => {
     assert.equal((page.match(/<details class="req/g) ?? []).length, 12, "11 active, 1 finished");
     assert.doesNotMatch(page, /class="step"/, "no internal step names");
