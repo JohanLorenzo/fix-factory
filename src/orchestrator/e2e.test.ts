@@ -90,10 +90,13 @@ test("a try-push request goes from the request to a planned verification push", 
 
     // 4: each item investigated in its own worktree, linted, reviewed.
     // maxBuilds is 1: the second worktree waited for the first.
-    const states = (item: string) => of("item-state").filter((e) => e.item === item).map((e) => e.state);
+    // Which one waited depends on which got the slot first.
+    const waited = (item: string) => of("item-state").some((e) => e.item === item && e.state === "waiting for a build slot");
+    assert.equal([waited("i-test-a"), waited("i-test-b")].filter(Boolean).length, 1);
+    const states = (item: string) => of("item-state").filter((e) => e.item === item && e.state !== "waiting for a build slot").map((e) => e.state);
     assert.deepEqual(states("i-test-a"), ["investigating", "fix verified locally", "in critical review", "reviewed", "in stack"]);
     // test_b's first review had findings: its author was resumed in the same session.
-    assert.deepEqual(states("i-test-b"), ["waiting for a build slot", "investigating", "fix verified locally", "in critical review", "review findings", "fix verified locally", "in critical review", "reviewed", "in stack"]);
+    assert.deepEqual(states("i-test-b"), ["investigating", "fix verified locally", "in critical review", "review findings", "fix verified locally", "in critical review", "reviewed", "in stack"]);
     const authorB = Object.values(s.jobs).filter((j) => j.name === "investigate-and-fix" && j.item === "i-test-b");
     assert.equal(authorB.length, 2);
     assert.equal(authorB[1].sessionId, authorB[0].sessionId);

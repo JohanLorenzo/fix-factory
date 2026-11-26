@@ -1907,11 +1907,14 @@ describe("a push's failures as triaged", () => {
     const first = Object.values(r.items)[0];
     r.items["i-new"] = { ...structuredClone(first), id: "i-new", state: "left as-is", group: { ...first.group, tests: ["t/test_new.js"] } };
     r.pushes.x = { id: "x", purpose: "verify", command: [], rev: "abc", url: "u", result: "failures", summary: "9 failed", analysis: cells };
+    // A push of the stack: its tests of other folders are its too (a patch may break them).
+    r.pushChanges = {};
+    r.jobs["j-dry-x"] = { job: "j-dry-x", kind: "script", name: "try.ts dry-run", purpose: { key: "dry-run:x", what: "dry-run", push: "x", stack: "root" }, startedAt: r.createdAt } as unknown as RequestState["jobs"][string];
     const row = rowOf(renderRequest(r, ctx, true).value, "push-x");
-    assert.ok(row.indexOf(">broken by patch <") < row.indexOf(">failing <"));
+    assert.ok(row.indexOf(">broken by patch <") < row.indexOf(">not from the stack: "));
     assert.match(row, /<li>t\/test_b\.js <span class="sub">on linux, mac, windows<\/span> <span class="sub">· <a href="#patch-p-panel">[^<]*<\/a><\/span><div[^>]*>TypeError again<\/div><div class="next">→ not sent to its author: they changed the patch since this push, and its next push tells <form[^]*?>Leave as a follow-up<\/button><\/form><\/div><\/li>/);
     assert.match(row, /broken by patch <span class="count">1 test<\/span>/);
-    assert.match(row, /failing <span class="count">7 tests<\/span>/);
+    assert.match(row, /not from the stack: central fails the same way <span class="count">7 tests<\/span>/);
     assert.match(row, /<summary>\+2 more<\/summary>/);
     assert.match(row, /<li>t\/test_new\.js [^]*?<div class="next">→ looked into: <a href="#item-i-new">/);
     assert.match(row, /<li>t\/test_none\.js [^]*?<div class="next">→ no fix for it yet<\/div>/);

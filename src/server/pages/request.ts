@@ -1541,7 +1541,7 @@ function pushOutcome(r: RequestState, p: PushView, ctx: RenderContext): Html {
   }
   // Tests, as the section under it counts them, not the configs each failed on.
   const tests = new Map<string, Set<string>>();
-  for (const c of p.analysis ?? []) tests.set(c.verdict, (tests.get(c.verdict) ?? new Set()).add(testKey(c.test ? relativeTest(r, c.test) : (c.taskId ?? "a job"))));
+  for (const c of ownAnalysis(r, p)) tests.set(c.verdict, (tests.get(c.verdict) ?? new Set()).add(testKey(c.test ? relativeTest(r, c.test) : (c.taskId ?? "a job"))));
   const verdicts = [...tests].sort(([a], [b]) => VERDICT_ORDER.indexOf(a) - VERDICT_ORDER.indexOf(b)).map(([v, t]) => [v, t.size] as const);
   const authors = routedTo(r, p);
   const asker = askedBy(r, p);
@@ -1561,9 +1561,26 @@ function pushOutcome(r: RequestState, p: PushView, ctx: RenderContext): Html {
 // The tests that failed in it and that triage didn't look at, each with the work item it went to: one it found (an
 // un-skip push), one whose DEBUG commits it carried, one whose fix it checked. A test merged into another item's is
 // that item's.
+// A burndown's own: of a push of no patch that ran other folders too (one given for several requests), only its
+// folder's tests. A push of its stack's patches keeps them all: a patch may break a test elsewhere.
+function ownFolder(r: RequestState, p: PushView): string | undefined {
+  return r.kind === "burndown" && r.folder && !ofStack(r, p) ? r.folder.replace(/\/+$/, "") : undefined;
+}
+
+function ownFailing(r: RequestState, p: PushView): NonNullable<PushView["failing"]> {
+  const folder = ownFolder(r, p);
+  return (p.failing ?? []).filter((f) => folder === undefined || !f.test.includes("/") || f.test.startsWith(`${folder}/`));
+}
+
+// The same of what triage made of its failures (a job that failed as a whole stays: it names no test).
+function ownAnalysis(r: RequestState, p: PushView): NonNullable<PushView["analysis"]> {
+  const folder = ownFolder(r, p);
+  return (p.analysis ?? []).filter((c) => folder === undefined || !c.test?.includes("/") || c.test.startsWith(`${folder}/`) || c.verdict === "infra");
+}
+
 function toItems(r: RequestState, p: PushView): { test: string; configs: string[]; item?: ItemView }[] {
   const triaged = new Set((p.analysis ?? []).map((c) => testKey(c.test ?? "")));
-  return (p.failing ?? [])
+  return ownFailing(r, p)
     .filter((f) => !triaged.has(testKey(f.test)))
     .map((f) => ({ ...f, item: itemOfTest(r, f.test) }));
 }
@@ -1602,7 +1619,7 @@ function stackOutcome(r: RequestState, p: PushView, commits: string[]): StackOut
   // then those it didn't look at. "fixed" isn't a failure.
   const tests = new Map<string, FailedTest>();
   const configsOf = (c: string | undefined) => (c ?? "").split(/[;,]\s*/).map((x) => x.trim().replace(/^test-/, "")).filter(Boolean);
-  for (const c of p.analysis ?? []) {
+  for (const c of ownAnalysis(r, p)) {
     if (c.verdict === "fixed") continue;
     const name = c.test ? relativeTest(r, c.test).replace(/\s*\([^)]*\)/g, "").trim() : (c.taskId ?? "a job");
     const t = tests.get(testKey(name)) ?? { test: name, path: c.test, configs: [], patches: [] };
@@ -1728,7 +1745,7 @@ function authorAnswer(r: RequestState, p: PushView, item: ItemView): Html | null
 // Each failure no patch's tests matched, as triage saw it, with what it rests on.
 function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html | null {
   const items = toItems(r, p);
-  if (!p.analysis?.length && !items.length) {
+  if (!p.analysis?.length && !items.length && !p.failing?.length) {
     return null;
   }
   // One row per test (its configs and patches together), by verdict, what needs attention first; long lists folded
@@ -1739,7 +1756,7 @@ function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html 
   const groups = new Map<string, { verdict: string; test: string; patches: Html[]; seen: Set<string>; configs: string[]; evidence: string; pids: string[] }>();
   // A job that failed as a whole (infra) is named by its job: triage gives its manifest or task id as its "test".
   const isTest = (t: string) => /\.(js|mjs|html|xhtml|xht|py|toml\b.*\[)/.test(t) && !/\.toml$/.test(t);
-  for (const c of p.analysis ?? []) {
+  for (const c of ownAnalysis(r, p)) {
     const job = c.verdict === "infra" && !(c.test && isTest(c.test));
     const test = job ? `${configsOf(c.config).join(", ") || "a job"}` : c.test ? relativeTest(r, c.test) : (c.taskId ?? "a job");
     const key = `${c.verdict}\n${testKey(test)}`;
@@ -1793,10 +1810,11 @@ function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html 
     html`<li>${relativeTest(r, test)}${configs.length ? html` <span class="sub">on ${configs.map((c) => c.replace(/^test-/, "")).join(", ")}</span>` : null}<div class="next">→ ${
       item ? html`<a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>` : "no work item for it"
     }</div></li>`;
+  const others = new Set([...(p.failing ?? []).map((f) => f.test), ...(p.analysis ?? []).flatMap((c) => (c.test ? [c.test] : []))].filter((t) => !ownFailing(r, { ...p, failing: [{ test: t, configs: [] }] }).length)).size;
   const verdictLabel = (v: string) => (v === "pre-existing" ? (ofStack(r, p) ? "not from the stack: central fails the same way" : "failing") : v === "infra" ? "infra: the job failed, not a test" : v);
   return html`<h4 class="part">What the factory made of its failures</h4>${
     items.length ? html`<h5 class="verdict">to their work items <span class="count">${plural(items.length, "test")}</span></h5><ul class="analysis">${items.map(toItem)}</ul>` : null
-  }${VERDICT_ORDER.filter((v) => all.some((g) => g.verdict === v)).map((v) => {
+  }${others ? html`<div class="sub">${plural(others, "failing test")} of other folders: not this request's.</div>` : null}${VERDICT_ORDER.filter((v) => all.some((g) => g.verdict === v)).map((v) => {
     const these = all.filter((g) => g.verdict === v);
     return html`<h5 class="verdict">${verdictLabel(v)} <span class="count">${plural(these.length, v === "infra" ? "failure" : "test")}</span></h5><ul class="analysis">${firstOf(5, these.map(li), `analysis-${p.id}-${v}`)}</ul>`;
   })}`;
