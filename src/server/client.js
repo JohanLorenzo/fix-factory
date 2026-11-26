@@ -197,10 +197,12 @@
   function reopenFolds(root) {
     pasteFields(false);
     root.querySelectorAll("details.req, details[data-fold], .sec[data-fold]").forEach(function (d) {
-      if (d.matches(".sec")) d.classList.toggle("folded", opened.has(keyOf(d)));
-      else if (!d.open && opened.has(keyOf(d))) d.open = true;
-      // The page of one request comes with it open.
-      else if (d.open && d.matches("details.req")) opened.add(keyOf(d));
+      var key = keyOf(d);
+      if (!key) return;
+      if (d.matches(".sec")) d.classList.toggle("folded", opened.has(key));
+      else if (!d.open && opened.has(key)) d.open = true;
+      // Rendered for what was open when it was asked for: what you closed since stays closed.
+      else if (d.open && !opened.has(key)) d.open = false;
     });
     saveOpened();
   }
