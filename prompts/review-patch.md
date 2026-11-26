@@ -12,7 +12,7 @@ Look for:
 - a wait for animation frames without a comment saying what it waits for (typically the tested code itself waiting for a frame);
 - a wait, delay or ordering change whose reason neither the code nor the message gives, or a comment that only makes sense to someone who read the investigation ("only check it now", "this is the perma-failure");
 - a comment written against the code it replaced ("rather than the host", "no longer", "now"), which a reader of the file doesn't see: it should say what this code does and why, naming any alternative it sets aside and why that fails;
-- a skip-if kept, or narrowed, without saying from which try failure and profile it still fails, and why that failure isn't fixed here;
+- a skip-if of a test this patch fixes left in its manifest, or narrowed, when it names the fix's bug or the test's intermittent bug, or the failure fixed (on any platform), or has no reason left: must-fix, unless the patch says from which try failure and profile it still fails, and why that failure isn't fixed here;
 - an annotation change split from the fix that makes it possible: it belongs in that fix's commit;
 - a fix not verified by the checks it claims;
 - several citations for one claim that all trace back to the same source.
