@@ -1325,7 +1325,7 @@ function pushRowOf(r: RequestState, p: PushView, ctx: RenderContext): Html {
             ? "Being pushed"
             : "Declined or withdrawn",
     // What it's for in a few words; its planner's full purpose in its title and body.
-    name: html`push ${pushName(r, p.id)}: ${p.title ?? p.purpose}`,
+    name: html`${pushName(r, p.id)}: ${p.title ?? p.purpose}`,
     title: p.purpose,
     end: html`${p.taskCount === undefined ? null : html`<span>${plural(p.taskCount, "task")}</span><a class="btn small" href="/requests/${encodeURIComponent(r.id)}/pushes/${encodeURIComponent(p.id)}/view" target="_blank" rel="noopener" title="The commits it carries, in stack-viewer">View stack ↗</a>`}${
       p.rev ? html`<a class="mono" href="${pushUrl(p)}" target="_blank" rel="noopener">${p.rev.slice(0, 12)}</a>` : null
@@ -1425,15 +1425,16 @@ function sinceSection(r: RequestState, p: PushView, ctx: RenderContext): Html | 
     return html`<li><div class="clamp1" data-expand title="Click to see all of it">${md(g.failure)}</div><div class="sub clamp1" data-expand title="Click to see all of it">${g.causedBy && !central ? html`broken by ${link(g.causedBy)} · ` : null}${g.fixedBy && !central ? html`fixed by ${link(g.fixedBy)}: ` : null}${g.how}</div>${central ? html`<div class="next">→ ${fixer(g)}</div>` : null}${statusOf(g) === "not fixed" ? tell(g) : null}</li>`;
   };
   const STATUSES: [string, string][] = [["not fixed", "not fixed yet"], ["fixed", "fixed since"], ["patch removed", "gone with the patch that caused it"], ["pre-existing", "not from the stack: central fails the same way"]];
-  const regressions = p.regressions?.length
-    ? html`<h4 class="part">The regressions of push ${pushName(r, since)}</h4>${STATUSES.map(([st, label]) => {
+  // What it's meant to check, shown while you decide on it; once made, its own results say what it showed.
+  const regressions = p.regressions?.length && !p.rev
+    ? html`<h4 class="part">The regressions of ${pushName(r, since)}</h4>${STATUSES.map(([st, label]) => {
         const these = p.regressions!.filter((g) => statusOf(g) === st);
         return these.length ? html`<h5 class="verdict">${label} <span class="count">${these.length}</span>${st === "not fixed" ? html`: this push won't fix them` : null}</h5><ul class="regressions">${these.map(regression)}</ul>` : null;
       })}`
     : null;
   const changed = changes?.changes.filter((c) => c.status !== "same") ?? [];
   const list = changes
-    ? html`<h4 class="part">Changed since push ${pushName(r, since)}${prev?.rev ? html` (<a href="${pushUrl(prev)}" target="_blank" rel="noopener">${(prev.summary ?? prev.result ?? "").split(":")[0]}</a>)` : null}</h4>${
+    ? html`<h4 class="part">Changed since ${pushName(r, since)}${prev?.rev ? html` (<a href="${pushUrl(prev)}" target="_blank" rel="noopener">${(prev.summary ?? prev.result ?? "").split(":")[0]}</a>)` : null}</h4>${
         changed.length === 0 && changes.removed.length === 0
           ? html`<div class="sub">Nothing: the same patches.</div>`
           : html`<ul class="changes">${firstTwo(`since-changed-${p.id}`, changed.map((c) => {
@@ -1671,7 +1672,7 @@ function stackPushAnalysis(r: RequestState, p: PushView, ctx: RenderContext, com
   const laterLine = (item: ItemView, what: Html | string): Html => {
     const qs = later(item);
     return qs.length
-      ? html`${what}, in ${join(qs.map((q) => html`<a href="#push-${q.id}">push ${pushName(r, q.id)}</a> (${pushWhere(r, q)})`), ", ")}`
+      ? html`${what}, in ${join(qs.map((q) => html`<a href="#push-${q.id}">${pushName(r, q.id)}</a> (${pushWhere(r, q)})`), ", ")}`
       : html`${what}, in no try push yet: <a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>`;
   };
   // A fix in it whose tests failed: what its author made of it, and the version that came of it.

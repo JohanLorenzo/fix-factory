@@ -519,6 +519,7 @@ export interface PushView {
   declined?: string; // why you said no, or why the factory withdrew it
   withdrawn?: boolean; // by the factory, not you
   replan?: boolean; // you asked the agent that planned it for a revision
+  number?: number; // made: its place among the request's pushes made (the initial one aside)
   rev?: string;
   url?: string;
   progress?: { done: number; total: number; failures: number; tests?: { done: number; total: number } }; // tests: of those asked for

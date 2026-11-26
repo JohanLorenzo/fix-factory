@@ -68,7 +68,7 @@ export function flagText(r: RequestState, n: NeedsUser): string {
     return "critical reviews didn't pass";
   }
   if (!job) {
-    return n.push === undefined ? n.action : n.action.replace(n.push, pushName(r, n.push));
+    return n.push === undefined ? n.action : n.action.replace(`try push ${n.push}`, pushName(r, n.push)).replace(n.push, pushName(r, n.push));
   }
   if (actionKind(n, r) === "stopped") {
     return `${jobNoun(job.name)} stopped by you`;

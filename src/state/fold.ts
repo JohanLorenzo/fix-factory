@@ -414,6 +414,8 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           break;
         case "try-pushed": {
           const p = push(e.push);
+          // Numbered in the order they went out, whatever they're for (not the request's initial push).
+          if (e.push !== "initial") p.number ??= Object.values(s.pushes).filter((q) => q.number !== undefined).length + 1;
           p.rev = e.rev;
           p.url = e.url;
           break;

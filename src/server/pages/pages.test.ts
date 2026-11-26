@@ -620,7 +620,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(rowOf(reviewed, "patch-p-drag"), /<span class="name" title="[^"]*"><a class="bug tofile" data-patch="p-drag" href="https:\/\/bugzilla\.mozilla\.org\/enter_bug\.cgi\?[^"]*Drag\+session\+left\+open[^"]*"[^>]*>Bug to file<\/a><span class="ptitle">Close the drag session/);
     assert.match(reviewed, /<span class="to-review">2 to review<\/span>/);
   });
-  it("names a try push by what it's for, numbered", () => {
+  it("numbers the try pushes made in the order they went out, whatever they're for; not those planned", () => {
     const r = structuredClone(get("r-20261010-xpcshell-cwd"));
     const dry = (push: string, stack: string) =>
       ({ job: `j-dry-${push}`, kind: "script", name: "try.ts dry-run", purpose: { key: `dry-run:${push}`, what: "dry-run", push, stack }, startedAt: r.createdAt }) as unknown as RequestState["jobs"][string];
@@ -632,16 +632,16 @@ describe("one fixture per step of docs/MVP.md", () => {
       r.jobs[`j-dry-${id}`] = dry(id, stack);
     }
     r.pushes["root-a62d-1"].rev = "abc";
+    r.pushes["root-a62d-1"].number = 1;
     r.items["i-prefs"].group.tests = ["dom/test/test_windowminmaxsize.xhtml"];
     r.pushes["prefs-ask-1234"] = { id: "prefs-ask-1234", purpose: "Run the DEBUG commit's logging on Linux", command: [] };
     r.pushes.initial = { id: "initial", purpose: "", command: [] };
     r.needsUser.push({ key: "approve-push:root-b71e-1-v1", action: "Approve try push root-b71e-1-v1", detail: "6 tasks · why", push: "root-b71e-1-v1", since: r.createdAt });
     const h = renderRequest(r, ctx, true).value;
-    assert.match(rowOf(h, "push-root-a62d-1"), /<span class="name" title="[^"]*">push verify-stack-1: /);
-    assert.match(rowOf(h, "push-root-b71e-1"), /<span class="name" title="[^"]*">push verify-fixes-1: /, "after a push of the stack that was made");
-    assert.match(rowOf(h, "push-root-b71e-1-v1"), /<span class="name" title="[^"]*">push verify-fixes-2: /);
-    assert.match(rowOf(h, "push-prefs-ask-1234"), /<span class="name" title="[^"]*">push debug-test_windowminmaxsize-1: /);
-    assert.equal(flagText(r, r.needsUser.at(-1)!), "Approve try push verify-fixes-2", "its flag names it the same way");
+    assert.match(rowOf(h, "push-root-a62d-1"), /<span class="name" title="[^"]*">push 1: /);
+    assert.match(rowOf(h, "push-root-b71e-1"), /<span class="name" title="[^"]*">planned push: /);
+    assert.match(rowOf(h, "push-prefs-ask-1234"), /<span class="name" title="[^"]*">planned push: /);
+    assert.equal(flagText(r, r.needsUser.at(-1)!), "Approve planned push", "its flag names it the same way");
   });
 
   it("a try push of the stack you asked for says what it waits for, until a push is planned since", () => {
@@ -781,7 +781,7 @@ describe("one fixture per step of docs/MVP.md", () => {
   });
   it("6. verify on try: one row per push, planned ones with Approve and Approve both, finished ones with their result", () => {
     const h = expanded("r-20261010-xpcshell-cwd");
-    assert.match(rowOf(h, "push-A"), /<span class="name" title="Same configs[^"]*">push A: Same configs and paths as the un-skip push/);
+    assert.match(rowOf(h, "push-A"), /<span class="name" title="Same configs[^"]*">planned push: Same configs and paths as the un-skip push/);
     assert.match(h, /<h3 class="sec-head"><span class="sec-name">Try pushes \(\d+\)<\/span><span class="sec-controls"><form[^]*?>Approve both<\/button><\/form><\/span><\/h3>/);
     const done = Object.values(get("r-20261010-xpcshell-cwd").pushes).find((p) => p.result === "failures")!;
     assert.match(rowOf(h, `push-${done.id}`), /<span class="state">291 failures, 12 groups<\/span>/);
@@ -804,7 +804,7 @@ describe("one fixture per step of docs/MVP.md", () => {
   it("6. verify on try: a push's row names it by its few-word title, its full purpose in its tooltip", () => {
     const r = structuredClone(get("r-20261010-xpcshell-cwd"));
     r.pushes.A.title = "Verify the browser_tab_groups.js fix";
-    assert.match(rowOf(renderRequest(r, ctx, true).value, "push-A"), /<span class="name" title="Same configs[^"]*">push [^:]+: Verify the browser_tab_groups\.js fix<\/span>/);
+    assert.match(rowOf(renderRequest(r, ctx, true).value, "push-A"), /<span class="name" title="Same configs[^"]*">planned push: Verify the browser_tab_groups\.js fix<\/span>/);
   });
 
   it("6. verify on try: a revised push says what you asked and what its planner answered", () => {
@@ -1842,7 +1842,7 @@ describe("lineDiff", () => {
 describe("a push after an earlier one of the stack", () => {
   it("shows that push's regressions with what claims to fix each, then what changed since, with interdiffs", () => {
     const r = structuredClone(get("r-20261005-newtab"));
-    r.pushes.prev = { id: "prev", purpose: "verify", command: [], rev: "abc", url: "https://treeherder.mozilla.org/jobs?repo=try&revision=abc", result: "failures", summary: "20 failed" };
+    r.pushes.prev = { id: "prev", purpose: "verify", command: [], number: 1, rev: "abc", url: "https://treeherder.mozilla.org/jobs?repo=try&revision=abc", result: "failures", summary: "20 failed" };
     r.pushes.next = {
       id: "next",
       purpose: "verify again",
@@ -1857,7 +1857,7 @@ describe("a push after an earlier one of the stack", () => {
     };
     r.pushChanges = { root: { since: "prev", changes: [{ patch: "p-panel", status: "changed", old: "a", new: "b", interdiffFile: "x.diff" }, { patch: "p-glean", status: "same", old: "c", new: "c" }], removed: [{ sha: "d", title: "DEBUG - log" }] } };
     const row = rowOf(renderRequest(r, { ...ctx, readData: (f) => (f === "x.diff" ? "-old\n+new\n" : undefined) }, true).value, "push-next");
-    assert.match(row, /The regressions of push/);
+    assert.match(row, /The regressions of push 1/);
     assert.match(row, /<code>window\.promiseDocumentFlushed is not a function<\/code>/);
     assert.match(row, /fixed by <a href="#patch-p-panel">[^<]*<\/a>: guards the call in chrome windows/);
     assert.ok(row.indexOf("not fixed yet") < row.indexOf("fixed since"), "what nothing fixes first");
@@ -1937,7 +1937,7 @@ describe("a push of the stack", () => {
     assert.match(/<span class="state">(.*?)<\/span>/.exec(row)![1], / · 2 fixes held, 1 fix failed, 4 other tests failed$/);
     assert.match(row, /fixes that held: their tests didn&#39;t fail <span class="count">2<\/span>[^]*browser_topsites_sponsored\.js[^]*browser_trainhop\.js/);
     assert.match(row, /fixes in it that failed <span class="count">1<\/span><\/h5><ul class="analysis"><li><a href="#patch-p-panel">[^]*browser_panel_list\.js/);
-    assert.match(row, /<li>browser_nimbus\.js [^]*?<div class="next">→ a fix made since, in <a href="#push-y">push [^<]*<\/a> \(waiting for your approval\)<\/div>/);
+    assert.match(row, /<li>browser_nimbus\.js [^]*?<div class="next">→ a fix made since, in <a href="#push-y">planned push<\/a> \(waiting for your approval\)<\/div>/);
     assert.match(row, /<li>browser_other\.js [^]*?<div class="next">→ fails the same way on central · no work item for it yet<\/div>/);
     assert.match(row, /<li>toolkit\/x\/browser_far\.js [^]*?<div class="next">→ fails the same way on central · outside browser\/extensions\/newtab\/test\/browser: no work item for it<\/div>/);
     assert.match(row, /<li>T9[^]*?<div class="next">→ infra: a retrigger is a push, ask for it<\/div>/);

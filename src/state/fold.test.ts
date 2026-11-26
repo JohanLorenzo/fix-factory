@@ -302,7 +302,7 @@ test("stacks: latest event per stack wins", () => {
   assert.deepEqual(s.stacks, { s1: { id: "s1", folder: "f", branch: "b", worktree: "/wt", order: ["p2", "p1"], summary: "sum" } });
 });
 
-test("pushes: creation order, progress, result, stubs for unplanned pushes", () => {
+test("pushes: creation order, numbered in the order made, progress, result, stubs for unplanned pushes", () => {
   const planned = ev({ type: "try-planned", push: "push-b", purpose: "product code", command: ["mach", "try"], taskCount: 10 });
   const s = fold(
     planned,
@@ -321,13 +321,14 @@ test("pushes: creation order, progress, result, stubs for unplanned pushes", () 
     purpose: "product code, replanned",
     command: ["mach", "try"],
     taskCount: 10,
+    number: 1,
     rev: "r1",
     url: "u1",
     progress: { done: 10, total: 10, failures: 2 },
     result: "failures",
     summary: "2 failures",
   });
-  assert.deepEqual(s.pushes.existing, { id: "existing", purpose: "", command: [], rev: "r0", url: "u0" });
+  assert.deepEqual(s.pushes.existing, { id: "existing", purpose: "", command: [], number: 2, rev: "r0", url: "u0" });
 });
 
 test("needs-user: opened and cleared by key, re-raising keeps since", () => {

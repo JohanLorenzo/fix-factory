@@ -355,39 +355,13 @@ export function actionKind(n: NeedsUser, r: RequestState): ActionKind {
   return "other";
 }
 
-// A push by what it's for, numbered in order among those for the same thing: verify-stack (the whole stack),
-// verify-fixes (what specific fixes need), debug (logs or profiles), as its planner said; debug-<test> or
-// check-<test> (what a group's author asked for), unskip, initial. Its id stays what the factory keys it by.
+// A push as the page names it: "push 3" once made, numbered in the order the request's pushes went out; "the initial
+// push" the request started from; otherwise not made yet. Its id stays what the factory keys it by.
 export function pushName(r: RequestState, id: string): string {
-  const ids = Object.keys(r.pushes);
-  const base = pushKind(r, id);
-  // One the factory can't tell the purpose of keeps its id.
-  if (base === undefined || base === "initial") return base ?? id;
-  return `${base}-${ids.filter((x) => pushKind(r, x) === base).indexOf(id) + 1}`;
-}
-
-function pushKind(r: RequestState, id: string): string | undefined {
   const p = r.pushes[id];
-  if (id === "initial") return "initial";
-  if (id.startsWith("unskip")) return "unskip";
-  if (id.startsWith("debug-")) return "debug";
-  const stack = Object.values(r.jobs).find((j) => j.purpose?.what === "dry-run" && j.purpose.push === id)?.purpose?.stack;
-  if (stack !== undefined) {
-    const name = Object.keys(r.stacks).length > 1 ? `verify-${stack}` : "verify";
-    if (p?.scope === "debug") return Object.keys(r.stacks).length > 1 ? `debug-${stack}` : "debug";
-    if (p?.scope) return `${name}-${p.scope}`;
-    // Planned before planners said: the whole stack by its purpose, else fixes after a push of it that was made.
-    if (/\b(whole|entire) stack\b/i.test(p?.purpose ?? "")) return `${name}-stack`;
-    const ids = Object.keys(r.pushes);
-    const earlier = ids.slice(0, ids.indexOf(id)).some((x) => r.pushes[x].rev && Object.values(r.jobs).some((j) => j.purpose?.what === "dry-run" && j.purpose.push === x && j.purpose.stack === stack));
-    return `${name}-${earlier ? "fixes" : "stack"}`;
-  }
-  const ask = id.indexOf("-ask-");
-  if (ask < 0 && !id.startsWith("repro-")) return undefined;
-  const debug = /\b(debug|reproduce|repro|log|logging|profile)\b/i.test(p?.purpose ?? "") || id.startsWith("repro-");
-  const item = ask < 0 ? undefined : Object.values(r.items).find((i) => i.id.replace(/^i-/, "").slice(0, 24) === id.slice(0, ask));
-  const test = item?.group.tests[0]?.split("/").pop()?.replace(/\.[^.]+$/, "");
-  return `${debug ? "debug" : "check"}${test ? `-${test}` : ""}`;
+  if (id === "initial") return "the initial push";
+  if (p?.number !== undefined) return `push ${p.number}`;
+  return p?.declined !== undefined ? "declined push" : "planned push";
 }
 
 export function pushStatus(p: PushView): string {
