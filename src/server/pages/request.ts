@@ -1187,7 +1187,14 @@ function reviewBox(r: RequestState, p: PatchView, interdiff: string | undefined)
     if (drafts.has(id)) return null;
     // Why it failed is on its ⚑ and its run, below: not repeated under each comment.
     if (job.exitCode !== 0) return html`<div class="answer sub">not answered: its author's run failed</div>`;
-    return html`<div class="answer sub" title="${job.said ?? job.outcome ?? ""}">handled in the code, no reply</div>`;
+    const said = job.said ?? job.outcome ?? "";
+    // Where that code is: on Phabricator (a diff since), in the interdiff above, still to reach the stack, or missing
+    // from it (the stack's patch is Phabricator's: an answer lost on its way).
+    const diff = p.review?.diff;
+    if (diff && Date.parse(diff.created) > Date.parse(job.endedAt)) return html`<div class="answer sub" title="${said}">handled in the code, on Phabricator</div>`;
+    if (changed) return html`<div class="answer sub" title="${said}">handled in the code, no reply</div>`;
+    if (itemOf(r, p)?.state === "waiting for review") return html`<div class="answer warn" title="${said}">handled in the code, its author said, but the stack's patch is the one on Phabricator: its answer isn't in the stack</div>`;
+    return html`<div class="answer sub" title="${said}">handled in the code, not in the stack yet</div>`;
   };
   // Each comment a thread under one bar: the comment, its author's answer, the reply to post.
   return html`${!changed ? null : html`<h4 class="part">Interdiff</h4>${interdiff === undefined ? html`<div class="sub">${p.interdiffFile} can't be read</div>` : diff(interdiff)}`}${

@@ -898,7 +898,20 @@ describe("one fixture per step of docs/MVP.md", () => {
     const row = rowOf(renderRequest(r, ctx, true).value, "patch-p-focus");
     assert.match(row, /Why not CheckForAnchorChange\?<\/p><\/div><\/div><div class="draftreply">/, "its draft reply is its answer");
     assert.match(row, /And this\?<\/p><\/div><\/div><div class="answer sub">not answered yet<\/div>/);
-    assert.match(row, /Rename it<\/p><\/div><\/div><div class="answer sub" title="Renamed it, answered the rest.">handled in the code, no reply<\/div>/);
+    // Where that code is: not in the stack yet (its import, review and rewrite still to come)…
+    assert.match(row, /Rename it<\/p><\/div><\/div><div class="answer sub" title="Renamed it, answered the rest.">handled in the code, not in the stack yet<\/div>/);
+    const answer = (rr: typeof r, c: typeof ctx = ctx) => /Rename it<\/p><\/div><\/div><div class="answer[^"]*" title="[^"]*">([^<]*)<\/div>/.exec(rowOf(renderRequest(rr, c, true).value, "patch-p-focus"))![1];
+    // …in the interdiff shown above…
+    const shown = structuredClone(r);
+    shown.patches["p-focus"].interdiffFile = "interdiff.txt";
+    assert.equal(answer(shown, { ...ctx, interdiff: () => "diff --git a/b.cpp b/b.cpp\n+renamed\n" }), "handled in the code, no reply");
+    // …missing from the stack, which has what Phabricator has: its answer was lost on its way…
+    const lost = structuredClone(r);
+    lost.items[lost.patches["p-focus"].item!].state = "waiting for review";
+    assert.equal(answer(lost), "handled in the code, its author said, but the stack's patch is the one on Phabricator: its answer isn't in the stack");
+    // …or on Phabricator, in a diff since.
+    lost.patches["p-focus"].review!.diff = { id: 2, commit: "c", created: "2026-10-07T11:00:00.000Z" };
+    assert.equal(answer(lost), "handled in the code, on Phabricator");
     assert.doesNotMatch(row, /Why here\?|Moved it/, "its reply is on Phabricator already");
     assert.doesNotMatch(row, /Why new code\?|tail is now shared/, "replied to and marked done there: a later draft is moot");
     // Its text as Phabricator shows it: code in backticks and fenced blocks.
