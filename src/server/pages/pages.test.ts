@@ -656,7 +656,16 @@ describe("one fixture per step of docs/MVP.md", () => {
     // One waiting only for your answer doesn't hold it up.
     item.state = "fix verified locally";
     r.needsUser.push({ key: "question:j-q", action: "Its author asks you", detail: "?", item: item.id, job: "j-q", since: r.createdAt });
+    assert.match(line()!, /· not being planned, though nothing it waits for is left: tell the factory below</, "nothing planning it: said, not hidden");
+    r.jobs["j-plan"] = { job: "j-plan", kind: "agent", name: "plan-try-pushes", cwd: "/wt", cmd: [], startedAt: "2026-11-26T12:01:00.000Z", purpose: { key: "plan:verify:root:x:ask1", what: "plan-pushes", stack: st.id } } as never;
     assert.match(line()!, /· being planned</);
+    // A push its author asked for goes first: being planned…
+    r.jobs["j-plan"] = { ...r.jobs["j-plan"], item: item.id, purpose: { key: "plan:asked:x", what: "plan-pushes", item: item.id } } as never;
+    assert.ok(line()!.includes(`· planned after the try push ${groupLabel(r, item)}&#39;s author asked for, being planned now<`));
+    // …then for you to approve.
+    delete r.jobs["j-plan"];
+    r.needsUser.push({ key: "approve-push:asked-1", action: "Approve try push asked-1", detail: "", item: item.id, push: "asked-1", since: r.createdAt });
+    assert.ok(line()!.includes(`· planned once you&#39;ve approved or declined the try push ${groupLabel(r, item)}&#39;s author asked for, above<`));
     r.pushes["root-ask1-abcd-1"] = { id: "root-ask1-abcd-1", purpose: "verify", command: [], plannedAt: "2026-11-26T12:05:00.000Z" };
     assert.equal(line(), undefined, "planned");
   });
