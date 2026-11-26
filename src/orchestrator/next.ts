@@ -538,6 +538,14 @@ class Planner {
   // A ⚑ about a stack's job that failed, made moot by a later one of the same kind on the same stack that went
   // through (a rewrite in another order): once nothing asks for the failed one's key anymore, it goes away.
   private supersededFailures(): void {
+    // A worktree restore that failed, made moot by a later restore of the same tree that went through (another key:
+    // a newer version of it, a retry).
+    const restoreOf = (j: JobRecord | undefined) => (j?.purpose.key.startsWith("wt-restore:") ? j.purpose.key.split(":")[1] : undefined);
+    for (const n of this.s.needsUser) {
+      const j = n.key.startsWith("failed:") ? this.view.jobs.find((x) => x.job === n.job) : undefined;
+      const name = restoreOf(j);
+      if (name && j!.end && this.view.jobs.some((x) => restoreOf(x) === name && succeeded(x) && x.end!.at > j!.end!.at)) this.clear(n.key);
+    }
     for (const n of this.s.needsUser) {
       const j = n.key.startsWith("failed:") ? this.view.jobs.find((x) => x.job === n.job) : undefined;
       if (!j?.purpose.stack || this.wantedKeys.has(j.purpose.key)) continue;

@@ -4296,6 +4296,23 @@ describe("4. an author that needs a build compiled locally", () => {
     assert.match(String(sc.plan(resumed).agent?.message), /but that build failed \(\.\/mach build exited with 2\): your commits may be what doesn't compile/);
     assert.ok(!sc.open().some((k) => k.startsWith("failed:")));
   });
+  it("a restore that failed under an earlier key asks nothing once a later restore of that tree went through", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    sc.pool = { claim: () => true, evicting: new Set() };
+    investigating(sc, "i-test-a");
+    const name = `${ID}-i-test-a`;
+    const job = sc.complete("author:i-test-a:initial", { report: fixed([sha("1")], { state: "needs a build", build: "debug" }) });
+    sc.settle();
+    const removal = sc.complete(`remove:${name}:for:${job}`, { output: { name, removed: true } });
+    const restore = sc.settle().find((k) => k.startsWith(`wt-restore:${name}:`))!;
+    // An earlier version's restore, which failed and asked you.
+    sc.startJob({ purpose: { key: `wt-restore:${name}:${removal}:v2`, what: "worktree", item: "i-test-a" }, kind: "build", name: "worktree.ts create", cwd: "/repo", item: "i-test-a" } as never);
+    const old = sc.complete(`wt-restore:${name}:${removal}:v2`, { exitCode: 1, error: "build failed" });
+    sc.add({ type: "needs-user", request: ID, key: `failed:${old}`, action: "worktree.ts create failed twice", detail: "d", job: old, item: "i-test-a" });
+    sc.complete(restore, { output: { name, path: `/wt/${name}` } });
+    sc.settle();
+    assert.ok(!sc.open().includes(`failed:${old}`));
+  });
 });
 
 describe("4. the worktree pool: a retry", () => {
