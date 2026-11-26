@@ -1664,9 +1664,14 @@ describe("a made push's row", () => {
     const r = made();
     r.pushes.initial.analysis = [cell("test_a.js", "infra"), cell("test_b.js", "infra", "mac"), cell("test_c.js", "pre-existing")];
     const row = rowOf(renderRequest(r, ctx, true).value, "push-initial");
-    assert.equal(stateOf(row), "14 failures, 2 groups · 3 tests: 2 infra, 1 pre-existing");
-    assert.match(row, /<h4 class="part">What the factory made of its failures<\/h4><h5 class="verdict">infra <span class="count">2 tests<\/span><\/h5><ul class="analysis"><li>test_a\.js <span class="sub">on linux<\/span><div class="sub clamp1"[^>]*>why test_a\.js<\/div><\/li>/);
-    assert.ok(row.indexOf(">infra <") < row.indexOf(">pre-existing <"), "by verdict, what needs attention first");
+    assert.equal(stateOf(row), "14 failures, 2 groups · 2 infra, 1 failing");
+    assert.match(row, /<h4 class="part">What the factory made of its failures<\/h4><h5 class="verdict">infra: the job failed, not a test <span class="count">2 failures<\/span><\/h5><ul class="analysis"><li>test_a\.js <span class="sub">on linux<\/span><div class="sub clamp1"[^>]*>why test_a\.js<\/div><\/li>/);
+    assert.ok(row.indexOf(">infra: ") < row.indexOf(">failing <"), "by verdict, what needs attention first");
+    // A job that failed as a whole, which triage names by its manifest or task id: named by its job.
+    r.pushes.initial.analysis = [cell("a/mochitest.toml", "infra"), { ...cell("x", "infra"), test: undefined, taskId: "fRPeDsC6TZ" }];
+    const jobs = rowOf(renderRequest(r, ctx, true).value, "push-initial");
+    assert.match(jobs, /infra: the job failed, not a test <span class="count">1 failure<\/span><\/h5><ul class="analysis"><li>linux<div/);
+    assert.doesNotMatch(jobs, /mochitest\.toml|fRPeDsC6TZ/);
     assert.match(row, /<details class="fold" data-fold="pushjobs-initial"><summary>Its jobs, commits and command<\/summary><pre class="mono command">/);
   });
 
@@ -1679,10 +1684,10 @@ describe("a made push's row", () => {
     ];
     r.pushes.initial.analysis = [cell("test_a.js", "infra")];
     const row = rowOf(renderRequest(r, ctx, true).value, "push-initial");
-    assert.equal(stateOf(row), "14 failures, 2 groups · 1 test to their work items · 1 test: 1 infra");
+    assert.equal(stateOf(row), "14 failures, 2 groups · 1 test to their work items · 1 infra");
     assert.match(row, new RegExp(`<h5 class="verdict">to their work items <span class="count">2 tests</span></h5><ul class="analysis"><li>test_quota\\.js <span class="sub">on linux/opt-xpcshell, mac/opt-xpcshell</span><div class="next">→ <a href="#[^"]+">`));
     assert.match(row, /<li>test_nobody\.js <span class="sub">on linux\/opt-xpcshell<\/span><div class="next">→ no work item for it<\/div><\/li>/);
-    assert.ok(row.indexOf("to their work items <") < row.indexOf(">infra <"));
+    assert.ok(row.indexOf("to their work items <") < row.indexOf(">infra: "));
   });
 
   it("names the groups whose authors got its failures", () => {
@@ -1903,10 +1908,10 @@ describe("a push's failures as triaged", () => {
     r.items["i-new"] = { ...structuredClone(first), id: "i-new", state: "left as-is", group: { ...first.group, tests: ["t/test_new.js"] } };
     r.pushes.x = { id: "x", purpose: "verify", command: [], rev: "abc", url: "u", result: "failures", summary: "9 failed", analysis: cells };
     const row = rowOf(renderRequest(r, ctx, true).value, "push-x");
-    assert.ok(row.indexOf(">broken by patch <") < row.indexOf(">pre-existing <"));
+    assert.ok(row.indexOf(">broken by patch <") < row.indexOf(">failing <"));
     assert.match(row, /<li>t\/test_b\.js <span class="sub">on linux, mac, windows<\/span> <span class="sub">· <a href="#patch-p-panel">[^<]*<\/a><\/span><div[^>]*>TypeError again<\/div><div class="next">→ not sent to its author: they changed the patch since this push, and its next push tells <form[^]*?>Leave as a follow-up<\/button><\/form><\/div><\/li>/);
     assert.match(row, /broken by patch <span class="count">1 test<\/span>/);
-    assert.match(row, /pre-existing <span class="count">7 tests<\/span>/);
+    assert.match(row, /failing <span class="count">7 tests<\/span>/);
     assert.match(row, /<summary>\+2 more<\/summary>/);
     assert.match(row, /<li>t\/test_new\.js [^]*?<div class="next">→ looked into: <a href="#item-i-new">/);
     assert.match(row, /<li>t\/test_none\.js [^]*?<div class="next">→ no fix for it yet<\/div>/);

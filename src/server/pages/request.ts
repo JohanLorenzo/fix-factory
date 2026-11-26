@@ -1552,7 +1552,7 @@ function pushOutcome(r: RequestState, p: PushView, ctx: RenderContext): Html {
   const toWork = toItems(r, p).filter((x) => x.item).length;
   const made = [
     ...(toWork ? [`${plural(toWork, "test")} to their work items`] : []),
-    ...(verdicts.length ? [`${plural(verdicts.reduce((n, [, k]) => n + k, 0), "test")}: ${verdicts.map(([v, n]) => `${n} ${v}`).join(", ")}`] : []),
+    ...(verdicts.length ? [verdicts.map(([v, n]) => `${n} ${shortVerdict(r, p, v)}`).join(", ")] : []),
     ...(authors.length ? [`sent to the author${authors.length > 1 ? "s" : ""} of ${authors.map((i) => groupLabel(r, i)).join(", ")}`] : []),
   ];
   return html`${count}${made.length ? html` · ${made.join(" · ")}` : null}`;
@@ -1737,12 +1737,15 @@ function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html 
   const configsOf = (c: string | undefined) => (c ?? "").split(/[;,]\s*/).map((x) => x.trim().replace(/^test-/, "")).filter(Boolean);
   const patchOf = (ref: string) => r.patches[ref] ?? Object.values(r.patches).find((x) => [x.sha, ...(x.pastShas ?? [])].some((s) => s.startsWith(ref) || ref.startsWith(s)));
   const groups = new Map<string, { verdict: string; test: string; patches: Html[]; seen: Set<string>; configs: string[]; evidence: string; pids: string[] }>();
+  // A job that failed as a whole (infra) is named by its job: triage gives its manifest or task id as its "test".
+  const isTest = (t: string) => /\.(js|mjs|html|xhtml|xht|py|toml\b.*\[)/.test(t) && !/\.toml$/.test(t);
   for (const c of p.analysis ?? []) {
-    const test = c.test ? relativeTest(r, c.test) : (c.taskId ?? "a job");
+    const job = c.verdict === "infra" && !(c.test && isTest(c.test));
+    const test = job ? `${configsOf(c.config).join(", ") || "a job"}` : c.test ? relativeTest(r, c.test) : (c.taskId ?? "a job");
     const key = `${c.verdict}\n${testKey(test)}`;
     const g = groups.get(key) ?? { verdict: c.verdict, test, patches: [], seen: new Set<string>(), configs: [], evidence: c.evidence, pids: [] };
     if (test.replace(/\s*\([^)]*\)/g, "").length > g.test.length) g.test = test.replace(/\s*\([^)]*\)/g, "").trim();
-    for (const x of configsOf(c.config)) if (!g.configs.includes(x)) g.configs.push(x);
+    if (!job) for (const x of configsOf(c.config)) if (!g.configs.includes(x)) g.configs.push(x);
     if (c.patch) {
       const pv = patchOf(c.patch);
       const id = pv?.id ?? c.patch;
@@ -1758,7 +1761,7 @@ function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html 
   // What came of a failure pinned on a patch: its author's run for this push, or why there's none.
   const next = (g: { verdict: string; test: string; pids: string[] }): Html | null => {
     // A test failing with no patch to blame: the fix it has (the one of its group, or one made for it from this push).
-    if (g.verdict === "still failing") {
+    if (g.verdict === "still failing" || g.verdict === "pre-existing") {
       const item = itemOfTest(r, g.test);
       if (!item) return html`no fix for it yet`;
       const fixed = Object.values(r.patches).some((x) => x.item === item.id);
@@ -1790,12 +1793,24 @@ function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html 
     html`<li>${relativeTest(r, test)}${configs.length ? html` <span class="sub">on ${configs.map((c) => c.replace(/^test-/, "")).join(", ")}</span>` : null}<div class="next">→ ${
       item ? html`<a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>` : "no work item for it"
     }</div></li>`;
+  const verdictLabel = (v: string) => (v === "pre-existing" ? (ofStack(r, p) ? "not from the stack: central fails the same way" : "failing") : v === "infra" ? "infra: the job failed, not a test" : v);
   return html`<h4 class="part">What the factory made of its failures</h4>${
     items.length ? html`<h5 class="verdict">to their work items <span class="count">${plural(items.length, "test")}</span></h5><ul class="analysis">${items.map(toItem)}</ul>` : null
   }${VERDICT_ORDER.filter((v) => all.some((g) => g.verdict === v)).map((v) => {
     const these = all.filter((g) => g.verdict === v);
-    return html`<h5 class="verdict">${v} <span class="count">${plural(these.length, "test")}</span></h5><ul class="analysis">${firstOf(5, these.map(li), `analysis-${p.id}-${v}`)}</ul>`;
+    return html`<h5 class="verdict">${verdictLabel(v)} <span class="count">${plural(these.length, v === "infra" ? "failure" : "test")}</span></h5><ul class="analysis">${firstOf(5, these.map(li), `analysis-${p.id}-${v}`)}</ul>`;
   })}`;
+}
+
+// A push of a stack's patches: on one of none (the un-skip one, the folder's test-verify), a failure central has too is
+// just a failure.
+function ofStack(r: RequestState, p: PushView): boolean {
+  return Object.values(r.jobs).some((j) => j.purpose?.what === "dry-run" && j.purpose.push === p.id && j.purpose.stack !== undefined);
+}
+
+// A verdict in a push's summary line.
+function shortVerdict(r: RequestState, p: PushView, v: string): string {
+  return v === "pre-existing" ? (ofStack(r, p) ? "not from the stack" : "failing") : v;
 }
 
 // Where an item's row is: its patch's, its fix's, or its own.
