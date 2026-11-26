@@ -150,9 +150,9 @@ interface FxTest {
   history?: { date: string; pass: number; fail: number; timeout: number; crash: number; skip: number }[];
 }
 
-interface FxFlaky {
-  rows: { path: string; flaky: number; windowFailures: number }[];
-}
+type FlakyRow = { path: string; flaky: number; windowFailures: number };
+// A folder of one harness's tests gets one table; one with several harnesses' (xpcshell and mochitests), one per harness.
+type FxFlaky = { rows: FlakyRow[] } | { harnesses: { rows: FlakyRow[] }[] };
 
 function tryFailures(t: FxTry): FxTryFailure[] {
   return [...(t.permaFails ?? []), ...(t.knownIntermittents ?? []), ...(t.newIntermittents ?? [])];
@@ -221,7 +221,8 @@ export async function collectFolder(folder: string, deps: Deps = defaultDeps): P
   // Every test that failed in the 21-day window, as tests.firefox.dev lists them: by default fx-tests judges only the
   // last 7 days and reads a test that failed once as passing.
   const flaky = (await deps.fx(["flaky", prefix, "--limit", "0", "--all-days", "--noise", "0"])) as FxFlaky;
-  const tests = flaky.rows.filter((r) => r.flaky > 0 || r.windowFailures > 0).map((r) => r.path);
+  const rows = "harnesses" in flaky ? flaky.harnesses.flatMap((h) => h.rows) : flaky.rows;
+  const tests = [...new Set(rows.filter((r) => r.flaky > 0 || r.windowFailures > 0).map((r) => r.path))];
   log(`collect: ${tests.length} failing tests under ${prefix}`);
   const perTest = await mapLimit(tests, deps.concurrency ?? 8, async (path) => {
     const t = (await deps.fx(["test", path, "--task-ids", "--limit", "0"])) as FxTest;

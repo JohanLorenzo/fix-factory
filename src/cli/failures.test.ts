@@ -312,6 +312,12 @@ test("collect <folder>: central history of each failing test", async () => {
   }
   // A null message from fx-tests gets a placeholder from its status.
   assert.ok(out.some((f) => f.message === "Test timed out"));
+
+  // A folder of several harnesses' tests (xpcshell and mochitests): a table per harness.
+  const rows = folder.flaky.rows as { path: string }[];
+  const split = { harnesses: [{ rows: rows.slice(0, 1) }, { rows: rows.slice(1) }] };
+  const both = await collect(folder.folder, deps({}, folder.tests, split));
+  assert.deepEqual(new Set(both.map((f) => f.test)), tests);
 });
 
 // ---------------------------------------------------------------------------
