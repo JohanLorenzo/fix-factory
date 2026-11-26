@@ -2160,6 +2160,17 @@ describe("4b. try repro", () => {
     const n = sc2.state().needsUser.find((x) => x.key.startsWith("failed:"))!;
     assert.deepEqual([n.action, n.item, n.detail], ["Its DEBUG commits don't apply on top of the stack", "i-test-a", "both rewrite the same setup"]);
     assert.deepEqual(plans(sc2), [], "the push waits");
+
+    // Already on the base, its group having a revision still in review: that commit is left out, the group goes on.
+    const { sc: sc3, h: h3, resolve: resolve3 } = conflicted();
+    sc3.add({ type: "patch", request: ID, patch: "p-reviewed", item: "i-test-a", sha: sha("c"), worktree: `/wt/${ID}-i-test-a`, title: "Bug 5 - Other half, r=x.", bug: 5, revision: 500 });
+    sc3.add({ type: "review-status", request: ID, patch: "p-reviewed", revision: 500, status: "needs-revision", reviewers: [], comments: [] });
+    const state = sc3.state().items["i-test-a"].state;
+    sc3.complete(resolve3, { report: { state: "already fixed", explanation: "its first commit landed", feedback: [] } });
+    const abort = sc3.settle().find((k) => k.startsWith("abort:"))!;
+    sc3.complete(abort, { output: "" });
+    assert.deepEqual(sc3.settle(), [`try-branch:root:${h3}:after:${sha("d").slice(0, 12)}`], "the rest assembled");
+    assert.equal(sc3.state().items["i-test-a"].state, state, "not left as-is");
   });
 
   it("a group waiting for a try repro joins a group of its test that has a fix, whose author checks it once its run ends (also when one names the test by file name alone)", () => {

@@ -3105,7 +3105,10 @@ class Planner {
       const r = this.rep<ResolveConflictReport>(res);
       if (r.state === "already fixed") {
         if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: t.wt, purpose }))) return undefined;
-        if (owner) {
+        // Its item is done with, unless it has a revision still in review (a commit of its that landed already, the
+        // base has): that commit is left out, the others go on.
+        const reviewed = owner && Object.values(this.s.patches).some((p) => p.item === owner.item.id && p.revision !== undefined && p.review?.status !== "published" && p.review?.status !== "abandoned");
+        if (owner && !reviewed) {
           this.setItem(owner.item.id, "left as-is", `already fixed: ${r.explanation}`.slice(0, 300));
           return undefined;
         }
