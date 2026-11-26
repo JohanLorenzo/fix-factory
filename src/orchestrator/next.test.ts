@@ -6421,6 +6421,11 @@ describe("burndown verification", () => {
     sc.complete(`lint:p-annotations:${sha("7")}`, { output: lintOk });
     if (sc.view().byKey.has(`lint-bug:${author}`)) sc.complete(`lint-bug:${author}`, { output: lintOk });
     sc.settle();
+    // Without the skips the stack's fixes remove themselves: here none.
+    const subtract = keyOf(sc, `subtract:${sha("7").slice(0, 12)}:`);
+    assert.deepEqual(sc.plan(subtract).cli!.args.slice(-2), [sha("7"), sha("1")]);
+    sc.complete(subtract, { output: { sha: sha("7"), dropped: [] } });
+    sc.settle();
     // The commit try verified, only reworded: no critical review.
     assert.ok(!sc.view().byKey.has(`review:p-annotations:${author}`));
     assert.equal(sc.state().items["i-annotations"].state, "reviewed");
@@ -6475,7 +6480,7 @@ describe("burndown verification", () => {
     sc.settle();
   };
   // The removal written, imported and assembled last in the stack, which is ready again.
-  const withRemoval = (sc: Scenario) => {
+  const withRemoval = (sc: Scenario, subtracted?: { sha: string | null; dropped: { file: string; lines: string[] }[] }) => {
     const key = "author:i-annotations:removal";
     sc.complete(key, { report: { removal: sha("7"), summary: "removed one skip", feedback: [] } });
     sc.settle();
@@ -6487,9 +6492,13 @@ describe("burndown verification", () => {
     sc.complete(`lint:p-annotations:${sha("7")}`, { output: lintOk });
     if (sc.view().byKey.has(`lint-bug:${author}`)) sc.complete(`lint-bug:${author}`, { output: lintOk });
     sc.settle();
+    sc.complete(keyOf(sc, `subtract:${sha("7").slice(0, 12)}:`), { output: subtracted ?? { sha: sha("7"), dropped: [] } });
+    sc.settle();
+    if (subtracted?.sha === null) return;
     const assemble = sc.view().jobs.find((j) => !j.end && j.purpose.what === "assemble")!.purpose.key;
     const hash = assemble.split(":")[2];
-    sc.complete(assemble, { output: { mapping: { [sha("1")]: sha("a"), [sha("7")]: sha("d") } } });
+    const removal = subtracted?.sha ?? sha("7");
+    sc.complete(assemble, { output: { mapping: { [sha("1")]: sha("a"), [removal]: sha("d") } } });
     sc.settle();
     sc.complete(`deps:a:${hash}`, { output: [] });
     sc.settle();
@@ -6501,6 +6510,20 @@ describe("burndown verification", () => {
     sc.settle();
   };
 
+  const assembledFrom = (sc: Scenario) => sc.view().jobs.filter((j) => j.purpose.what === "assemble" || j.purpose.what === "rewrite").map((j) => sc.plan(j.purpose.key).cli!.args.join(" "));
+  it("takes out of the skip-if removal the skips the stack's fixes remove themselves: it goes in the stack without them", () => {
+    const { sc } = verified(false, 22);
+    withRemoval(sc, { sha: sha("8"), dropped: [{ file: "a/xpcshell.toml", lines: ["skip-if = true"] }] });
+    const last = assembledFrom(sc).at(-1)!;
+    assert.ok(last.includes(sha("8")) && !last.includes(sha("7")), "assembled from the subtracted commit");
+    assert.deepEqual(sc.state().stacks.a.order, ["p-annotations", "p-test-a"]);
+  });
+  it("with nothing left of the skip-if removal once its fixes' own skips are out, the stack goes on without it", () => {
+    const { sc } = verified(false, 22);
+    withRemoval(sc, { sha: null, dropped: [{ file: "a/xpcshell.toml", lines: ["skip-if = true"] }] });
+    assert.ok(!assembledFrom(sc).some((x) => x.includes(sha("7"))));
+    assert.ok(!(sc.state().stacks.a?.order ?? []).includes("p-annotations"));
+  });
   it("ranks the skip-if removal before every fix: its effort is 0, without an estimate", () => {
     const { sc } = verified(false, 22);
     withRemoval(sc);

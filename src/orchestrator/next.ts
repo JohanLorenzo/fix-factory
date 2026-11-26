@@ -24,6 +24,7 @@ import { itemDir, keptDir } from "../lib/kept.ts";
 import { REQUEST_STEPS } from "../server/commands.ts";
 import { isReviewComment, landingState, unpostedReplies } from "../state/landing.ts";
 import { BRANCH_MOVED, CANNOT_START, COMMITS_CHANGED, disowned as disownedFlag, unreachable } from "../state/flags.ts";
+import type { SubtractResult } from "../cli/stack/subtract.ts";
 import { ANNOTATIONS_ITEM, lacksBug, needsMetaBug, sameBugDraft } from "../state/meta-bug.ts";
 import type { EventInput } from "../state/events.ts";
 import type {
@@ -433,6 +434,8 @@ class Planner {
   // Stacks held back only by items waiting for your answer: a try push you ask for doesn't wait for it.
   private readonly heldStacks = new Map<string, StackInfo>();
   private removing = false; // a burndown's skip-if removal isn't in its stack yet
+  // The skip-ifs removal's commit → that commit without what the stack's fixes remove themselves (null: nothing left).
+  private readonly subtracted = new Map<string, string | null>();
   readonly s: RequestState;
   readonly ctx: Ctx;
 
@@ -2200,6 +2203,7 @@ class Planner {
           if (this.s.patches[id] && !submittedElsewhere.has(id)) patches.push({ id, source, item: item.id });
         });
       }
+      if (!this.subtractRemoval(patches)) continue;
       if (patches.length === 0) continue;
       const wtJob = this.view.byKey.get(`wt:${id}`)?.find(succeeded);
       const hash = this.assembled(id, shortHash(patches.map((p) => `${p.id}=${p.source}`)) + this.stepEpoch("stack"));
@@ -2209,6 +2213,30 @@ class Planner {
       info.ready = this.view.byKey.get(`summary:${id}:${hash}`)?.some(succeeded) ?? false;
       (held ? this.heldStacks : this.stackInfos).set(id, info);
     }
+  }
+
+  // The skip-ifs removal made after try never holds a removal a fix of the stack makes (its own test's skip-if, maybe
+  // added to it since): those go out of it (stack.ts subtract), so whatever order the stack gets, no fix loses its own.
+  // false: still finding out. Nothing left of it: it leaves the stack.
+  private subtractRemoval(patches: StackInfo["patches"]): boolean {
+    const removal = this.removalCommit();
+    const i = removal === undefined ? -1 : patches.findIndex((p) => p.item === ANNOTATIONS_ITEM && (p.source.startsWith(removal) || removal.startsWith(p.source)));
+    if (i < 0) return true;
+    const others = patches.filter((p) => p.item !== ANNOTATIONS_ITEM).map((p) => p.source);
+    const repo = this.config.firefoxRepo;
+    const job = this.want(`subtract:${removal!.slice(0, 12)}:${shortHash(others).slice(0, 8)}`, () => this.cli("subtract", "stack.ts", ["subtract", "--cwd", repo, patches[i].source, ...others], { cwd: repo, purpose: { patch: patches[i].id } }));
+    if (!job) return false;
+    const { sha } = this.out<SubtractResult>(job);
+    this.subtracted.set(removal!, sha);
+    if (sha === null) patches.splice(i, 1);
+    else patches[i] = { ...patches[i], source: sha };
+    return true;
+  }
+
+  // The commit of the skip-ifs removal made after try, as its author reported it.
+  private removalCommit(): string | undefined {
+    const author = this.authorJobs(ANNOTATIONS_ITEM).filter(succeeded).at(-1);
+    return author && this.rep<WriteAnnotationPatchesReport>(author).removal;
   }
 
   // A stack coming back to patches it had before (a group taken over, a patch dropped) is assembled again: its
@@ -2877,7 +2905,8 @@ class Planner {
     const item = this.s.items[ANNOTATIONS_ITEM];
     // From its latest report: a review round may have amended it.
     const latest = this.rep<WriteAnnotationPatchesReport>(this.authorJobs(ANNOTATIONS_ITEM).filter(succeeded).at(-1)!);
-    const removal = latest.removal;
+    // As the stack has it: without what its fixes remove themselves (nothing left: none).
+    const removal = latest.removal !== undefined && this.subtracted.has(latest.removal) ? (this.subtracted.get(latest.removal) ?? undefined) : latest.removal;
     const info = [...this.stackInfos.values()].find((i) => i.patches.some((p) => p.source === removal));
     const pid = info?.patches.find((p) => p.source === removal)?.id;
     const inStack = info?.ready && pid !== undefined && this.s.stacks[info.id]?.order.includes(pid);

@@ -97,11 +97,11 @@ export async function commitTree(cwd: string, tree: string, parent: string, mess
 }
 
 // Applies a unified diff (e.g. a reviewer's suggested edit) to a tree, through a temporary index.
-export async function applyDiffToTree(cwd: string, tree: string, diff: string): Promise<string> {
+export async function applyDiffToTree(cwd: string, tree: string, diff: string, flags: string[] = []): Promise<string> {
   const env = { GIT_INDEX_FILE: await gitPath(cwd, `fix-factory-index-${process.pid}-${Date.now()}`) };
   try {
     await git(cwd, ["read-tree", tree], { env });
-    await git(cwd, ["apply", "--cached", "--whitespace=nowarn", "-"], { env, input: diff });
+    await git(cwd, ["apply", "--cached", "--whitespace=nowarn", ...flags, "-"], { env, input: diff });
     return (await git(cwd, ["write-tree"], { env })).trim();
   } finally {
     rmSync(env.GIT_INDEX_FILE, { force: true });

@@ -36,6 +36,9 @@
 //   input: {old: [sha...] (an earlier push's commits), patches: [{id, title, shas: [current, earlier...]}]}
 //   → {changes: [{patch, status: "same" | "changed" | "new", old?, new, interdiff?}], removed: [{sha, title}]}:
 //     each patch matched with the earlier commit by patch-id, else title; changed ones with their interdiff.
+// subtract <sha> <other-sha...>
+//   → {sha: string | null, dropped: [{file, lines}]}: the commit, on the same parent with the same message, without each
+//     hunk that only removes lines another of those commits removes too (null: nothing left; itself when none).
 // check --base <ref> --try <pushes.json> [--revisions <sha-to-D-number.json>] [--bugzilla-url <url>]
 //   pushes: [{push, complete, result}] for the stack; fails unless non-empty, all complete and "green".
 //   → {ok, failures: [{rule, message, sha?, title?}]}. Reads Bugzilla anonymously, never writes.
@@ -55,6 +58,7 @@ import { importStack } from "./stack/import.ts";
 import { interdiff } from "./stack/interdiff.ts";
 import { orderPatches, type OrderInput } from "./stack/order.ts";
 import { patchId, since, type SinceInput } from "./stack/since.ts";
+import { subtract } from "./stack/subtract.ts";
 import { summary, type SummaryInput } from "./stack/summary.ts";
 
 export { assemble, rewrite } from "./stack/build.ts";
@@ -129,6 +133,10 @@ const subcommands: Record<string, Subcommand> = {
   },
   "patch-id": async (pos, values) => ({ patchId: await patchId(cwdOf(values), onePositional(pos, "a commit")) }),
   since: async (pos, values) => since(cwdOf(values), readJson<SinceInput>(onePositional(pos, "an input file"))),
+  subtract: async (pos, values) => {
+    if (pos.length < 1) throw new UsageError("expected <sha> <other-sha...>");
+    return subtract(cwdOf(values), pos[0], pos.slice(1));
+  },
   check: async (_pos, values) =>
     check(cwdOf(values), str(values, "base"), {
       revisions: typeof values.revisions === "string" ? readJson(values.revisions) : undefined,

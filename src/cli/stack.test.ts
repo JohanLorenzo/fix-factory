@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assemble, check, detectDeps, importStack, interdiff, rewrite, since } from "./stack.ts";
 import { currentBranch, git, gitTry } from "./stack/git.ts";
+import { subtract } from "./stack/subtract.ts";
 import { lines, makeRepo, type TestRepo } from "./stack/testutil.ts";
 
 const D = "Differential Revision: https://phabricator.services.mozilla.com/D";
@@ -363,6 +364,26 @@ test("since matches an earlier push's commits with the patches: same, changed (w
   const dbg2 = await repo.commit({ "b.txt": lines(5, { 1: "fix b better", 4: "log" }) }, "Bug 2 - DEBUG - log, r=x.");
   const again = await since(repo.dir, { old: [dbg, b1, a1], patches: [{ id: "p-b", title: "Bug 2 - B, r=x.", shas: [b2] }], kept: [dbg2] });
   assert.deepEqual(again.removed, [{ sha: a1, title: "Bug 1 - A, r=x." }]);
+});
+
+test("subtract takes out of a commit the removals another commit makes too, keeping the rest on the same parent", async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  const manifest = '["a.js"]\nskip-if = [\n  "os == \'mac\'", # Bug 1\n]\n\n["b.js"]\nskip-if = [\n  "os == \'win\'", # Bug 2\n]\n\n["c.js"]\n';
+  const base = await repo.commit({ "browser.toml": manifest, "x.js": "x\n" }, "base");
+  // The skip-ifs removal (both skips), and a fix that removes a.js's skip itself.
+  const removal = await repo.commit({ "browser.toml": '["a.js"]\n\n["b.js"]\n\n["c.js"]\n' }, "Bug 9 - Remove skip-if annotations, r=x.");
+  await repo.git(["checkout", "-q", "--detach", base]);
+  const fix = await repo.commit({ "browser.toml": manifest.replace(/skip-if = \[\n  "os == 'mac'", # Bug 1\n\]\n/, ""), "x.js": "fixed\n" }, "Bug 1 - Fix a, r=x.");
+  const r = await subtract(repo.dir, removal, [fix]);
+  assert.deepEqual(r.dropped, [{ file: "browser.toml", lines: ["skip-if = [", '  "os == \'mac\'", # Bug 1', "]"] }]);
+  assert.equal((await git(repo.dir, ["rev-parse", `${r.sha}^`])).trim(), base, "on the same parent");
+  assert.equal((await git(repo.dir, ["log", "-1", "--format=%s", r.sha!])).trim(), "Bug 9 - Remove skip-if annotations, r=x.");
+  assert.equal(await git(repo.dir, ["show", `${r.sha}:browser.toml`]), '["a.js"]\nskip-if = [\n  "os == \'mac\'", # Bug 1\n]\n\n["b.js"]\n\n["c.js"]\n', "b.js's skip still goes");
+  assert.deepEqual(await subtract(repo.dir, removal, []), { sha: removal, dropped: [] }, "nothing in common: itself");
+  await repo.git(["checkout", "-q", "--detach", base]);
+  const both = await repo.commit({ "browser.toml": '["a.js"]\n\n["b.js"]\n\n["c.js"]\n' }, "Bug 1 - Fix a and b, r=x.");
+  assert.equal((await subtract(repo.dir, removal, [both])).sha, null, "nothing left");
 });
 
 test("check reports every pre-submit problem", async (t) => {

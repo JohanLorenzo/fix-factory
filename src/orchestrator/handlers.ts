@@ -1,6 +1,7 @@
 // What a finished job's output means, as events. Pure: the runner reads the output, validates
 // agent reports, and appends what these functions return. Only successful jobs get here; failures
 // are next()'s business (retry, then failed:<job>).
+import type { SubtractResult } from "../cli/stack/subtract.ts";
 import { relative } from "node:path";
 import type { ClusterGroup } from "../cli/failures.ts";
 import type { PollResult } from "../cli/phab.ts";
@@ -357,6 +358,13 @@ export function handleFinished(input: HandlerInput): HandlerResult {
       const d = input.report as WriteMetaBugReport;
       const fields = { ...(d.product ? { product: d.product } : {}), ...(d.component ? { component: d.component } : {}), ...(d.blocks ? { blocks: [...new Set([...((purpose.draft as BugDraft).blocks ?? []), ...d.blocks])] } : {}) };
       if (!s.metaBug?.bug) ev("meta-bug", { bug: null, draft: { ...(purpose.draft as BugDraft), ...fields, description: d.description, ...(d.summary ? { summary: d.summary } : {}) } });
+      break;
+    }
+    case "subtract": {
+      // The skip-ifs removal without its fixes' own skips: the commit the stack is assembled from.
+      const { sha } = json<SubtractResult>();
+      const p = s.patches[purpose.patch!];
+      if (sha !== null && p.sha !== sha) patchEvent(p, { sha });
       break;
     }
     case "since": {
