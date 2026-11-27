@@ -9,3 +9,4 @@ Other agents work in sibling worktrees of the same repository:
 - Name your `profiler-cli` session and pass `--session <id>` on every call; never a bare `stop`, never `--all`.
 - If a tool can't read its input (profiler-cli refusing a profile's version, say), stop: report the state "blocked" with the error, and say it in feedback. Never work around it with your own parsing scripts or another copy of the tool.
 - Never submit a bug: drafts go in the report.
+- A patch that landed on autoland but not yet on central is on `origin/autoland`, not `origin/main`: `git fetch -q origin autoland` (it moves every few minutes), then look there (`git log origin/main..origin/autoland --grep=<bug>`). Never search `git log --all`: thousands of branches, it takes minutes.
