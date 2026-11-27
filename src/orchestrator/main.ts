@@ -30,7 +30,7 @@ import { commandEffects } from "./commands.ts";
 import { appendEventSafe } from "./event-data.ts";
 import { handleWatchLines } from "./handlers.ts";
 import { compiledRoom, pickEvictions, poolRoom } from "./pool.ts";
-import { CANCELLED, itemWorktrees, next, requestSummary, type Action, type Ctx, type WorktreeBuild } from "./next.ts";
+import { CANCELLED, itemWorktrees, LOST_TOGETHER, next, requestSummary, type Action, type Ctx, type WorktreeBuild } from "./next.ts";
 import { artifactsDir, DEFAULT_PRIORITY, reportPath, shortHash, type JobPlan } from "./plan.ts";
 import { commitExists, defaultCliCommand, finishJob, jsonLines, readOut, readReport, startPlan, type RunnerDeps } from "./runner.ts";
 import { viewBuilder, type JobRecord, type View } from "./view.ts";
@@ -213,6 +213,7 @@ export class Orchestrator {
   async startup(): Promise<void> {
     mkdirSync(join(this.config.stateDir, "jobs"), { recursive: true });
     for (const c of readCommands(this.config.stateDir, 0).commands) this.notePresence(c);
+    const lost: [RequestId, JobId][] = [];
     for (const id of this.requests()) {
       const { s } = this.load(id);
       const running = Object.values(s.jobs).filter((j) => j.endedAt === undefined);
@@ -221,10 +222,13 @@ export class Orchestrator {
           await cancelJob(this.config.stateDir, job);
           this.fail(id, job, "orphaned at restart: cancelled, the step starts again");
         } else if (status.state === "lost") {
-          this.fail(id, job, "lost: no process and no exit.json");
+          lost.push([id, job]);
         }
       }
     }
+    // Several gone at once: killed together while the factory was down, not by what they did.
+    const error = lost.length >= 3 ? `${LOST_TOGETHER} (${lost.length}): no process and no exit.json` : "lost: no process and no exit.json";
+    for (const [id, job] of lost) this.fail(id, job, error);
   }
 
   private fail(request: RequestId, job: JobId, error: string): void {

@@ -7,7 +7,7 @@ import { commandEffects } from "./commands.ts";
 import { landingState } from "../state/landing.ts";
 import type { Command } from "../types.ts";
 import type { EventInput } from "../state/events.ts";
-import { afterTheirDeps, commitsOf, itemWorktrees, pendingDebugPush, resumeAuthorPlan, similarMessages, stackId } from "./next.ts";
+import { afterTheirDeps, commitsOf, itemWorktrees, LOST_TOGETHER, pendingDebugPush, resumeAuthorPlan, similarMessages, stackId } from "./next.ts";
 import { config, HOUR, ID, Scenario, sha } from "./testkit.ts";
 import { shortHash } from "./plan.ts";
 import { needsMetaBug } from "../state/meta-bug.ts";
@@ -257,6 +257,18 @@ describe("2. first signal", () => {
     sc.complete("wt:signal", { output: { name: `${ID}-signal`, path: `/wt/${ID}-signal`, branch: `${ID}-signal` } });
     sc.settle();
     assert.deepEqual(sc.open().filter((k) => k.startsWith("failed:")), []);
+  });
+
+  it("a job lost with the other jobs at a restart runs again without counting, up to 3 times", () => {
+    const sc = burndown();
+    for (let n = 0; n < 4; n++) {
+      sc.complete("wt:signal", { exitCode: 1, error: `${LOST_TOGETHER} (12): no process and no exit.json` });
+      sc.settle();
+      assert.equal(sc.open().filter((k) => k.startsWith("failed:")).length, 0, `run ${n + 2} started`);
+    }
+    sc.complete("wt:signal", { exitCode: 1, error: "boom" });
+    sc.settle();
+    assert.equal(sc.open().filter((k) => k.startsWith("failed:")).length, 1, "then counted");
   });
 
   it("lists the skips, classifies each, writes the annotation patches, reviews the run-if and plans the un-skip push", () => {

@@ -11,7 +11,7 @@ import { groupMembers, jobDir, readPidFile, startJob } from "../state/jobs.ts";
 import type { Event, FactoryConfig } from "../types.ts";
 import { fairOrder, Orchestrator, withDryRun, worktreeLock } from "./main.ts";
 import type { JobPlan } from "./plan.ts";
-import { ANNOTATIONS_ITEM, CANCELLED } from "./next.ts";
+import { ANNOTATIONS_ITEM, CANCELLED, LOST_TOGETHER } from "./next.ts";
 import { sessionIdFor } from "./plan.ts";
 
 const fixtures = fileURLToPath(new URL("../../test/fixtures/orchestrator/", import.meta.url));
@@ -204,6 +204,20 @@ describe("Orchestrator", () => {
     }
   });
 
+  it("at startup, several jobs lost at once are lost together (killed with the factory), not by what they did", async () => {
+    const { root, config, o } = setup({ maxAgents: 0, maxBuilds: 0 });
+    try {
+      add(config.stateDir, { type: "request-created", request: "r-a", kind: "burndown", text: "", folder: "a" });
+      for (const n of [1, 2, 3]) add(config.stateDir, { type: "job-started", request: "r-a", job: `j-lost${n}`, kind: "script", name: "x", pid: 2 ** 22 + n, pidStartTime: 1, cmd: [], cwd: root, codeVersion: "t", purpose: { key: `k${n}`, what: "unknown" } } as EventInput);
+      await o.startup();
+      const finished = readEvents(config.stateDir, "r-a").filter((e): e is Extract<Event, { type: "job-finished" }> => e.type === "job-finished" && !e.job.startsWith("j-tools"));
+      assert.deepEqual(finished.map((e) => e.error), Array(3).fill(`${LOST_TOGETHER} (3): no process and no exit.json`));
+    } finally {
+      o.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("at startup, counts a lost job as a failure and cancels an orphaned one", async () => {
     const { root, config, o } = setup({ maxAgents: 0, maxBuilds: 0 });
     try {
@@ -218,7 +232,7 @@ describe("Orchestrator", () => {
       while (groupMembers(job.pid, job.pidStartTime).length !== 1) await new Promise((r) => setTimeout(r, 20));
       await o.startup();
       const finished = readEvents(config.stateDir, "r-a").filter((e): e is Extract<Event, { type: "job-finished" }> => e.type === "job-finished" && !e.job.startsWith("j-tools"));
-      assert.deepEqual(finished.map((e) => [e.job, e.error]), [
+      assert.deepEqual(finished.map((e) => [e.job, e.error]).sort(), [
         ["j-lost", "lost: no process and no exit.json"],
         ["j-orphan", "orphaned at restart: cancelled, the step starts again"],
       ]);

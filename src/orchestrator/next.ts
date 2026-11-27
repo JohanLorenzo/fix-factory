@@ -325,6 +325,10 @@ export function authorJobsOf(view: View, item: ItemId): JobRecord[] {
 // starting agent was writing, say): resuming it fails every time, so it's started again instead.
 // What a run's error says when its agent never started (runner.ts): a retry sends its prompt again, not "try again".
 export const NEVER_STARTED = "the agent never started";
+// Several jobs found gone at once at startup: the machine or the session killed them all (systemd-oomd, a logout), not
+// their own work. Run again without counting, up to LOST_TOGETHER_MAX times.
+export const LOST_TOGETHER = "lost with the other jobs running then";
+const LOST_TOGETHER_MAX = 3;
 
 // The plan of a run its retries come from: the key's first, whose agent got the prompt (or should have).
 export function firstPlan(view: View, key: string, plan: (job: JobId) => JobPlan | undefined): JobPlan | undefined {
@@ -780,7 +784,9 @@ class Planner {
         return undefined;
       }
     }
-    if (jobs.length < 2 && !NO_RETRY.has(last.purpose.what)) {
+    const together = jobs.filter((j) => j.end?.error?.startsWith(LOST_TOGETHER)).length;
+    const counted = jobs.length - Math.min(together, LOST_TOGETHER_MAX);
+    if (counted < 2 && !NO_RETRY.has(last.purpose.what)) {
       const retry = this.retryPlan(last, make);
       if (retry) this.start(key, retry);
     } else {
