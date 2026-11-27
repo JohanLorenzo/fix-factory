@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "../lib/exec.ts";
 import { gitDirFor } from "../lib/kept.ts";
+import { makeBase } from "../cli/stack/base.ts";
 import type { PatchId, PatchView, RequestState, StackView } from "../types.ts";
 import { buildAnnotations, SEND_LABEL, type Annotations, type AnnotationIo } from "./review-annotations.ts";
 import { sameBugDraft } from "../state/meta-bug.ts";
@@ -100,9 +101,26 @@ export async function buildStackReview(opts: { repo: string; command: string[]; 
   }
   // The page shows the branch as git has it, which can be ahead of the factory (moz-phab submit gave its commits
   // their revisions, not read yet): a commit the factory doesn't know by its sha is its patch of the same title.
-  const shas: Record<string, PatchId> = Object.fromEntries(stack.order.map((id) => [request.patches[id].sha, id]));
-  const log = await exec(["git", "-C", stack.worktree, "log", "--format=%H%x09%s", `${base}..${stack.branch}`]);
-  const shown = log.code === 0 ? log.stdout.split("\n").filter(Boolean).map((line) => line.split("\t")) : [];
+  let shas: Record<string, PatchId> = Object.fromEntries(stack.order.map((id) => [request.patches[id].sha, id]));
+  let range = `${base}..${stack.branch}`;
+  const log = await exec(["git", "-C", stack.worktree, "log", "--format=%H%x09%s", range]);
+  // Behind its patches (a stack waiting for an item to settle keeps the copies it took): their latest commits, the
+  // ones you approve and that join it, picked onto its base without a checkout, as a ref of the factory's.
+  const onBranch = new Set(log.code === 0 ? log.stdout.split("\n").map((l) => l.split("\t")[0]) : []);
+  const behind = stack.order.some((id) => !onBranch.has(request.patches[id].sha) && !request.patches[id].revision);
+  if (behind && log.code === 0) {
+    try {
+      const preview = await makeBase(opts.repo, base, `refs/fix-factory/preview/${request.id}/${stack.id}`, stack.order.map((id) => request.patches[id].sha));
+      if (preview.shas.length === stack.order.length) {
+        shas = Object.fromEntries(preview.shas.map((sha, i) => [sha, stack.order[i]]));
+        range = `${preview.onto}..${preview.head}`;
+      }
+    } catch {
+      // A patch that doesn't apply on the base: the branch as it is.
+    }
+  }
+  const shownLog = range === `${base}..${stack.branch}` ? log : await exec(["git", "-C", opts.repo, "log", "--format=%H%x09%s", range]);
+  const shown = shownLog.code === 0 ? shownLog.stdout.split("\n").filter(Boolean).map((line) => line.split("\t")) : [];
   for (const [sha, title] of shown) {
     const same = stack.order.filter((id) => request.patches[id].title === title);
     if (!shas[sha] && same.length === 1) shas[sha] = same[0];
@@ -116,7 +134,7 @@ export async function buildStackReview(opts: { repo: string; command: string[]; 
   if (annotations && open) annotations.open = open;
   // Served, from the repository, which has every worktree's commits and branches.
   const gitDir = opts.served ? opts.repo : gitDirFor({ firefoxRepo: opts.repo }, stack.worktree);
-  const page = await viewerPage({ command: opts.command, served: opts.served, gitDir, range: `${base}..${stack.branch}`, annotations, shas });
+  const page = await viewerPage({ command: opts.command, served: opts.served, gitDir: range.startsWith(`${base}..`) ? gitDir : opts.repo, range, annotations, shas });
   return injectSendButton(page, { request: request.id, stack: stack.id, shas, ...(annotations ? { annotations, bugDrafts: bugDraftsOf(request, Object.values(shas)) } : {}) });
 }
 

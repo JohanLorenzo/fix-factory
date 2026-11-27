@@ -23,6 +23,6 @@ export async function makeBase(cwd: string, onto: string, branch: string, shas: 
     head = await commitTree(cwd, tree, head, c.message, c.author);
     picked.push(head);
   }
-  await git(cwd, ["update-ref", `refs/heads/${branch}`, head]);
+  await git(cwd, ["update-ref", branch.startsWith("refs/") ? branch : `refs/heads/${branch}`, head]);
   return { branch, onto: start, shas: picked, head };
 }
