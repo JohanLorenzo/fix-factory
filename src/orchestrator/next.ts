@@ -1820,9 +1820,10 @@ class Planner {
       // The push's own commits (the jobs and harness changes it tests), which authors apply to run tests as it did.
       const pushCommits = this.tryWithBranch();
       if (pushCommits === null) return;
-      const withPush = pushCommits
+      const debug = this.requestDebugCommits();
+      const withPush = (pushCommits?.branch
         ? ` The failures come from a try push whose own commits (the jobs and harness changes it tests) aren't in your tree: they're branch ${pushCommits.branch} (\`git log ${this.config.baseRef}..${pushCommits.branch}\`). To run the tests as that push did, apply them uncommitted, \`git diff ${this.config.baseRef} ${pushCommits.branch} | git apply\`, and take them out (\`git diff ${this.config.baseRef} ${pushCommits.branch} | git apply -R\`) before you commit: they are never part of your fix.`
-        : "";
+        : "") + (debug.length ? ` Every try push of this request also carries its DEBUG commits ${debug.map((c) => c.slice(0, 12)).join(", ")} (\`git show\` them), never part of your fix either.` : "");
       // Someone else may be fixing it, and you said what to do about it.
       const first = Object.values(this.s.items).find((i) => i.group.tests[0] === test)!;
       const told = this.s.answers[`take-it:${first.id}`];
@@ -2824,7 +2825,7 @@ class Planner {
   private verifyPrefix(info: StackInfo, ask?: Ask): string {
     // The DEBUG commits on top are part of what's pushed (none: the same ids as before them), and a try push's commits.
     const tryWith = typeof this.s.config.tryWith === "string" ? [`with:${this.s.config.tryWith}`] : [];
-    const debug = [...this.debugGroups().flatMap((g) => g.commits), ...tryWith];
+    const debug = [...this.debugGroups().flatMap((g) => g.commits), ...tryWith, ...this.requestDebugCommits()];
     if (ask) return `${info.id}-ask${ask.n}-${shortHash([info.code, ...debug]).slice(0, 4)}`;
     return `${info.id}-${shortHash([info.code, this.stepEpoch("verify on try"), ...debug]).slice(0, 4)}`;
   }
@@ -3139,7 +3140,7 @@ class Planner {
     const origin = st && origins.has("stack") ? "stack" : rev && origins.has("request") ? "request" : origins.has("unskip") ? "unskip" : "central";
     // The commits of the try push the request was asked with go on top too (the jobs they add), unless they're the base.
     const tryWith = typeof this.s.config.tryWith === "string" ? this.s.config.tryWith : undefined;
-    const pushCommits = origin === "request" && tryWith === rev ? undefined : this.tryWithBranch(st && this.stackInfos.get(st.id)?.hash);
+    const pushCommits = origin === "request" && tryWith === rev ? { shas: this.requestDebugCommits() } : this.tryWithBranch(st && this.stackInfos.get(st.id)?.hash);
     if (pushCommits === null) return;
     const withShas = pushCommits?.shas ?? [];
     let base = st?.base ?? this.config.baseRef;
@@ -3211,12 +3212,21 @@ class Planner {
   // (the approach doesn't fit) asks you on the group's row, and the push waits.
   // The commits of the try push the request was asked with (config tryWith), imported as a branch: undefined without
   // one, null while it's imported. Imported again for each new stack (`fresh`, its hash): those that landed on central
-  // since are left out.
-  private tryWithBranch(fresh?: string): { branch: string; shas: string[] } | undefined | null {
+  // since are left out. Then the request's own DEBUG commits (config debugCommits: harness changes its pushes all need,
+  // longer timeouts under strace), made on top of them in firefoxRepo and never part of a fix.
+  private tryWithBranch(fresh?: string): { branch?: string; shas: string[] } | undefined | null {
     const tryWith = typeof this.s.config.tryWith === "string" ? this.s.config.tryWith : undefined;
-    if (!tryWith) return undefined;
+    const debug = this.requestDebugCommits();
+    if (!tryWith) return debug.length ? { shas: debug } : undefined;
     const imported = this.want(`try-with:${tryWith}${fresh ? `:${fresh}` : ""}`, () => this.cli("try-with", "try.ts", ["import-push", tryWith, "--cwd", this.config.firefoxRepo, "--base", this.config.baseRef, "--branch", `${this.s.id}-try-with`], { cwd: this.config.firefoxRepo }));
-    return imported ? this.out<{ branch: string; shas: string[] }>(imported) : null;
+    if (!imported) return null;
+    const o = this.out<{ branch: string; shas: string[] }>(imported);
+    return { branch: o.branch, shas: [...o.shas, ...debug] };
+  }
+
+  private requestDebugCommits(): string[] {
+    const d = this.s.config.debugCommits;
+    return Array.isArray(d) ? d.filter((x): x is string => typeof x === "string") : [];
   }
 
   private tryBranch(info: StackInfo, base: string, e: string): { branch: string } | undefined {
@@ -3270,7 +3280,7 @@ class Planner {
           return undefined;
         }
       } else if (r.state !== "resolved" || !r.commit) {
-        this.raise(`failed:${res.job}`, owner ? { action: `Its DEBUG commits don't apply on top of ${t.where}`, detail: r.explanation.slice(0, 500), job: res.job, item: owner.item.id } : { action: `A commit of try push ${tryWith!.slice(0, 12)} doesn't apply on top of ${t.where}`, detail: r.explanation.slice(0, 500), job: res.job });
+        this.raise(`failed:${res.job}`, owner ? { action: `Its DEBUG commits don't apply on top of ${t.where}`, detail: r.explanation.slice(0, 500), job: res.job, item: owner.item.id } : { action: this.requestDebugCommits().includes(sha) ? `Its DEBUG commit ${sha.slice(0, 12)} doesn't apply on top of ${t.where}` : `A commit of try push ${tryWith!.slice(0, 12)} doesn't apply on top of ${t.where}`, detail: r.explanation.slice(0, 500), job: res.job });
         return undefined;
       }
       const remaining = o.remaining ?? [];

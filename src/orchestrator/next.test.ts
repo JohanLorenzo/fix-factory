@@ -1891,6 +1891,17 @@ describe("4b. try repro", () => {
     assert.notEqual(ids[0], ids[1]);
   });
 
+  it("pushes the stack with the request's own DEBUG commits (debugCommits) on top, after tryWith's", () => {
+    const sc = stacked(undefined, { tryWith: "164da8583219", debugCommits: [sha("9")] });
+    sc.complete("try-with:164da8583219", { output: { branch: `${ID}-try-with`, shas: [sha("7")] } });
+    sc.settle();
+    sc.complete(keyOf(sc, "try-with:164da8583219:"), { output: { branch: `${ID}-try-with`, shas: [sha("7")] } });
+    sc.settle();
+    assert.deepEqual(sc.plan(keyOf(sc, "try-branch:root:")).cli?.args.slice(-2), [sha("7"), sha("9")]);
+    const only = stacked(undefined, { debugCommits: [sha("9")] });
+    assert.deepEqual(only.plan(keyOf(only, "try-branch:root:")).cli?.args.slice(-1), [sha("9")]);
+  });
+
   it("a push commit that conflicts on top of the stack (central changed its lines since) goes to resolve-conflict, then the rest is assembled; one it can't resolve asks you", () => {
     const sc = stacked(undefined, { tryWith: "164da8583219" });
     sc.complete("try-with:164da8583219", { output: { branch: `${ID}-try-with`, shas: [sha("7"), sha("8")] } });

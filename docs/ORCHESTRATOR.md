@@ -45,7 +45,7 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
     seen on (its task ids' pushes): the stack's branch for the stack's own pushes; the commits of the try push a
     try-push request was made from (imported with `import-push`, or the request's `tryWith` import); for a burndown's
     un-skip push, the stack (or central) with the skip-if removals; else central (its history, test-verify on
-    central's code), with only them and the commits of `tryWith`. The push's purpose says what it's on top of. One at a time: a click while one is on its way is refused. Later stack pushes leave out
+    central's code), with only them and the commits of `tryWith`, then the request's own `debugCommits` (harness changes every push of it needs, in firefoxRepo, kept under `refs/fix-factory/<request>/debug/`; on top of every push). The push's purpose says what it's on top of. One at a time: a click while one is on its way is refused. Later stack pushes leave out
     DEBUG commits pushed on their own, until their author asks for another try repro. Declining it sends your reason
     to the authors.
 - **When step 3 runs:** at whichever comes first, the push finishing or 2 h after it started, so slow pools don't
