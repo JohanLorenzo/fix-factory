@@ -541,6 +541,12 @@ class Planner {
     for (const n of this.s.needsUser) if (n.key.startsWith("repro-conflict:")) this.clear(n.key);
     this.stacks();
     this.rebaseStacks();
+    // A stack on Phabricator, each of its patches, past its submission: approving them before the moz-phab command is
+    // over (a resubmission is the submit step's again).
+    if (at(this.s.step) > at("submit")) for (const n of this.s.needsUser) {
+      const st = n.key.startsWith("approve:") && n.stack ? this.s.stacks[n.stack] : undefined;
+      if (st?.order.length && st.order.every((pid) => this.s.patches[pid]?.revision !== undefined)) this.clear(n.key);
+    }
     this.bugEdits();
     this.verify();
     this.debugPushes();

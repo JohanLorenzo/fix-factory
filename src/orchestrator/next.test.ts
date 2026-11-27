@@ -4129,6 +4129,13 @@ describe("10. backouts", () => {
     assert.equal(steps(), before);
   });
 
+  it("a stack's ask to review each patch, left from before it was submitted, goes once its patches are on Phabricator", () => {
+    const sc = inReview();
+    sc.add({ type: "needs-user", request: ID, key: "approve:root:abcd1234", action: "Review each patch", detail: "1 of 2 approved", stack: "root" });
+    sc.settle();
+    assert.ok(!sc.open().includes("approve:root:abcd1234"));
+  });
+
   it("a backout no poll saw land is found from Phabricator's reopen", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("accepted") });
