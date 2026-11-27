@@ -810,13 +810,15 @@ function patchRow(r: RequestState, p: PatchView, ctx: RenderContext): Html {
   // An item whose patches are all drafts asks on its first draft's row.
   const mine = item === undefined ? [] : Object.values(r.patches).filter((x) => x.item === item.id && !isDropped(r, x));
   const asks = item !== undefined && (mine.find((x) => !isDraft(r, x) || stacked.has(x.id)) ?? mine[0]) === p;
+  // Your approval, when its icon shows something else (its group waiting for the stack's try push).
+  const approvedByYou = p.revision === undefined && parts.cls !== "draft" && reviewStatus(p, ctx.fingerprint) === "approved";
   return row({
     you: parts.yours.some((n) => !selfReview(n, r)) || (asks && item !== undefined && r.needsUser.some((n) => flagItemOf(r, n) === item.id && !selfReview(n, r))),
     anchor: html`id="patch-${p.id}" data-patch="${p.id}"`,
     fold: `patch-${p.id}`,
     bucket: item ? patchBucket(r, item, [p], landable, ctx) : landable ? "landable" : undefined,
     cls: parts.cls,
-    tip: item && p.review?.status !== "abandoned" ? (closedTip(r, item) ?? (parts.cls === "wait" ? waitTip(r, item, ctx) : undefined)) : undefined,
+    tip: item && p.review?.status !== "abandoned" ? (closedTip(r, item) ?? (parts.cls === "wait" ? `${approvedByYou ? "You approved it; " : ""}${waitTip(r, item, ctx)}` : undefined)) : undefined,
     name: parts.name,
     title: p.title,
     end: html`${parts.end}${item ? costLabel(r, item, ctx) : null}`,
@@ -825,6 +827,7 @@ function patchRow(r: RequestState, p: PatchView, ctx: RenderContext): Html {
     // Landed, its group's state (another patch's) is left out.
     state: html`${[
       !item || landed ? null : item.state === "in stack" || item.state === "landed" ? null : item.state === "waiting for review" && p.review ? null : item.state === "waiting for review" && p.revision === undefined ? html`reviewed, not submitted yet` : html`${stateText(r, item, ctx)}`,
+      approvedByYou ? "approved by you" : null,
       ...parts.status,
       fixes,
     ]
