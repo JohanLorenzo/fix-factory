@@ -1545,15 +1545,17 @@ class Planner {
     if (created && !submitted && at(this.s.step) > at("investigate and fix")) this.setStep("investigate and fix");
   }
 
-  // A test try found failing that no patch reaches gets a work item; in a burndown, one of its folder failing on central
-  // too as well: burning that flakiness down is what the request is for. Not a test with an item already (one you
-  // handed back stays handed back).
+  // A test try found failing that no patch reaches gets a work item; one failing on central too as well, in a burndown
+  // for its folder's tests (burning that flakiness down is what the request is for), and in a request whose pushes
+  // carry your commits (tryWith): what fails under what they change (strace, a slower disk), rarely on central, is
+  // what it's for. Not a test with an item already (one you handed back stays handed back).
   // Of a push given for several folders, only this one's tests.
   private itemsFromTriage(report: TriageTryReport, onlyOurs = false): void {
     const tests = this.knownTests();
-    const ours = (test: string) => this.s.kind === "burndown" && this.s.folder !== undefined && test.startsWith(`${this.s.folder.replace(/\/+$/, "")}/`);
+    const ours = (test: string) => this.s.kind === "burndown" && this.s.folder !== undefined && test.startsWith(`${this.s.folder}/`);
+    const centralToo = (test: string) => ours(test) || (this.s.kind !== "burndown" && typeof this.s.config.tryWith === "string");
     for (const c of report.cells) {
-      if (!(c.verdict === "still failing" || (c.verdict === "pre-existing" && c.test && ours(c.test))) || c.patch || !c.test || tests.has(c.test)) continue;
+      if (!(c.verdict === "still failing" || (c.verdict === "pre-existing" && c.test && centralToo(c.test))) || c.patch || !c.test || tests.has(c.test)) continue;
       if (onlyOurs && !ours(c.test)) continue;
       tests.add(c.test);
       this.createItem({ message: c.evidence.slice(0, 300), tests: [c.test], configs: c.config ? [c.config] : [], ...(c.taskId ? { taskIds: [c.taskId] } : {}) });

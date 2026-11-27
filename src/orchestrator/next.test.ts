@@ -2889,6 +2889,27 @@ describe("6. verify on try", () => {
     assert.equal(sc.state().step, "meta bug");
   });
 
+  it("a failure already on central becomes a work item when the pushes carry your commits (tryWith)", () => {
+    const sc = stacked();
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy", "-q", "x"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
+    sc.settle();
+    sc.complete(`push:${push}`, { output: { rev: "fed", landoJobId: 1, treeherderUrl: "t" } });
+    sc.settle();
+    sc.add({ type: "try-finished", request: ID, push, result: "failures", summary: "s" });
+    sc.settle();
+    sc.complete(`try-table:${push}:final`, { output: table([{ test: "z/test_z.js", config: "linux", result: "fail", failures: ["zap"], taskIds: ["T2"] }]) });
+    sc.settle();
+    sc.add({ type: "config-set", request: ID, config: { ...sc.state().config, tryWith: "abc" } } as EventInput);
+    sc.complete(`triage:${push}:final:v2`, { report: { cells: [{ test: "z/test_z.js", config: "linux", verdict: "pre-existing", evidence: "fails on central too" }], feedback: [] } });
+    sc.settle();
+    assert.equal(Object.values(sc.state().items).find((i) => i.group.tests.includes("z/test_z.js"))?.group.message, "fails on central too");
+  });
+
   it("a failure already on central becomes a group when you ask to fix it too, and the request goes back to fixing", () => {
     const sc = stacked();
     const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
