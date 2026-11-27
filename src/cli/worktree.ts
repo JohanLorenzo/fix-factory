@@ -148,6 +148,9 @@ export function isWorktreeOn(porcelain: string, path: string, branch: string): b
 }
 
 export const BUILD_COMMAND = ["./mach", "build"];
+const SMOKE_ATTEMPTS = 3;
+const SMOKE_WAIT_MS = 60_000;
+const PORT_IN_USE = "could not start server on port 8888";
 export const SMOKE_COMMAND = ["./mach", "mochitest", "--headless", "testing/mochitest/tests/Harness_sanity/test_sanity.html"];
 
 // Like exec, but streams to a file descriptor instead of buffering: builds print a lot for a long time.
@@ -178,7 +181,7 @@ export async function fetchRemoteBase(repo: string, base: string): Promise<void>
 }
 
 
-export async function create(name: string, opts: { base?: string; build: BuildKind; repo: string; worktreesDir: string; objdirsDir?: string; notes?: string; keepFailedBuild?: boolean; buildSlots?: { stateDir: string; slots: number } }) {
+export async function create(name: string, opts: { base?: string; build: BuildKind; repo: string; worktreesDir: string; objdirsDir?: string; notes?: string; keepFailedBuild?: boolean; buildSlots?: { stateDir: string; slots: number }; smokeWaitMs?: number }) {
   validateName(name);
   const { repo } = opts;
   if (!existsSync(join(repo, "mach"))) throw new Error(`${repo} is not a Firefox checkout`);
@@ -271,13 +274,20 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
 
   // "Ready" means it can run a test, not that it compiled: a tree that builds and then can't run
   // mochitests costs an agent an hour.
+  // One at a time (its server takes port 8888, which mochitest can't move), and again when another test held it.
   const smokeLog = join(dest, "artifacts/smoketest.log");
-  const fd = openSync(smokeLog, "w");
   let smokeStatus: number;
-  try {
-    smokeStatus = await run(SMOKE_COMMAND, dest, env, fd);
-  } finally {
-    closeSync(fd);
+  for (let attempt = 1; ; attempt++) {
+    const fd = openSync(smokeLog, "w");
+    try {
+      smokeStatus = await run(["flock", join(opts.worktreesDir, "smoketest.lock"), ...SMOKE_COMMAND], dest, env, fd);
+    } finally {
+      closeSync(fd);
+    }
+    if (smokeStatus === 0 || attempt === SMOKE_ATTEMPTS || !readFileSync(smokeLog, "utf8").includes(PORT_IN_USE)) break;
+    const wait = opts.smokeWaitMs ?? SMOKE_WAIT_MS;
+    log(`port 8888 was in use (another mochitest): running the smoke test again in ${wait / 1000} s`);
+    await sleep(wait);
   }
   if (smokeStatus !== 0) {
     // The log is overwritten by the next attempt: its end goes in this job's own log.

@@ -116,6 +116,21 @@ test("create can be run again after a failed build: it reuses the worktree and b
   }
 });
 
+test("a smoke test that found port 8888 taken by another mochitest runs again", async () => {
+  const { root, repo, git } = await tempRepo();
+  const worktreesDir = join(root, "wt");
+  // Its first mochitest finds the port taken.
+  writeFileSync(join(repo, "mach"), `#!/bin/sh\n[ "$1" = mochitest ] && [ ! -e ${root}/once ] && touch ${root}/once && echo '!!! could not start server on port 8888: in use' && exit 1\nexit 0\n`);
+  chmodSync(join(repo, "mach"), 0o755);
+  await git("commit", "-qam", "mach");
+  try {
+    const out = await create("a", { build: "artifact", repo, worktreesDir, base: "main", smokeWaitMs: 1 });
+    assert.equal(out.path, join(worktreesDir, "a"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("an item's worktree is a symlink to a slot, its build outside the tree; removed, its slot goes to the next item, reset to that item's branch", async () => {
   const { root, repo, git } = await tempRepo();
   const worktreesDir = join(root, "wt");
