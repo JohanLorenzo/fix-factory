@@ -71,6 +71,11 @@ export class Orchestrator {
   private readonly planErrors = new Set<string>(); // failed:plan:<hash> keys raised by this process // visible=true presence commands, in order
   private ticking: Promise<void> | undefined;
   private again = false;
+  // Planning every request (the periodic tick, your presence), not only those whose events changed (planOffsets) or
+  // whose jobs were held: the planner's rules that depend on time or on you.
+  private full = true;
+  private readonly planOffsets = new Map<RequestId, number>();
+  private heldRequests = new Set<RequestId>();
   private lastAgentStart = -Infinity;
   private startTimer: NodeJS.Timeout | undefined;
   // This planning pass's places in the worktree pool (config.worktreePool), and the idle worktrees picked to make room.
@@ -185,7 +190,9 @@ export class Orchestrator {
   }
 
   private notePresence(c: Command): void {
-    if (c.cmd === "presence" && c.visible) this.presenceTimes.push(Date.parse(c.t));
+    if (c.cmd !== "presence") return;
+    if (c.visible) this.presenceTimes.push(Date.parse(c.t));
+    this.full = true;
   }
 
   // A finished job's output and report never change: read once, not at every planning pass.
@@ -249,7 +256,8 @@ export class Orchestrator {
     finishJob(this.deps, s, view, rec, { exitCode: -1, endedAt: new Date(this.now()).toISOString(), error });
   }
 
-  tick(): Promise<void> {
+  tick(full = false): Promise<void> {
+    if (full) this.full = true;
     if (this.ticking) {
       this.again = true;
       return this.ticking;
@@ -431,7 +439,14 @@ export class Orchestrator {
     const startsOf = new Map<RequestId, { request: RequestId; plan: JobPlan }[]>();
     // When the round that saw every request's events as they are began: an event after it, planning hasn't seen yet.
     let seenAt = this.now();
-    let todo = only ? [only] : this.requests();
+    // Those whose events changed since they were last planned, or whose jobs were held; all of them on a full pass.
+    const full = this.full;
+    this.full = false;
+    const changed = (id: RequestId) => {
+      this.load(id);
+      return this.folds.get(id)?.offset !== this.planOffsets.get(id);
+    };
+    let todo = only ? [only] : this.requests().filter((id) => full || this.heldRequests.has(id) || changed(id));
     for (let round = 0; round < MAX_PLANNING_ROUNDS && todo.length; round++) {
       seenAt = this.now();
       const wroteTo: RequestId[] = [];
@@ -456,6 +471,7 @@ export class Orchestrator {
             }
           }
           if (wrote) wroteTo.push(id);
+          else this.planOffsets.set(id, this.folds.get(id)!.offset);
         } catch (e) {
           // One request's trouble doesn't stop the others; it shows on its page, once per error.
           this.planningFailed(id, e);
@@ -507,7 +523,10 @@ export class Orchestrator {
       if (plan.kind === "build") builds++;
       this.start(request, plan);
     }
-    if (!only) writeFileAtomic(planningPassPath(this.config.stateDir), JSON.stringify({ seenAt: new Date(seenAt).toISOString(), held } satisfies PlanningPass) + "\n");
+    if (!only) {
+      this.heldRequests = new Set(held.map((h) => h.request));
+      writeFileAtomic(planningPassPath(this.config.stateDir), JSON.stringify({ seenAt: new Date(seenAt).toISOString(), held } satisfies PlanningPass) + "\n");
+    }
   }
 
   // Whether an agent may start now (AGENT_START_GAP_MS since the last one started); if not, a tick comes once it may.
@@ -549,7 +568,7 @@ export class Orchestrator {
     // An agent that got your message: the page says so.
     mkdirSync(join(this.config.stateDir, "inbox"), { recursive: true });
     this.watchers.push(watch(join(this.config.stateDir, "inbox"), (_t, name) => name?.endsWith(".delivered") && kick()));
-    this.timer = setInterval(kick, TICK_MS);
+    this.timer = setInterval(() => this.tick(true).catch((e: unknown) => process.stderr.write(`tick failed: ${e instanceof Error ? e.stack : String(e)}\n`)), TICK_MS);
     kick();
   }
 
