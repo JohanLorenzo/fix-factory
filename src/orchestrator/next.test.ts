@@ -3175,6 +3175,35 @@ function verified(reportA?: object, before?: (sc: Scenario) => void): Scenario {
   return sc;
 }
 
+describe("since you approved it", () => {
+  const changed = (sc: Scenario, to: string) => {
+    const { deps: _d, review: _r, replyDrafts: _rd, id, ...p } = sc.state().patches["p-test-a"];
+    sc.add({ type: "patch", request: ID, patch: id, ...p, sha: to });
+  };
+  it("a patch changed since you approved it gets its interdiff from the version you approved; a rebase of it doesn't", () => {
+    const sc = verified();
+    const approved = sc.state().patches["p-test-a"].sha;
+    sc.add({ type: "patch-approved", request: ID, patch: "p-test-a", sha: approved, fingerprint: approved });
+    assert.ok(!sc.settle().some((k) => k.startsWith("interdiff-approved:")), "approved as it is");
+    sc.fingerprints.set(sha("r"), approved);
+    changed(sc, sha("r"));
+    assert.ok(!sc.settle().some((k) => k.startsWith("interdiff-approved:")), "a rebase keeps it approved");
+    changed(sc, sha("n"));
+    const key = sc.settle().find((k) => k.startsWith("interdiff-approved:p-test-a:"))!;
+    assert.deepEqual(sc.plan(key).cli!.args.slice(-2), [approved, sha("n")]);
+  });
+
+  it("isn't asked for when Phabricator has the version you approved", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    const p = sc.state().patches["p-test-a"];
+    sc.add({ type: "patch-approved", request: ID, patch: "p-test-a", sha: p.sha, fingerprint: p.sha });
+    sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...p.review!, diff: { id: 1, commit: p.sha, created: "2026-01-01T00:00:00.000Z" } });
+    changed(sc, sha("n"));
+    assert.ok(!sc.settle().some((k) => k.startsWith("interdiff-approved:")));
+  });
+});
+
 describe("a push you ask for before the stack is verified", () => {
   it("goes in the stack's verification push, which answers it: no push of its own after", () => {
     const sc = verified(undefined, (sc) => sc.add({ type: "verify-asked", request: ID, text: "run test-verify too" }));

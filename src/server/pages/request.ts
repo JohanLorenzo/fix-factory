@@ -790,7 +790,7 @@ function patchParts(r: RequestState, p: PatchView, ctx: RenderContext) {
     flag: own.some(onLine) ? html`${own.filter(onLine).map((n) => html`<span class="flagitem" data-key="${n.key}"><b>${n.action}</b>${n.detail ? html` <span class="sub">${n.detail}</span>` : null}${flagCopy(r, n)}${flagControls(r, n, ctx)}</span>`)}` : null,
     rest: own.filter((n) => !onLine(n)).map((n) => renderAction(r, n, ctx)),
     under: bugBoxShown ? bugDraftBox(r, p, back, ctx) : null,
-    body: () => html`${testPlanSection(r, p, back)}${yourComments(r, p)}${p.deps.map((d) => depLine(r, d))}${reviewBox(r, p, p.interdiffFile === undefined ? undefined : ctx.interdiff?.(p))}${leftFindings(r, p, ctx)}`,
+    body: () => html`${testPlanSection(r, p, back)}${yourComments(r, p)}${p.deps.map((d) => depLine(r, d))}${reviewBox(r, p, p.interdiffFile === undefined ? undefined : ctx.interdiff?.(p))}${sinceApprovedBox(r, p, ctx)}${leftFindings(r, p, ctx)}`,
   };
 }
 
@@ -1223,6 +1223,16 @@ function rowMenu(r: RequestState, p: PatchView | undefined, item: ItemView | und
     p && item && closable(r, item, ctx) ? handBackButton(r.id, item.id, requestUrl(r.id)) : null,
   ].filter((x) => x !== null);
   return items.length ? html`<details class="menu"><summary class="btn small" title="More">⋯</summary><div class="menu-items">${items}</div></details>` : null;
+}
+
+// What changed since the version you approved, for the version it is now (the planner's approved-interdiff).
+function sinceApprovedBox(r: RequestState, p: PatchView, ctx: RenderContext): Html | null {
+  if (!p.approved) return null;
+  const job = Object.values(r.jobs).findLast((j) => j.purpose?.what === "approved-interdiff" && j.purpose.patch === p.id && j.purpose.sha === p.sha && j.purpose.approved === p.approved!.sha && j.exitCode === 0);
+  const text = job && ctx.readData?.(`jobs/${job.job}/out.log`);
+  if (!text) return null;
+  const d = (JSON.parse(text) as { diff: string }).diff;
+  return d.trim() ? html`<h4 class="part" title="Against ${p.approved.sha.slice(0, 12)}, the version you approved on ${p.approved.t.slice(0, 16).replace("T", " ")}">Interdiff since you approved it</h4>${diff(d)}` : null;
 }
 
 // Interdiff, the comments still to answer, and the drafted replies to post.

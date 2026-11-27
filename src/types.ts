@@ -637,6 +637,7 @@ export interface JobPurpose {
   stack?: string;
   index?: number;
   sha?: string;
+  approved?: string; // approved-interdiff: the version you approved, sha its patch's now
   args?: string[]; // mach try arguments of a dry-run, reused by the push
   cwd?: string; // the worktree a dry-run ran in, reused by the push
   purpose?: string; // a planned push's one-line purpose

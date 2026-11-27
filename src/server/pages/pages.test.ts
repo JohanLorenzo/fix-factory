@@ -1167,6 +1167,19 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(rowOf(renderRequest(r, { ...ctx, interdiff: () => "" }, true).value, `patch-${p.id}`), /<span class="rv required" title="#dom-core-reviewers is a blocking reviewer and hasn&#39;t reviewed it yet">/);
     assert.doesNotMatch(row, /Interdiff/);
   });
+  it("a patch changed since you approved it shows what changed since, from the version you approved", () => {
+    const r = structuredClone(get("r-20261001-mouse-button"));
+    const p = Object.values(r.patches).find((x) => x.item)!;
+    p.approved = { sha: "a".repeat(40), fingerprint: "f", t: "2026-11-27T13:25:05.615Z" };
+    r.jobs["j-since"] = { job: "j-since", kind: "script", name: "stack.ts interdiff", cmd: [], cwd: "/wt", pid: 1, pidStartTime: 1, startedAt: "2026-11-27T14:00:00.000Z", endedAt: "2026-11-27T14:00:01.000Z", exitCode: 0, purpose: { key: "k", what: "approved-interdiff", patch: p.id, sha: p.sha, approved: p.approved.sha } };
+    const read = (diff: string) => ({ ...ctx, readData: (rel: string) => (rel === "jobs/j-since/out.log" ? JSON.stringify({ diff, method: "same-parent" }) : undefined) });
+    const row = rowOf(renderRequest(r, read("-old\n+new\n"), true).value, `patch-${p.id}`);
+    assert.match(row, /title="Against aaaaaaaaaaaa, the version you approved on 2026-11-27 13:25">Interdiff since you approved it<\/h4><pre class="diff"><span class="r">-old<\/span>/);
+    assert.doesNotMatch(rowOf(renderRequest(r, read(""), true).value, `patch-${p.id}`), /since you approved it/);
+    // Changed again since: that interdiff is of an older version.
+    p.sha = "b".repeat(40);
+    assert.doesNotMatch(rowOf(renderRequest(r, read("-old\n+new\n"), true).value, `patch-${p.id}`), /since you approved it/);
+  });
   it("10. landing: landable patches and the moz-phab command", () => {
     const h = expanded("r-20261001-mouse-button");
     assert.match(h, /<span class="landable">landable<\/span>/);

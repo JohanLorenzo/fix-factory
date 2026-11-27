@@ -10,7 +10,7 @@
 // keys of that step (step events per step) or of that item (item-state "not started" events).
 import { MIN_FREE_GB, WORKTREE_GB } from "../lib/disk.ts";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { unapproved, type Fingerprint } from "../state/approval.ts";
+import { reviewStatus, unapproved, type Fingerprint } from "../state/approval.ts";
 import type { Annotation } from "../cli/annotations.ts";
 import { describePriorArt, type PriorArtBug } from "../cli/bugzilla.ts";
 import type { ClusterGroup, CollectedFailure, TryRow, TryTable } from "../cli/failures.ts";
@@ -579,6 +579,7 @@ class Planner {
     this.backouts();
     this.landing();
     this.testPlans();
+    this.sinceApproved();
     this.supersededFailures();
     // Last: a worktree a job starts in this pass (an author resumed in the one just restored for it) stays.
     this.pruneWorktrees();
@@ -614,6 +615,21 @@ class Planner {
   // Each accepted patch's test plan for its revision: what showed the cause, the reproduction's rates, the try runs.
   // Written once the stack went through try (or the patch has a revision), again when its investigation changes or its
   // request has new try results.
+  // A patch changed since you approved it: what changed since, on its row. Not when Phabricator has the version you
+  // approved: its interdiff against Phabricator's is that one.
+  private sinceApproved(): void {
+    for (const p of Object.values(this.s.patches)) {
+      if (!p.approved || reviewStatus(p, this.ctx.fingerprint) !== "changed" || droppedPatch(this.s, p)) continue;
+      if (p.item && TERMINAL.includes(this.s.items[p.item].state)) continue;
+      const phab = p.review?.diff?.commit;
+      if (phab && (phab === p.approved.sha || this.ctx.fingerprint(phab) === p.approved.fingerprint)) continue;
+      const approved = p.approved.sha;
+      this.want(`interdiff-approved:${p.id}:${approved.slice(0, 12)}:${p.sha.slice(0, 12)}`, () =>
+        this.cli("approved-interdiff", "stack.ts", ["interdiff", "--cwd", p.worktree, approved, p.sha], { cwd: p.worktree, purpose: { patch: p.id, sha: p.sha, approved } }),
+      );
+    }
+  }
+
   private testPlans(): void {
     const verified = at(this.s.step) >= at("meta bug");
     // Each push with results, and the commits it had (its dry run's).
