@@ -1903,6 +1903,13 @@ describe("4b. try repro", () => {
     assert.notEqual(ids[0], ids[1]);
   });
 
+  it("a request's own baseRef (a commit only autoland has yet) is its stack's base", () => {
+    const sc = stacked(undefined, { baseRef: "origin/autoland" });
+    const assemble = sc.view().jobs.find((j) => j.purpose.key.startsWith("assemble:"))!.purpose.key;
+    const args = sc.plan(assemble).cli!.args;
+    assert.equal(args[args.indexOf("--base") + 1], "origin/autoland");
+  });
+
   it("pushes the stack with the request's own DEBUG commits (debugCommits) on top, after tryWith's", () => {
     const sc = stacked(undefined, { tryWith: "164da8583219", debugCommits: [sha("9")] });
     sc.complete("try-with:164da8583219", { output: { branch: `${ID}-try-with`, shas: [sha("7")] } });

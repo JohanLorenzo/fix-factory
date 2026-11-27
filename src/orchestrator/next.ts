@@ -460,8 +460,13 @@ class Planner {
   get view(): View {
     return this.ctx.view;
   }
+  // A request's own baseRef (config baseRef, e.g. origin/autoland when its patches need a commit only autoland has
+  // yet) is where its worktrees, stack and pushes start from.
+  private ownConfig?: FactoryConfig;
   get config(): FactoryConfig {
-    return this.ctx.config;
+    const base = this.s.config.baseRef;
+    if (typeof base !== "string") return this.ctx.config;
+    return (this.ownConfig ??= { ...this.ctx.config, baseRef: base });
   }
 
   run(): void {
