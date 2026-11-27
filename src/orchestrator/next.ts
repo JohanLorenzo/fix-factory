@@ -9,7 +9,7 @@
 // assembly names a hash of the commits it assembles. redo-step bumps an epoch that ends up in the
 // keys of that step (step events per step) or of that item (item-state "not started" events).
 import { MIN_FREE_GB, WORKTREE_GB } from "../lib/disk.ts";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { unapproved, type Fingerprint } from "../state/approval.ts";
 import type { Annotation } from "../cli/annotations.ts";
 import { describePriorArt, type PriorArtBug } from "../cli/bugzilla.ts";
@@ -124,29 +124,50 @@ function pushWaitsIn(s: RequestState, view: View, path: string): boolean {
 
 export function itemWorktrees(s: RequestState, view: View, worktreesDir: string): ItemWorktree[] {
   const out = new Map<string, ItemWorktree>();
+  // Each worktree's jobs, and its latest removal, in one walk of the jobs.
+  const jobsIn = new Map<string, JobRecord[]>();
+  const removals = new Map<string, JobRecord>();
+  const restores = new Map<string, JobRecord | null>(); // the latest successful one (null: none succeeded)
+  const authors = new Map<ItemId, JobRecord[]>();
+  for (const x of view.jobs) {
+    const r = /^wt-restore:([^:]+):/.exec(x.purpose.key);
+    if (r && x.purpose.what === "worktree") restores.set(r[1], succeeded(x) ? x : (restores.get(r[1]) ?? null));
+    const a = x.purpose.what === "author" ? /^author:([^:@]+)(@\d+)?:/.exec(x.purpose.key) : null;
+    if (a && (a[2] ?? "") === itemEpochOf(view, a[1])) authors.set(a[1], [...(authors.get(a[1]) ?? []), x]);
+    const rel = relative(worktreesDir, x.cwd);
+    if (!rel.startsWith("..") && rel !== "") {
+      const root = join(worktreesDir, rel.split("/")[0]);
+      jobsIn.set(root, [...(jobsIn.get(root) ?? []), x]);
+    }
+    const m = /^remove:([^:]+)/.exec(x.purpose.key);
+    if (m && succeeded(x)) removals.set(m[1], x);
+  }
   for (const j of view.jobs.filter((j) => j.purpose.what === "worktree" && j.purpose.item !== undefined && (!j.end || succeeded(j)))) {
     const key = j.purpose.key;
     const name = key.startsWith("wt-restore:") ? key.split(":")[1] : key.startsWith("wt:") ? `${s.id}-${key.slice(3).replace("@", "-")}` : undefined;
     if (!name) continue;
-    const removed = view.jobs.findLast((r) => isRemoval(r.purpose.key, name) && succeeded(r));
+    const removed = removals.get(name);
     if (removed && removed.startedAt > j.startedAt) {
       out.delete(name);
       continue;
     }
     const path = join(worktreesDir, name);
     const item = s.items[j.purpose.item!];
-    const inIt = view.jobs.filter((x) => x.cwd === path || x.cwd.startsWith(`${path}/`));
+    const inIt = jobsIn.get(path) ?? [];
     const lastUsed = Math.max(j.end?.at ?? j.startedAt, ...inIt.map((x) => x.end?.at ?? Infinity));
     const idle = j.end !== undefined && item !== undefined && IDLE_WORKTREE.includes(item.state) && inIt.every((x) => x.end) && !waitedFor(s, view, item.id) && !pushWaitsIn(s, view, path);
     out.set(name, { name, build: (j.purpose.reason as WorktreeBuild | undefined) ?? "artifact", item: j.purpose.item!, idle, lastUsed, made: j.end !== undefined });
   }
   // An item moved from another request keeps the worktree it was made there: its author's session runs in it.
   for (const item of Object.values(s.items)) {
-    const session = authorJobsOf(view, item.id).filter((j) => j.purpose.reason === "initial" || j.purpose.reason === "start").at(-1);
+    const session = (authors.get(item.id) ?? []).filter((j) => j.purpose.reason === "initial" || j.purpose.reason === "start").at(-1);
     if (!session || dirname(session.cwd) !== worktreesDir) continue;
     const name = basename(session.cwd);
-    if (out.has(name) || view.jobs.some((j) => j.purpose.what === "worktree" && j.purpose.key.startsWith(`wt-restore:${name}:`)) || removedWorktree(view, session.cwd)) continue;
-    const inIt = view.jobs.filter((x) => x.cwd === session.cwd || x.cwd.startsWith(`${session.cwd}/`));
+    // Removed and not restored since (removedWorktree), from the walk above.
+    const removed = removals.get(name);
+    const restored = restores.get(name);
+    if (out.has(name) || restores.has(name) || (removed && !(restored && restored.startedAt > removed.startedAt))) continue;
+    const inIt = jobsIn.get(session.cwd) ?? [];
     const idle = IDLE_WORKTREE.includes(item.state) && inIt.every((x) => x.end) && !waitedFor(s, view, item.id) && !pushWaitsIn(s, view, session.cwd);
     out.set(name, { name, build: "artifact", item: item.id, idle, lastUsed: Math.max(...inIt.map((x) => x.end?.at ?? Infinity)), made: true });
   }
@@ -1597,8 +1618,12 @@ class Planner {
   // -------------------------------------------------------------------------
   // 4. Investigate and fix, per item
 
+  // Memoized for the pass: the view doesn't change during one.
+  private readonly authorJobsMemo = new Map<ItemId, JobRecord[]>();
   authorJobs(item: ItemId): JobRecord[] {
-    return authorJobsOf(this.view, item);
+    let jobs = this.authorJobsMemo.get(item);
+    if (!jobs) this.authorJobsMemo.set(item, (jobs = authorJobsOf(this.view, item)));
+    return jobs;
   }
 
   latestAuthor(item: ItemId): JobRecord | undefined {
@@ -2856,7 +2881,15 @@ class Planner {
     return file === undefined ? undefined : resolve(author.cwd, file);
   }
 
+  private readonly patchFilesMemo = new Map<string, string[]>();
   private patchFiles(p: PatchView): string[] {
+    const key = `${p.id} ${p.sha}`;
+    let files = this.patchFilesMemo.get(key);
+    if (!files) this.patchFilesMemo.set(key, (files = this.readPatchFiles(p)));
+    return files;
+  }
+
+  private readPatchFiles(p: PatchView): string[] {
     if (!p.item) return [];
     const author = this.authorReport(p.item);
     const imp = author && this.view.byKey.get(`import:${author.job.job}`)?.find(succeeded);

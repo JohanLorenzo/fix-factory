@@ -188,15 +188,27 @@ export class Orchestrator {
     if (c.cmd === "presence" && c.visible) this.presenceTimes.push(Date.parse(c.t));
   }
 
+  // A finished job's output and report never change: read once, not at every planning pass.
+  private readonly endedFiles = new Map<string, unknown>();
+  private ended<T>(s: RequestState, job: JobId, what: string, read: () => T): T {
+    if (s.jobs[job]?.endedAt === undefined) return read();
+    const key = `${what} ${job}`;
+    if (this.endedFiles.has(key)) return this.endedFiles.get(key) as T;
+    const value = read();
+    // Nothing yet (written after its end, by hand or a repair): read again next time.
+    if (value !== undefined && value !== "") this.endedFiles.set(key, value);
+    return value;
+  }
+
   private ctx(s: RequestState, view: View): Ctx {
     return {
       config: this.config,
       now: this.now(),
       presence: this.presence(),
       view,
-      output: (job) => readOut(this.config, job),
+      output: (job) => this.ended(s, job, "out", () => readOut(this.config, job)),
       plan: (job) => readPlan(this.config.stateDir, job),
-      report: (job) => readReport(this.config, s.id, job),
+      report: (job) => this.ended(s, job, "report", () => readReport(this.config, s.id, job)),
       freeDiskGB: freeDiskGB(this.config.worktreesDir),
       ...(this.pool ? { claimWorktree: (key: string, build?: WorktreeBuild) => this.pool!.claim(`${s.id} ${key}`, build), evicting: this.evicting } : {}),
       fingerprint: this.fingerprint,

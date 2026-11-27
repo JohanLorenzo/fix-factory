@@ -14,11 +14,13 @@ export function isReviewComment(p: PatchView, c: InlineComment): boolean {
 // Phabricator (a backout reopens it).
 export function landingState(s: RequestState, p: PatchView): { accepted: boolean; commentsAddressed: boolean; landed: boolean } {
   const active = p.review?.reviewers.filter((r) => r.status !== "resigned") ?? [];
-  const addressed = new Set(Object.values(s.jobs).filter((j) => j.purpose?.patch === p.id && j.exitCode === 0).flatMap((j) => j.purpose?.comments ?? []));
+  // Those not done on Phabricator, which their author's runs may have addressed: only then are its jobs read.
+  const open = (p.review?.comments ?? []).filter((c) => isReviewComment(p, c) && c.kind !== "none" && !c.done);
+  const addressed = open.length ? new Set(Object.values(s.jobs).filter((j) => j.purpose?.patch === p.id && j.exitCode === 0).flatMap((j) => j.purpose?.comments ?? [])) : new Set<number>();
   return {
     // Phabricator's status, which weighs blocking reviewers: a pending one that isn't blocking doesn't hold it back.
     accepted: p.review?.status === "accepted" && active.some((r) => r.status === "accepted" || r.status === "accepted-prior") && !(s.backouts[p.id]?.culprit && !s.backouts[p.id].verified) && !(s.tryNeeded?.[p.id] && !s.tryNeeded[p.id].verified),
-    commentsAddressed: (p.review?.comments ?? []).filter((c) => isReviewComment(p, c) && c.kind !== "none").every((c) => c.done || addressed.has(c.id)),
+    commentsAddressed: open.every((c) => addressed.has(c.id)),
     landed: p.review?.status === "published",
   };
 }
