@@ -5,15 +5,15 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exec } from "../lib/exec.ts";
-import { itemDir, keptPath } from "../lib/kept.ts";
+import { itemDir, keptCopy } from "../lib/kept.ts";
 import type { InvestigateReport, ItemView, RequestState } from "../types.ts";
 
 export type AgentFile = keyof NonNullable<InvestigateReport["files"]>;
 export const AGENT_FILES: AgentFile[] = ["evidence", "reproduction", "widening"];
 
 // The file in the item's folder, where its author's notes are copied when it ends; else in the worktree of its
-// latest investigation (or that worktree's kept copy, once it's gone), for notes from before item folders. Never
-// outside them, even through a symlink.
+// latest investigation, else that worktree's kept copy (it's gone, or a later job made it again without the file), for
+// notes from before item folders. Never outside them, even through a symlink.
 export function agentFilePath(r: RequestState, i: ItemView, which: AgentFile, dirs: { stateDir: string; worktreesDir: string }): string | undefined {
   const rel = i.investigation?.files?.[which];
   return rel ? itemFilePath(r, i, rel, dirs) : undefined;
@@ -22,7 +22,7 @@ export function agentFilePath(r: RequestState, i: ItemView, which: AgentFile, di
 // Any file of an item's, by its path there (notes/…, artifacts/…), as an agent names it in what it says.
 export function itemFilePath(r: RequestState, i: ItemView, rel: string, dirs: { stateDir: string; worktreesDir: string }): string | undefined {
   const author = i.jobs.map((j) => r.jobs[j]).findLast((j) => j.name === "investigate-and-fix");
-  return within(itemDir(dirs.stateDir, r.id, i.id), rel) ?? (author && within(keptPath(dirs, author.cwd), rel));
+  return within(itemDir(dirs.stateDir, r.id, i.id), rel) ?? (author && (within(author.cwd, rel) ?? within(keptCopy(dirs, author.cwd), rel)));
 }
 
 function within(dir: string, rel: string): string | undefined {

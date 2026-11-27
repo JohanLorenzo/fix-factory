@@ -12,7 +12,11 @@ export function keptDir(stateDir: string, name: string): string {
 
 // Where to read a path of a worktree now: the worktree while it exists, else its kept copy.
 export function keptPath(dirs: { stateDir: string; worktreesDir: string }, path: string): string {
-  if (existsSync(path)) return path;
+  return existsSync(path) ? path : keptCopy(dirs, path);
+}
+
+// Where a path of a worktree is kept once it's removed (the path itself when outside the worktrees).
+export function keptCopy(dirs: { stateDir: string; worktreesDir: string }, path: string): string {
   const rel = relative(dirs.worktreesDir, path);
   if (rel.startsWith("..")) return path;
   const [name, ...rest] = rel.split("/");
