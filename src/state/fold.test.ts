@@ -520,3 +520,13 @@ test("a later answer leaving the fix as it is doesn't replace how the fix was fo
   );
   assert.deepEqual(s.items.i1.investigation?.reproduction, fixRepro);
 });
+
+test("an author's disagreement names whom it answers: you, or the try push's triage", () => {
+  const run = (job: string, reason: string) => [
+    ev({ type: "job-started", job, kind: "agent", name: "investigate-and-fix", pid: 1, pidStartTime: 1, cmd: ["claude"], cwd: "/", codeVersion: "sha", purpose: { key: `author:i:${reason}`, what: "author", reason } } as Input),
+    ev({ type: "agent-report", job, prompt: "investigate-and-fix", report: { disagreement: "not my patch" } } as Input),
+  ];
+  const s = fold(ev({ type: "request-created", kind: "burndown", text: "t", folder: "a/" }), ...run("j1", "continue"), ...run("j2", "try"));
+  assert.equal(s.folder, "a");
+  assert.deepEqual([s.jobs.j1.said, s.jobs.j2.said], ["Disagrees with you: not my patch", "Disagrees with the try push's triage: not my patch"]);
+});

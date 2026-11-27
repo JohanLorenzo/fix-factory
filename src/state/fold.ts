@@ -259,7 +259,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           if (job && outcome) job.outcome = outcome;
           const r = e.report as { summary?: unknown; disagreement?: unknown; answer?: unknown } | null;
           const said =
-            typeof r?.disagreement === "string" ? `Disagrees with you: ${r.disagreement}` : typeof r?.answer === "string" ? r.answer : typeof r?.summary === "string" ? r.summary : undefined;
+            typeof r?.disagreement === "string" ? `Disagrees with ${disagreesWith(job?.purpose?.reason)}: ${r.disagreement}` : typeof r?.answer === "string" ? r.answer : typeof r?.summary === "string" ? r.summary : undefined;
           if (job && said) job.said = said;
           // A push's failures as triage saw them; a later run of the same cell replaces the earlier verdict.
           if (e.prompt === "triage-try" && job?.purpose?.push !== undefined && s.pushes[job.purpose.push]) {
@@ -598,4 +598,21 @@ function outcomeOf(report: unknown): string | undefined {
             : findings || undefined;
   const out = [head, text].filter(Boolean).join(": ");
   return out ? out.slice(0, 300) : undefined;
+}
+
+// Whom an author's disagreement answers, from what its run was resumed with.
+function disagreesWith(reason: string | undefined): string {
+  switch (reason) {
+    case "try":
+      return "the try push's triage";
+    case "review":
+    case "nits":
+      return "the critical reviewer";
+    case "lint":
+      return "the lint";
+    case "same test":
+      return "the other item's author";
+    default:
+      return "you";
+  }
 }
