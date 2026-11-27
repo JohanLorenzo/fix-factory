@@ -338,13 +338,17 @@ describe("2. first signal", () => {
     assert.equal(sc.state().step, "work list");
   });
 
-  it("a skip-if whose comment names a bug is a failure skip, without an agent", () => {
+  it("a skip-if whose comment names an intermittent bug is a failure skip, without an agent; one naming another bug (a feature not implemented) is the classifier's", () => {
     const sc = burndown();
     signalWorktree(sc);
-    sc.complete("annotations", { output: [{ ...ann("tsan"), comment: "Bug 456", commentBugs: [{ id: 456 }] }] });
-    assert.deepEqual(sc.settle(), ["author:i-annotations:initial"]);
+    const bug = (id: number, summary: string) => ({ id, summary, status: "NEW", resolution: "", firstComment: "" });
+    sc.complete("annotations", { output: [{ ...ann("tsan"), comment: "Bug 456", commentBugs: [bug(456, "Intermittent test_a.html | timed out")] }, { ...ann("true"), comment: "Bug 457 - not implemented", commentBugs: [bug(457, "Implement tabs.Tab.lastAccessed on Android")] }] });
+    assert.deepEqual(sc.settle(), ["classify:1"]);
+    assert.match(String(sc.plan("classify:1").agent?.vars?.annotation), /its comment names bug 457 \(“Implement tabs\.Tab\.lastAccessed on Android”, NEW\)/);
+    sc.complete("classify:1", { report: { kind: "unsupported", reason: "not implemented", feedback: [] } });
+    sc.settle();
     const [a] = JSON.parse(sc.plan("author:i-annotations:initial").files![0].content);
-    assert.deepEqual([a.kind, a.reason], ["flakiness", "its comment names bug 456"]);
+    assert.deepEqual([a.kind, a.reason], ["flakiness", "its comment names intermittent bug 456"]);
   });
 
   it("a skip-if added in an Intermittent bug is a failure skip, without an agent", () => {
@@ -6879,11 +6883,10 @@ describe("burndown verification", () => {
   });
 
   // The removal's author listed a skip whose test still fails: you decide.
-  const asking = () => {
+  const asking = (keepSkips: object[] = [{ skip: "a/xpcshell.toml test_a.js os == 'win'", failure: "boom on fed" }]) => {
     const { sc } = verified(false, 22, "failures");
     sc.add({ type: "step", request: ID, step: "meta bug" });
     sc.settle();
-    const keepSkips = [{ skip: "a/xpcshell.toml test_a.js os == 'win'", failure: "boom on fed" }];
     const job = sc.complete("author:i-annotations:removal", { report: { summary: "one still fails", keepSkips, feedback: [] } });
     sc.settle();
     return { sc, job };
@@ -6895,6 +6898,13 @@ describe("burndown verification", () => {
       if (e.type === "start") sc.startJob(e.plan);
     }
   };
+
+  it("a skip its author found isn't for flakiness (notFlakiness) goes back without asking you", () => {
+    const { sc, job } = asking([{ skip: "a/xpcshell.toml test_a.js true", failure: "90/90 on fed", notFlakiness: "not implemented on Android" }]);
+    assert.ok(!sc.state().needsUser.some((n) => n.key === `keep-skips:${job}`));
+    const key = sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith("author:i-annotations:keep:"))!.purpose.key;
+    assert.match(sc.plan(key).agent?.message ?? "", /aren't for flakiness[^]*test_a\.js true \(not implemented on Android\)[^]*Put exactly those back/);
+  });
 
   it("a skip whose test still fails blocks the removal on your answer, and the meta bug waits", () => {
     const { sc, job } = asking();

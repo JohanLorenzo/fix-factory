@@ -54,7 +54,7 @@
     },
     "keepSkips": {
       "type": "array",
-      "description": "Skips your removal commit drops whose tests still failed on try and that no fix patch fixes: the user decides whether they come back.",
+      "description": "Skips your removal commit drops whose tests still failed on try and that no fix patch fixes: the user decides whether they come back, unless one isn't for flakiness (notFlakiness), which comes back without asking.",
       "items": {
         "type": "object",
         "properties": {
@@ -65,6 +65,10 @@
           "failure": {
             "type": "string",
             "description": "The failure on try that shows it, with the push."
+          },
+          "notFlakiness": {
+            "type": "string",
+            "description": "Only when the skip isn't for flakiness after all (a feature not implemented yet, a config the test can't run on), as the try failure shows: why, in a few words. It is put back without asking the user."
           }
         },
         "required": [

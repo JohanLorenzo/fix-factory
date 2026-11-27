@@ -997,14 +997,18 @@ class Planner {
     return `${this.stepEpoch("first signal")}${this.itemEpoch(ANNOTATIONS_ITEM)}`;
   }
 
-  // A skip-if naming a bug, or added in an intermittent-failure bug, is a failure skip. Otherwise an agent reads the
-  // history: the commit found may be a rewrite (the .ini → .toml conversion, os_version renames) of the real one.
+  // A skip-if whose comment names an intermittent-failure bug, or added in one, is a failure skip. Otherwise an agent
+  // reads the history and the bugs its comment names (a feature not implemented yet, a known failure of a config is
+  // no flakiness): the commit found may be a rewrite (the .ini → .toml conversion, os_version renames) of the real one.
   private classification(a: Annotation, index: number, wt: string): ClassifyAnnotationReport | undefined {
-    if (a.commentBugs.length) return { kind: "flakiness", reason: `its comment names bug ${a.commentBugs.map((b) => b.id).join(", ")}`, feedback: [] };
+    const summary = (b: Annotation["commentBugs"][number]) => ("summary" in b ? b.summary : undefined);
+    const intermittent = a.commentBugs.filter((b) => /^intermittent\b/i.test(summary(b) ?? ""));
+    if (intermittent.length) return { kind: "flakiness", reason: `its comment names intermittent bug ${intermittent.map((b) => b.id).join(", ")}`, feedback: [] };
+    const named = a.commentBugs.map((b) => `bug ${b.id}${summary(b) ? ` (“${summary(b)}”${"status" in b ? `, ${b.status}${b.resolution ? ` ${b.resolution}` : ""}` : ""})` : ""}`);
     const bug = a.bug && "summary" in a.bug ? a.bug : undefined;
     if (bug && /^intermittent\b/i.test(bug.summary)) return { kind: "flakiness", reason: `added in bug ${bug.id} (“${bug.summary}”)`, feedback: [] };
     const r = this.wantAgent(`classify:${index}${this.annotationsEpoch()}`, "classify", "classify-annotation", {
-      annotation: `${a.kind} = ${a.condition}${a.comment ? ` # ${a.comment}` : ""}`,
+      annotation: `${a.kind} = ${a.condition}${a.comment ? ` # ${a.comment}` : ""}${named.length ? ` (its comment names ${named.join(", ")})` : ""}`,
       manifest: `${a.manifest} [${a.test}]`,
       worktree: wt,
       commit: a.commit ? `${a.commit.sha.slice(0, 12)} (${a.commit.date.slice(0, 10)}, “${a.commit.subject}”)` : "not found",
@@ -1942,9 +1946,20 @@ class Planner {
     if (this.askedPush(item, author.job)) return;
     // Skips whose tests still fail: leaving those failures unfixed is your call.
     if (item.id === ANNOTATIONS_ITEM) {
-      const keep = this.rep<WriteAnnotationPatchesReport>(author.job).keepSkips;
+      const all = this.rep<WriteAnnotationPatchesReport>(author.job).keepSkips ?? [];
       for (const n of this.s.needsUser) if (n.key.startsWith("keep-skips:") && n.job !== author.job.job) this.clear(n.key);
-      if (keep?.length) {
+      // Not flakiness (a feature not implemented, a config it can't run on): back without asking, as Keep them does.
+      const back = all.filter((k) => k.notFlakiness);
+      if (back.length) {
+        // Once for those skips, whichever run reported them.
+        const key = `author:${item.id}${this.itemEpoch(item.id)}:keep:${shortHash(back.map((k) => k.skip)).slice(0, 8)}`;
+        if (!this.view.byKey.has(key)) {
+          this.resumeAuthor(item.id, key, "continue", `These skip-ifs aren't for flakiness, as you said: ${back.map((k) => `${k.skip} (${k.notFlakiness})`).join("; ")}. Put exactly those back in your removal commit, change nothing else, and report it as \`removal\`, with keepSkips only for the others still to decide.`);
+          return;
+        }
+      }
+      const keep = all.filter((k) => !k.notFlakiness);
+      if (keep.length) {
         this.raise(`keep-skips:${author.job.job}`, { action: `Keep ${keep.length === 1 ? "this skip-if" : `these ${keep.length} skip-ifs`}? Their tests still fail on try`, detail: keep.map((k) => `${k.skip}: ${k.failure}`).join("\n").slice(0, 1500), job: author.job.job, item: item.id });
         return;
       }

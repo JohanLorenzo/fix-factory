@@ -692,7 +692,7 @@ export interface WriteAnnotationPatchesReport {
   removal?: string; // sha of the commit removing the skips that no longer fail, once try showed it
   tryRequest?: string; // as InvestigateReport's
   tryCommits?: string[]; // as InvestigateReport's
-  keepSkips?: { skip: string; failure: string }[]; // skips whose tests still fail: put back only once you agree
+  keepSkips?: { skip: string; failure: string; notFlakiness?: string }[]; // skips whose tests still fail: put back only once you agree (notFlakiness: put back without asking)
   summary: string;
   feedback: Feedback[];
 }
