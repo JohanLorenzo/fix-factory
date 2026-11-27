@@ -285,7 +285,8 @@ export function needsYouDetail(r: RequestState, p: Progress): string {
 
 // Where the submitted (not landable) patches stand on Phabricator: "4 waiting for review, 1 accepted".
 export function submittedDetail(r: RequestState, ctx: RenderContext): string {
-  const label = (status: string) => ({ "needs-review": "waiting for review", accepted: "accepted", "needs-revision": "changes requested" })[status] ?? status;
+  // Draft: Phabricator still sending its review requests; to you, submitted.
+  const label = (status: string) => ({ "needs-review": "waiting for review", draft: "submitted", accepted: "accepted", "needs-revision": "changes requested" })[status] ?? status;
   const counts = new Map<string, number>();
   for (const i of Object.values(r.items)) {
     if (itemBucket(r, i, ctx) !== "ready") continue;
