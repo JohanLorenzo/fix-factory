@@ -8,7 +8,7 @@ import type { RequestState, StackView } from "../../types.ts";
 import { groupLabel, isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
-import { configTable, diff, lineDiff, parseConfig, notStackedHead, renderRequest, requestSummary } from "./request.ts";
+import { configTable, diff, lineDiff, parseConfig, nextPushLine, notStackedHead, renderRequest, requestSummary } from "./request.ts";
 import { flagText, mozPhabCommand } from "./actions.ts";
 import { conversationOf, renderActivity } from "./activity.ts";
 import { ITEM_STATES } from "../commands.ts";
@@ -1985,5 +1985,14 @@ describe("not in the stack yet", () => {
     const r = { items } as unknown as RequestState;
     assert.equal(notStackedHead(r, [items.x, items.y] as never), "Not in the stack yet: their 2 fixes join it once z.js is done too");
     assert.equal(notStackedHead({ items: { x: items.x } } as unknown as RequestState, [items.x] as never), "Not in a stack yet");
+  });
+
+  it("says what the next try push waits for while the stack changes", () => {
+    const r = {
+      step: "verify on try",
+      items: { x: { id: "x", state: "in critical review", group: { tests: ["a/test_x.js"] } }, y: { id: "y", state: "investigating", group: { tests: ["a/test_y.js"] } } },
+      jobs: { j: { job: "j", name: "review-patch", item: "x", kind: "agent" } },
+    } as unknown as RequestState;
+    assert.match(String(nextPushLine(r)), /once the stack is ready: waiting for critical review of test_x\.js, test_y\.js \(investigating\)\./);
   });
 });

@@ -259,7 +259,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
                     }</div>`,
                 )}</details>`
               : null
-          }`,
+          }${active.length ? null : nextPushLine(r)}`,
         )
       : null}${stacks.length === 1 ? stackSubmit(r, stacks[0], ctx) : null}${pushes.length || stacks.length === 1 ? html`<hr class="part">` : null}
     ${r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : null}
@@ -1032,6 +1032,20 @@ function trustLine(r: RequestState, i: ItemView, ctx: RenderContext): Html | nul
       ? html`<span class="bad">${fileLink(r, i, "reproduction", "Not reproduced")}</span>`
       : html`${fileLink(r, i, "reproduction", `Reproduced ${rp.where ?? ""}`.trim())}${rp.widened ? html`, ${fileLink(r, i, "widening", "race widened")}` : null}: <span class="rates" title="${rp.before}${rp.after ? ` → with the fix ${rp.after}` : ""}">${rp.before}${rp.after ? ` → ${rp.after}` : ""}</span>`;
   return html`${evidence} · ${repro}${ask}`;
+}
+
+// Verifying, with no push planned or on try: what the next one waits for (the stack changing: an item's fix, its
+// reviews, the stack's), so it doesn't look stuck.
+export function nextPushLine(r: RequestState): Html | null {
+  if (r.step !== "verify on try") return null;
+  const name = (item: ItemId | undefined) => (item === undefined ? "" : ` of ${r.items[item]?.group.tests[0]?.split("/").pop() ?? item}`);
+  const jobs = Object.values(r.jobs).filter((j) => j.endedAt === undefined && j.kind !== "try-watch");
+  const running = jobs.map((j) => `${jobLabel(j.name)}${name(j.item)}`);
+  // An item's state, when none of its jobs runs (they say it already).
+  const unsettled = Object.values(r.items).filter((i) => !SETTLED.includes(i.state) && !jobs.some((j) => j.item === i.id)).map((i) => `${i.group.tests[0].split("/").pop()} (${i.state})`);
+  const waits = [...new Set([...running, ...unsettled])];
+  if (!waits.length) return null;
+  return html`<div class="sub">The next try push is planned once the stack is ready: waiting for ${waits.slice(0, 5).join(", ")}${waits.length > 5 ? ` and ${waits.length - 5} more` : ""}.</div>`;
 }
 
 // What its items not in the stack wait for: the stack takes new fixes once every item of its request is settled, all
