@@ -224,6 +224,11 @@ export class Orchestrator {
           .map((id) => this.load(id).s)
           .filter((r) => r.step !== "done" && r.kind !== "unrouted")
           .map((r) => ({ id: r.id, summary: requestSummary(r) })),
+      testElsewhere: (test, request) =>
+        this.requests()
+          .filter((id) => id !== request)
+          .map((id) => this.load(id).s)
+          .find((r) => r.step !== "done" && r.kind !== "unrouted" && Object.values(r.items).some((i) => i.state !== "handed back" && i.group.tests.includes(test)))?.id,
     };
   }
 

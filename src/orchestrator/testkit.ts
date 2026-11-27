@@ -43,6 +43,7 @@ export class Scenario {
   private n = 0;
   lastActions: Action[] = [];
   activeRequests: { id: RequestId; summary: string }[] = []; // the other requests, for route-request
+  readonly testsElsewhere = new Map<string, RequestId>(); // tests another request has a work item for
   freeDiskGB?: number; // where the worktrees go: absent, as many as agents
   pool?: { claim: (key: string, build?: WorktreeBuild) => boolean; evicting: Set<string> }; // worktreePool's, as main.ts gives it
   readonly fingerprints = new Map<string, string>(); // a commit's fingerprint, by default its sha
@@ -79,6 +80,7 @@ export class Scenario {
       report: (job) => this.reports.get(job),
       plan: (job) => this.plans.get(job),
       activeRequests: () => this.activeRequests,
+      testElsewhere: (test) => this.testsElsewhere.get(test),
       ...(this.freeDiskGB !== undefined ? { freeDiskGB: this.freeDiskGB } : {}),
       ...(this.pool ? { claimWorktree: this.pool.claim, evicting: this.pool.evicting } : {}),
       fingerprint: (sha) => this.fingerprints.get(sha) ?? sha,

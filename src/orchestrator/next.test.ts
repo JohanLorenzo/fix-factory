@@ -1011,6 +1011,16 @@ describe("4. investigate and fix", () => {
     assert.equal(Object.values(sc.state().items).filter((i) => i.group.tests[0] === "a/test_c.js").length, 1);
   });
 
+  it("a failure an author reports of a test another request has a work item for is left to that request, with a note", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    sc.testsElsewhere.set("a/test_c.js", "r-other");
+    investigating(sc, "i-test-a");
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1")], { otherFailures: [{ test: "a/test_c.js", message: "boom", configs: [] }, { test: "a/test_d.js", message: "boom", configs: [] }] }) });
+    sc.settle();
+    assert.deepEqual(Object.values(sc.state().items).map((i) => i.group.tests[0]).filter((t) => t !== "a/test_a.js"), ["a/test_d.js"]);
+    assert.ok(sc.state().notes.some((n) => n.text === "a/test_c.js failed here too, but r-other has a work item for it: left to that request."));
+  });
+
   it("failures reported by the author of an item moved to another request aren't this request's", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");

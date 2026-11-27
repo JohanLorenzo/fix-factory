@@ -86,6 +86,9 @@ export interface Ctx {
   report: (job: JobId) => unknown; // the validated report of a finished agent job
   plan?: (job: JobId) => JobPlan | undefined; // what a job was started with (plan.json); absent (tests): retries don't need it
   activeRequests: () => { id: RequestId; summary: string }[]; // routed and not done, for route-request
+  // Another active request with a work item for this test, not one it handed back: that request fixes it. Absent
+  // (tests): none.
+  testElsewhere?: (test: string, request: RequestId) => RequestId | undefined;
   freeDiskGB?: number; // where the worktrees go; absent (tests): as many worktrees as agents
   // With config.worktreePool: a place in the pool for an item's worktree to make (its key), false when there's none
   // now (the loop then frees the idle one unused the longest); and the worktrees the loop picked to free.
@@ -1547,10 +1550,19 @@ class Planner {
   // known when one of its tests already has an item with its message. Not the message alone:
   // singles of different tests share generic messages such as "Test timed out". A merged group's messages are
   // " | "-separated.
-  private createItems(groups: FailureGroup[]): void {
+  // A test another request has a work item for is that request's: none here, a note says where it is.
+  private elsewhere(test: string): boolean {
+    const other = this.ctx.testElsewhere?.(test, this.s.id);
+    if (other) this.noteOnce(`${test} failed here too, but ${other} has a work item for it: left to that request.`);
+    return other !== undefined;
+  }
+
+  // notElsewhere: not those of a test another request has (what authors came across).
+  private createItems(groups: FailureGroup[], notElsewhere = false): void {
     const known = [...Object.values(this.s.items).map((i) => i.group), ...this.newItems.values()];
     for (const group of groups) {
       if (group.tests.length === 0 || known.some((g) => hasMessage(g.message, group.message) && group.tests.some((t) => g.tests.includes(t)))) continue;
+      if (notElsewhere && this.elsewhere(group.tests[0])) continue;
       this.createItem(group);
       known.push(group);
     }
@@ -1635,7 +1647,7 @@ class Planner {
     const before = this.newItems.size;
     // Not those of an item moved to another request: its report went with it, and that request makes them its own.
     for (const j of this.view.jobs.filter((x) => x.purpose.what === "author" && succeeded(x) && x.name === "investigate-and-fix" && !(x.item && this.s.movedTo?.[x.item]))) {
-      this.createItems((this.rep<InvestigateReport>(j).otherFailures ?? []).map((f) => ({ message: f.message.slice(0, 300), tests: [f.test], configs: f.configs })));
+      this.createItems((this.rep<InvestigateReport>(j).otherFailures ?? []).map((f) => ({ message: f.message.slice(0, 300), tests: [f.test], configs: f.configs })), true);
     }
     const created = this.newItems.size > before;
     const submitted = Object.values(this.s.patches).some((p) => p.revision !== undefined);
@@ -1655,6 +1667,7 @@ class Planner {
       if (!(c.verdict === "still failing" || (c.verdict === "pre-existing" && c.test && centralToo(c.test))) || c.patch || !c.test || tests.has(c.test)) continue;
       if (onlyOurs && !ours(c.test)) continue;
       tests.add(c.test);
+      if (this.elsewhere(c.test)) continue;
       this.createItem({ message: c.evidence.slice(0, 300), tests: [c.test], configs: c.config ? [c.config] : [], ...(c.taskId ? { taskIds: [c.taskId] } : {}) });
     }
   }
