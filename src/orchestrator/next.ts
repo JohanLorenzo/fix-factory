@@ -1524,10 +1524,13 @@ class Planner {
         .filter((i) => i.group.tests.some((k) => same(k, t)) && (i.state === "left as-is" || i.state === "handed back") && this.authorJobs(i.id).some(succeeded))
         .at(-1);
       if (closed) {
+        const key = `author:${closed.id}${this.itemEpoch(closed.id)}:continue:asked-${shortHash([askedAt(t) ?? ""]).slice(0, 6)}`;
+        // Reopened for this ask already, and closed again since (its author's answer, a later message): it stays so.
+        if (this.view.byKey.get(key)?.some((j) => j.end)) continue;
         changed = true;
         this.resumeAuthor(
           closed.id,
-          `author:${closed.id}${this.itemEpoch(closed.id)}:continue:asked-${shortHash([askedAt(t) ?? ""]).slice(0, 6)}`,
+          key,
           "continue",
           `The user asks for ${t} to be fixed again, and reopens this item for it (it was closed: ${closed.detail ?? closed.state}). Why:\n${why}\n\nWork on it from where you stopped, then end with the JSON report again.`,
         );

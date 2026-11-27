@@ -4087,6 +4087,21 @@ describe("10. backouts", () => {
     assert.equal(sc.view().jobs.filter((j) => j.purpose.key === key).length, 1, "once");
   });
 
+  it("an item reopened for a test you asked to fix, closed again by its author, stays closed: the request doesn't go back to fixing at each pass", () => {
+    const sc = stacked();
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "covered by another fix" });
+    sc.now += 3_600_000;
+    sc.add({ type: "tests-asked", request: ID, tests: ["a/test_a.js"], reason: "still times out on try" });
+    const key = sc.settle().find((k) => k.startsWith("author:i-test-a:continue:asked-"))!;
+    sc.complete(key, { report: fixed([], { state: "left as-is", summary: "the harness, not the test" }) });
+    sc.settle();
+    const steps = () => sc.events.filter((e) => e.type === "step").length;
+    const before = steps();
+    sc.settle();
+    sc.settle();
+    assert.equal(steps(), before);
+  });
+
   it("a backout no poll saw land is found from Phabricator's reopen", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("accepted") });
