@@ -276,7 +276,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
       // Groups with only DEBUG commits aren't on their way into the stack: those commits ride on top of its next push.
       repro.length ? html`<h3>DEBUG commits for the stack's next try push</h3>${groupRows(r, repro, ctx, false)}` : null
     }
-    ${open.length ? html`${stacks.length || loose.length ? html`<h3>Not in a stack yet</h3>` : null}${groupRows(r, toStack, ctx, false)}` : null}`,
+    ${open.length ? html`${stacks.length || loose.length ? html`<h3>${notStackedHead(r, open)}</h3>` : null}${groupRows(r, toStack, ctx, false)}` : null}`,
         )
       : null}
     ${landedRows.length ? landedSection(r, ctx, landedRows.map((x) => x.row), costOf(r, [...new Set([...landed.map((i) => i.id), ...partly.map((p) => p.item!)])].flatMap((i) => r.items[i].jobs.map((j) => r.jobs[j])), ctx)) : null}
@@ -1032,6 +1032,17 @@ function trustLine(r: RequestState, i: ItemView, ctx: RenderContext): Html | nul
       ? html`<span class="bad">${fileLink(r, i, "reproduction", "Not reproduced")}</span>`
       : html`${fileLink(r, i, "reproduction", `Reproduced ${rp.where ?? ""}`.trim())}${rp.widened ? html`, ${fileLink(r, i, "widening", "race widened")}` : null}: <span class="rates" title="${rp.before}${rp.after ? ` → with the fix ${rp.after}` : ""}">${rp.before}${rp.after ? ` → ${rp.after}` : ""}</span>`;
   return html`${evidence} · ${repro}${ask}`;
+}
+
+// What its items not in the stack wait for: the stack takes new fixes once every item of its request is settled, all
+// at once (one rewrite, one push).
+export function notStackedHead(r: RequestState, open: ItemView[]): string {
+  const ready = open.filter((i) => SETTLED.includes(i.state)).length;
+  const unsettled = Object.values(r.items).filter((i) => !SETTLED.includes(i.state));
+  if (!ready || !unsettled.length) return "Not in a stack yet";
+  const names = unsettled.map((i) => i.group.tests[0].split("/").pop());
+  const what = names.length > 3 ? `${names.length} other items are` : `${names.join(", ")} ${names.length === 1 ? "is" : "are"}`;
+  return `Not in the stack yet: ${ready === 1 ? "its fix joins" : `their ${ready} fixes join`} it once ${what} done too`;
 }
 
 // The file its author wrote about it, rendered in a new tab; the label alone when there is none.

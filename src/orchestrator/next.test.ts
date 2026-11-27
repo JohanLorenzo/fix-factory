@@ -2929,6 +2929,20 @@ describe("6. verify on try", () => {
     assert.equal(sc.state().step, "meta bug");
   });
 
+  it("a push waiting for your approval is withdrawn once an item is being fixed again: the stack takes its fix first", () => {
+    const sc = stacked();
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy", "-q", "x"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.settle();
+    assert.ok(sc.open().includes(`approve-push:${push}`));
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "investigating" });
+    sc.settle();
+    assert.equal((sc.events.find((e) => e.type === "try-declined" && e.push === push) as { text?: string } | undefined)?.text, "not needed anymore: the stack takes new fixes first");
+  });
+
   it("a failure already on central becomes a work item when the pushes carry your commits (tryWith)", () => {
     const sc = stacked();
     const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;

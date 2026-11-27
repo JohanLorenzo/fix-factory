@@ -8,7 +8,7 @@ import type { RequestState, StackView } from "../../types.ts";
 import { groupLabel, isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
-import { configTable, diff, lineDiff, parseConfig, renderRequest, requestSummary } from "./request.ts";
+import { configTable, diff, lineDiff, parseConfig, notStackedHead, renderRequest, requestSummary } from "./request.ts";
 import { flagText, mozPhabCommand } from "./actions.ts";
 import { conversationOf, renderActivity } from "./activity.ts";
 import { ITEM_STATES } from "../commands.ts";
@@ -1976,4 +1976,14 @@ describe("moz-phab", () => {
   assert.equal(mozPhabCommand({ ...st, base: "origin/main" }), "cd /wt/r-root && git switch r-root && moz-phab submit");
   assert.equal(mozPhabCommand({ ...st, base: "r-base" }), "cd /wt/r-root && git switch r-root && moz-phab submit r-base");
 });
+});
+
+describe("not in the stack yet", () => {
+  it("says which item the reviewed fixes wait for before they join the stack", () => {
+    const item = (id: string, state: string) => ({ id, state, group: { tests: [`a/${id}.js`] } });
+    const items = { x: item("x", "reviewed"), y: item("y", "reviewed"), z: item("z", "fix verified locally") };
+    const r = { items } as unknown as RequestState;
+    assert.equal(notStackedHead(r, [items.x, items.y] as never), "Not in the stack yet: their 2 fixes join it once z.js is done too");
+    assert.equal(notStackedHead({ items: { x: items.x } } as unknown as RequestState, [items.x] as never), "Not in a stack yet");
+  });
 });

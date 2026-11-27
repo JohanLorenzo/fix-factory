@@ -3404,6 +3404,14 @@ class Planner {
     // half its tests ran or after 2 h, as the work list does: a slow pool doesn't hold it up. What its final run adds
     // gets a verification of its own.
     if (this.workListUnread) return;
+    // A stack waiting for an item to settle takes new fixes first: its pushes waiting for your approval lack them.
+    for (const st of this.liveStacks().filter((x) => !this.stackInfos.has(x.id))) {
+      for (const push of Object.values(this.s.pushes)) {
+        if (this.view.byKey.get(`dry-run:${push.id}`)?.[0].purpose.stack === st.id && this.s.needsUser.some((n) => n.key === `approve-push:${push.id}`)) {
+          this.event(this.ev("try-declined", { push: push.id, text: "not needed anymore: the stack takes new fixes first", by: "factory" }));
+        }
+      }
+    }
     let green = this.stackInfos.size > 0;
     for (const info of this.stackInfos.values()) {
       const plan = info.ready ? this.verifyPushes(info) : undefined;
