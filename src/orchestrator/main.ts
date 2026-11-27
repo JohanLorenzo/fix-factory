@@ -427,14 +427,17 @@ export class Orchestrator {
   // stops writing events, then starts its jobs within the caps.
   plan(only?: RequestId): void {
     const demand = this.openPool();
-    let starts: { request: RequestId; plan: JobPlan }[] = [];
+    // Each request's starts from its latest round: a round plans again only the requests the one before wrote to.
+    const startsOf = new Map<RequestId, { request: RequestId; plan: JobPlan }[]>();
     // When the round that saw every request's events as they are began: an event after it, planning hasn't seen yet.
     let seenAt = this.now();
-    for (let round = 0; round < MAX_PLANNING_ROUNDS; round++) {
-      starts = [];
+    let todo = only ? [only] : this.requests();
+    for (let round = 0; round < MAX_PLANNING_ROUNDS && todo.length; round++) {
       seenAt = this.now();
-      let wrote = false;
-      for (const id of only ? [only] : this.requests()) {
+      const wroteTo: RequestId[] = [];
+      for (const id of todo) {
+        const starts: { request: RequestId; plan: JobPlan }[] = [];
+        startsOf.set(id, starts);
         try {
           const { s, view } = this.load(id);
           const actions: Action[] = next(s, this.ctx(s, view));
@@ -443,6 +446,7 @@ export class Orchestrator {
             appendEventSafe(this.config.stateDir, { type: "user-done", request: id, key: n.key, byFactory: true });
             this.planErrors.delete(n.key);
           }
+          let wrote = false;
           for (const a of actions) {
             if (a.type === "event") {
               appendEventSafe(this.config.stateDir, a.event);
@@ -451,13 +455,18 @@ export class Orchestrator {
               starts.push({ request: id, plan: a.plan });
             }
           }
+          if (wrote) wroteTo.push(id);
         } catch (e) {
           // One request's trouble doesn't stop the others; it shows on its page, once per error.
           this.planningFailed(id, e);
         }
       }
-      if (!wrote) break;
+      // And those made meanwhile (a request planning made: a split, a routed text), and, after a round that wrote, text
+      // still to route: route-request is given the other requests as they are.
+      const routing = wroteTo.length ? [...startsOf.keys()].filter((id) => !wroteTo.includes(id) && this.load(id).s.kind === "unrouted") : [];
+      todo = only ? wroteTo : [...wroteTo, ...routing, ...this.requests().filter((id) => !startsOf.has(id))];
     }
+    let starts = [...startsOf.values()].flat();
     this.closePool(demand);
     // Commands' jobs (a retry…) first; they skip the caps but not the worktree lock. The retry reopened its key,
     // so next() plans it too: the retry's job (an agent resumed where it stopped) is the one that runs.
