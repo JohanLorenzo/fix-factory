@@ -80,7 +80,8 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           s.kind = e.kind;
           s.text = e.text;
           if (e.title) s.title = e.title;
-          s.folder = e.folder;
+          // Without its trailing slash, as the items' folders are: its subfolders' items are in it.
+          s.folder = e.folder?.replace(/\/+$/, "");
           s.rev = e.rev;
           s.fromCommand = e.command;
           s.createdAt = e.t;
@@ -163,7 +164,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           break;
         case "request-routed":
           s.kind = e.kind;
-          s.folder = e.folder;
+          s.folder = e.folder?.replace(/\/+$/, "");
           s.rev = e.rev;
           break;
         case "config-set":
@@ -374,7 +375,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "stack":
           s.stacks[e.stack] = {
             id: e.stack,
-            folder: e.folder,
+            folder: e.folder.replace(/\/+$/, ""),
             branch: e.branch,
             worktree: e.worktree,
             base: e.base,

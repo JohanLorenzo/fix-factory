@@ -6257,8 +6257,8 @@ describe("10. landing: the reorg flag", () => {
 });
 
 describe("burndown stack", () => {
-  it("is one stack for the request's folder, its subfolders' groups included", () => {
-    const sc = new Scenario("burndown", { folder: "a" });
+  for (const folder of ["a", "a/"]) it(`is one stack for the request's folder (${folder}), its subfolders' groups included`, () => {
+    const sc = new Scenario("burndown", { folder });
     sc.step();
     sc.settle();
     sc.complete("wt:signal", { output: { name: `${ID}-signal`, path: `/wt/${ID}-signal`, branch: `${ID}-signal` } });
@@ -6284,6 +6284,20 @@ describe("burndown stack", () => {
     sc.complete("wt:a", { output: { name: `${ID}-a`, path: `/wt/${ID}-a`, branch: `${ID}-a` } });
     const [assemble] = sc.settle();
     assert.deepEqual(sc.plan(assemble).cli?.args.slice(-2), [sha("1"), sha("2")]);
+  });
+});
+
+describe("a stack of an earlier rule", () => {
+  it("is dropped with its pushes waiting for your approval", () => {
+    const sc = new Scenario("burndown", { folder: "a" });
+    sc.add({ type: "stack", request: ID, stack: "a-sub", folder: "a/sub/", branch: `${ID}-a-sub`, worktree: `/wt/${ID}-a-sub`, order: [] });
+    sc.add({ type: "job-started", request: ID, job: "j-dry", kind: "script", name: "try.ts dry-run", pid: 1, pidStartTime: 1, cmd: ["try.ts"], cwd: "/wt", codeVersion: "test", purpose: { key: "dry-run:a-sub-1", what: "dry-run", stack: "a-sub" } } as EventInput);
+    sc.add({ type: "job-finished", request: ID, job: "j-dry", exitCode: 0, durationMs: 1 });
+    for (const push of ["a-sub-1", "other-1"]) sc.add({ type: "try-planned", request: ID, push, purpose: "p", command: ["./mach", "try", "fuzzy"] });
+    sc.add({ type: "needs-user", request: ID, key: "approve-push:a-sub-1", action: "Approve try push a-sub-1", detail: "" });
+    sc.add({ type: "needs-user", request: ID, key: "approve-push:other-1", action: "Approve try push other-1", detail: "" });
+    const events = sc.next().flatMap((a) => (a.type === "event" ? [a.event] : []));
+    assert.deepEqual(events.filter((e) => e.type === "stack-dropped" || e.type === "try-declined").map((e) => e.type === "try-declined" ? e.push : e.type), ["stack-dropped", "a-sub-1"]);
   });
 });
 

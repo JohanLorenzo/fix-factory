@@ -2249,6 +2249,12 @@ class Planner {
     for (const st of old.filter((st) => !submitted(st))) {
       this.event(this.ev("stack-dropped", { stack: st.id }));
       delete this.s.stacks[st.id];
+      // Its pushes waiting for your approval go with it: the stack its patches are in now plans its own.
+      for (const push of Object.values(this.s.pushes)) {
+        if (this.view.byKey.get(`dry-run:${push.id}`)?.[0].purpose.stack === st.id && this.s.needsUser.some((n) => n.key === `approve-push:${push.id}`)) {
+          this.event(this.ev("try-declined", { push: push.id, text: "not needed anymore: its stack is now part of the request's one stack", by: "factory" }));
+        }
+      }
       // Its worktree goes too (the request's end would remove it), unless a job still runs in it.
       const wt = this.view.byKey.get(`wt:${st.id}`)?.find(succeeded);
       if (wt && !this.view.jobs.some((r) => r.end === undefined && r.cwd.startsWith(st.worktree))) {
