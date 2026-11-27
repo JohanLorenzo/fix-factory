@@ -1004,6 +1004,9 @@ class Planner {
     const summary = (b: Annotation["commentBugs"][number]) => ("summary" in b ? b.summary : undefined);
     const intermittent = a.commentBugs.filter((b) => /^intermittent\b/i.test(summary(b) ?? ""));
     if (intermittent.length) return { kind: "flakiness", reason: `its comment names intermittent bug ${intermittent.map((b) => b.id).join(", ")}`, feedback: [] };
+    // Classified by the earlier rule (any bug its comment names), and handed to the annotations author already: as it was.
+    const handed = this.view.byKey.has(`author:${ANNOTATIONS_ITEM}${this.itemEpoch(ANNOTATIONS_ITEM)}:initial`);
+    if (a.commentBugs.length && handed) return { kind: "flakiness", reason: `its comment names bug ${a.commentBugs.map((b) => b.id).join(", ")}`, feedback: [] };
     const named = a.commentBugs.map((b) => `bug ${b.id}${summary(b) ? ` (“${summary(b)}”${"status" in b ? `, ${b.status}${b.resolution ? ` ${b.resolution}` : ""}` : ""})` : ""}`);
     const bug = a.bug && "summary" in a.bug ? a.bug : undefined;
     if (bug && /^intermittent\b/i.test(bug.summary)) return { kind: "flakiness", reason: `added in bug ${bug.id} (“${bug.summary}”)`, feedback: [] };
@@ -1954,7 +1957,7 @@ class Planner {
         // Once for those skips, whichever run reported them.
         const key = `author:${item.id}${this.itemEpoch(item.id)}:keep:${shortHash(back.map((k) => k.skip)).slice(0, 8)}`;
         if (!this.view.byKey.has(key)) {
-          this.resumeAuthor(item.id, key, "continue", `These skip-ifs aren't for flakiness, as you said: ${back.map((k) => `${k.skip} (${k.notFlakiness})`).join("; ")}. Put exactly those back in your removal commit, change nothing else, and report it as \`removal\`, with keepSkips only for the others still to decide.`);
+          this.resumeAuthor(item.id, key, "continue", `These skip-ifs aren't for flakiness, as you said: ${back.map((k) => `${k.skip} (${k.notFlakiness})`).join("; ")}. Put exactly those back in your removal commit, change nothing else, and report it as \`removal\`, with keepSkips only for the others still to decide; if that leaves it nothing to remove, drop it and report without \`removal\`.`);
           return;
         }
       }

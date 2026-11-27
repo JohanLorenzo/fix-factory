@@ -99,7 +99,7 @@ export function flagControlsOf(r: RequestState, n: NeedsUser, ctx: RenderContext
   // Skips whose tests still fail: yes puts them back; anything else, say it to the author (fix them, say).
   if (n.key.startsWith("keep-skips:") && item !== undefined) {
     return done(buttons(
-      commandButton(r.id, { cmd: "continue", item, text: "Yes, keep them: put exactly those skip-ifs back in your removal commit, change nothing else, and report it as `removal`." }, "Keep them", back, true, "Those failures stay unfixed, skipped as before"),
+      commandButton(r.id, { cmd: "continue", item, text: "Yes, keep them: put exactly those skip-ifs back in your removal commit, change nothing else, and report it as `removal`; if that leaves it nothing to remove, drop it and report without `removal`." }, "Keep them", back, true, "Those failures stay unfixed, skipped as before"),
       said(talk),
     ));
   }

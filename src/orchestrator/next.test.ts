@@ -351,6 +351,14 @@ describe("2. first signal", () => {
     assert.deepEqual([a.kind, a.reason], ["flakiness", "its comment names intermittent bug 456"]);
   });
 
+  it("a skip-if its annotations author already got as flakiness by the earlier rule (any bug its comment names) stays so: no classifier for it", () => {
+    const sc = burndown();
+    signalWorktree(sc);
+    sc.add({ type: "job-started", request: ID, job: "j-ann-author", kind: "agent", name: "write-annotation-patches", pid: 1, pidStartTime: 1, cmd: ["claude"], cwd: "/wt", codeVersion: "t", purpose: { key: "author:i-annotations:initial", what: "author" } } as EventInput);
+    sc.complete("annotations", { output: [{ ...ann("true"), comment: "Bug 457", commentBugs: [{ id: 457, summary: "Implement it", status: "NEW", resolution: "", firstComment: "" }] }] });
+    assert.ok(!sc.settle().some((k) => k.startsWith("classify:")));
+  });
+
   it("a skip-if added in an Intermittent bug is a failure skip, without an agent", () => {
     const sc = burndown();
     signalWorktree(sc);
