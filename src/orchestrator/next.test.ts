@@ -5076,6 +5076,22 @@ describe("9. a try push of a submitted stack", () => {
     assert.equal(sc.state().needsUser.find((n) => n.key === "reply:resubmit:root:jx")?.action, "Post 1 reply on D101");
   });
 
+  it("an answer that leaves a patch at the commit Phabricator has asks for no resubmit, only to post its replies", () => {
+    const run = (action: string) => {
+      const sc = inReview();
+      sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+      const p = sc.state().patches["p-test-a"];
+      sc.add({ type: "needs-user", request: ID, key: "resubmit:root:jx", action, detail: "", stack: "root", patch: "p-test-a" });
+      sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...p.review!, diff: { id: 1, commit: p.sha, created: "2026-01-01T00:00:00.000Z" } });
+      assert.ok(!sc.settle().some((k) => k.startsWith("interdiff:p-test-a:phab-")), "nothing to compare");
+      return sc;
+    };
+    assert.ok(!run("Resubmit D101").open().includes("resubmit:root:jx"));
+    const sc = run("Post 1 reply, then resubmit D101");
+    assert.ok(!sc.open().includes("resubmit:root:jx"));
+    assert.equal(sc.state().needsUser.find((n) => n.key === "reply:resubmit:root:jx")?.action, "Post 1 reply on D101");
+  });
+
   it("a commit message whose only change is reviewers Phabricator already has asks for no resubmit; another reviewer does", () => {
     const run = (added: string) => {
       const sc = inReview();

@@ -4411,12 +4411,13 @@ class Planner {
       const p = this.s.patches[n.patch!];
       const st = Object.values(this.s.stacks).find((x) => x.order.includes(p.id));
       const base = this.phabBase(p);
-      if (!st || !base || base === p.sha) continue;
-      const inter = this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:msg`, () =>
+      if (!st || !base) continue;
+      // Its very commit (an answer that left it as you sent it) needs no interdiff.
+      const inter = base === p.sha ? undefined : this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:msg`, () =>
         this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
       );
       // Phabricator has that code already: nothing to resubmit, only its replies to post (an answer that changed no code).
-      if (inter && !this.unsent(p, this.out<{ diff: string }>(inter).diff)) {
+      if (base === p.sha || (inter && !this.unsent(p, this.out<{ diff: string }>(inter).diff))) {
         if (n.action.startsWith("Post ")) this.raise(`reply:${n.key}`, { action: n.action.replace(", then resubmit", " on"), detail: "an answer that changes no code: the draft replies are on its row", stack: n.stack, patch: p.id });
         this.clear(n.key);
       }
