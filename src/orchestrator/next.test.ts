@@ -2015,6 +2015,8 @@ describe("4b. try repro", () => {
     const pushOnce = (summary?: string) => {
       const tb = sc.view().jobs.findLast((j) => !j.end && j.purpose.key.startsWith("try-branch:root:"))!.purpose.key;
       sc.complete(tb, { output: { branch: `${ID}-root-try-${tb.split(":")[2]}`, head: sha("f"), commits: [{ sha: sha("d"), newSha: sha("f") }] } });
+      // After the first push, still running: what changed since it.
+      for (const k of sc.settle().filter((k) => k.startsWith("since:"))) sc.complete(k, { output: { changes: [], removed: [] } });
       sc.settle();
       const planKey = sc.view().jobs.findLast((j) => !j.end && j.purpose.what === "plan-pushes")!.purpose.key;
       sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
@@ -2951,7 +2953,12 @@ describe("6. verify on try", () => {
       sc.add({ type: "try-planned", request: ID, push: "old-1", purpose: "old stack", command: ["./mach", "try"] });
       sc.add({ type: "try-pushed", request: ID, push: "old-1", rev: "abc123", url: "u" });
     });
+    const since = sc.view().jobs.find((j) => !j.end && j.purpose.key.startsWith("since:"))!;
+    assert.equal(since.purpose.push, "old-1", "still running, it's the push to compare with");
+    sc.complete(since.purpose.key, { output: { changes: [], removed: [] } });
+    sc.settle();
     const plan = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!;
+    assert.match(String(sc.plan(plan.purpose.key).agent?.vars?.since), /The stack was pushed before \(abc123: still running\)/);
     const file = sc.plan(plan.purpose.key).files!.find((f) => f.path.endsWith("initial-pushes.json"))!;
     assert.ok(JSON.parse(file.content).some((p: { push: string; earlierVerificationOfThisStack?: boolean }) => p.push === "old-1" && p.earlierVerificationOfThisStack));
   });

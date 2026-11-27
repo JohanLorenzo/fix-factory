@@ -3096,10 +3096,11 @@ class Planner {
     return planned && { ids: planned.ids, made: planned.made };
   }
 
-  // The stack's latest push with results, what changed since (stack.ts since: interdiffs), and what its authors were
-  // told and said. undefined: no earlier push; null: still finding out.
+  // The stack's latest push, what changed since (stack.ts since: interdiffs), and what its authors were told and said.
+  // One still running too: what it pushed is what you approved last, and changes from before it aren't new. undefined:
+  // no earlier push; null: still finding out.
   private sinceLastPush(info: StackInfo, ask?: Ask): { push: PushId; rev: string; summary: string; file: string; content: unknown } | null | undefined {
-    const last = this.madePushes(info.id).filter((id) => this.s.pushes[id].result !== undefined && !id.startsWith(this.verifyPrefix(info, ask))).at(-1);
+    const last = this.madePushes(info.id).filter((id) => !id.startsWith(this.verifyPrefix(info, ask))).at(-1);
     if (!last || !info.wt) return undefined;
     const p = this.s.pushes[last];
     const dry = this.view.byKey.get(`dry-run:${last}`)!.find(succeeded)!;
@@ -3123,9 +3124,11 @@ class Planner {
     const changes = this.s.pushChanges[info.id]?.since === last ? this.s.pushChanges[info.id] : undefined;
     if (!changes) return null;
     const pushedAt = this.view.jobs.find((j) => j.purpose.what === "push" && j.purpose.push === last)?.startedAt ?? 0;
-    const table = this.view.byKey.get(`try-table:${last}:final`)?.find(succeeded);
+    // Running: its results so far.
+    const table = this.view.byKey.get(`try-table:${last}:final`)?.find(succeeded) ?? this.view.jobs.filter((j) => j.purpose.key.startsWith(`try-table:${last}:`) && succeeded(j)).at(-1);
+    const running = p.progress ? `still running: ${p.progress.done} of ${p.progress.total} jobs done, ${p.progress.failures} failed so far` : "still running";
     const content = {
-      previousPush: { id: last, rev: p.rev, url: p.url, result: p.result, summary: p.summary, resultsTable: table ? outPath(this.config, table.job) : undefined, triage: p.analysis },
+      previousPush: { id: last, rev: p.rev, url: p.url, result: p.result, summary: p.summary ?? running, resultsTable: table ? outPath(this.config, table.job) : undefined, triage: p.analysis },
       changes: changes.changes.map((c) => {
         const item = this.s.patches[c.patch].item;
         // Its author's runs since that push: why each ran, and what it said.
@@ -3139,7 +3142,7 @@ class Planner {
       }),
       removedSinceThen: changes.removed,
     };
-    return { push: last, rev: p.rev!, summary: p.summary ?? p.result!, file: dataPath(this.config, this.s.id, `since-${info.id}-${last}.json`), content };
+    return { push: last, rev: p.rev!, summary: p.summary ?? p.result ?? running, file: dataPath(this.config, this.s.id, `since-${info.id}-${last}.json`), content };
   }
 
   // Once the stack is verified with the DEBUG commit on top, the skips it removed whose tests passed are removed for
