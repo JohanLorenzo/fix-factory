@@ -135,7 +135,8 @@ export function isInside(path: string, dir: string): boolean {
 }
 
 export function worktreeAddArgs(dest: string, name: string, base: string, branchExists: boolean): string[] {
-  return branchExists ? ["worktree", "add", dest, name] : ["worktree", "add", "-b", name, dest, base];
+  // --no-track: tracking a remote base would write the repo's shared .git/config, which creates running at once lock.
+  return branchExists ? ["worktree", "add", dest, name] : ["worktree", "add", "--no-track", "-b", name, dest, base];
 }
 
 // From `git worktree list --porcelain`: blocks of "worktree <path>", "HEAD <sha>", "branch refs/heads/<name>".
@@ -219,7 +220,7 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
         if (slot) {
           log(`reusing slot ${slot} for ${name} off ${base}`);
           const g = (args: string[]) => execOk(["git", ...args], { cwd: at });
-          await g(["checkout", "-q", "-f", ...(branchExists ? [name] : ["-b", name, base])]);
+          await g(["checkout", "-q", "-f", ...(branchExists ? [name] : ["--no-track", "-b", name, base])]);
           // Everything untracked goes but the mozconfig, rewritten below: the build is outside the tree.
           await g(["clean", "-q", "-fdx", "-e", "/mozconfig"]);
         } else {

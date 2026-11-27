@@ -24,7 +24,7 @@ test("names, paths and git worktree add arguments", () => {
   for (const bad of ["", "a/b", "-f", ".."]) assert.throws(() => validateName(bad), bad);
   assert.ok(isInside("/build/firefox/wt", "/build/firefox"));
   assert.ok(!isInside("/build/firefox-worktrees/a", "/build/firefox"));
-  assert.deepEqual(worktreeAddArgs("/wt/a", "a", "main", false), ["worktree", "add", "-b", "a", "/wt/a", "main"]);
+  assert.deepEqual(worktreeAddArgs("/wt/a", "a", "main", false), ["worktree", "add", "--no-track", "-b", "a", "/wt/a", "main"]);
   assert.deepEqual(worktreeAddArgs("/wt/a", "a", "a", true), ["worktree", "add", "/wt/a", "a"]);
 });
 
