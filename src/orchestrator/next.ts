@@ -539,6 +539,7 @@ class Planner {
     for (const item of Object.values(this.s.items)) if (!ignored.has(item.id)) this.item(item);
     // Earlier, those DEBUG commits went to try in a push of their own, which could conflict.
     for (const n of this.s.needsUser) if (n.key.startsWith("repro-conflict:")) this.clear(n.key);
+    this.zeroBugTitles();
     this.stacks();
     this.rebaseStacks();
     // A stack on Phabricator, each of its patches, past its submission: approving them before the moz-phab command is
@@ -2407,6 +2408,19 @@ class Planner {
       if (wtJob) info.wt = this.out<{ path: string }>(wtJob).path;
       info.ready = this.view.byKey.get(`summary:${id}:${hash}`)?.some(succeeded) ?? false;
       (held ? this.heldStacks : this.stackInfos).set(id, info);
+    }
+  }
+
+  // A patch not on Phabricator titled with zeros for its bug ("Bug 0000000"), from before the commit lint refused them
+  // (its lint passed then, for that sha): Lando refuses a push naming bug 0. Its author retitles it, once per commit.
+  private zeroBugTitles(): void {
+    for (const p of Object.values(this.s.patches)) {
+      if (p.revision !== undefined || !p.item || !/^Bug 0+\b/.test(p.title)) continue;
+      const item = this.s.items[p.item];
+      if (!item || TERMINAL.includes(item.state)) continue;
+      const key = `author:${p.item}${this.itemEpoch(p.item)}:zero-bug:${p.sha.slice(0, 12)}`;
+      if (this.view.byKey.has(key) || this.authorJobs(p.item).some((j) => !j.end)) continue;
+      this.resumeAuthor(p.item, key, "lint", `Your commit ${p.sha.slice(0, 12)} is titled "${p.title}": Lando refuses a push naming bug 0. Title it Bug XXXXXXX instead (the factory puts its bug number in once it's filed), amending only its message, then end with the JSON report again.`);
     }
   }
 

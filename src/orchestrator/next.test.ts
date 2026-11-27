@@ -4129,6 +4129,16 @@ describe("10. backouts", () => {
     assert.equal(steps(), before);
   });
 
+  it("a patch titled with zeros for its bug (from before the lint refused them) goes back to its author to retitle, once", () => {
+    const sc = stacked();
+    const { deps: _d, review: _r, replyDrafts: _rd, id, ...p } = sc.state().patches["p-test-a"];
+    sc.add({ type: "patch", request: ID, patch: id, ...p, title: "Bug 0000000 - Fix test_a, r=me." });
+    const key = sc.settle().find((k) => k.includes(":zero-bug:"))!;
+    assert.match(sc.plan(key).agent?.message ?? "", /Lando refuses a push naming bug 0\. Title it Bug XXXXXXX/);
+    sc.complete(key, { report: fixed([p.sha]) });
+    assert.ok(!sc.settle().some((k) => k.includes(":zero-bug:")), "once for that commit");
+  });
+
   it("a stack's ask to review each patch, left from before it was submitted, goes once its patches are on Phabricator", () => {
     const sc = inReview();
     sc.add({ type: "needs-user", request: ID, key: "approve:root:abcd1234", action: "Review each patch", detail: "1 of 2 approved", stack: "root" });
