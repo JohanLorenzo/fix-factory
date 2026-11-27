@@ -2339,11 +2339,10 @@ class Planner {
   }
 
   // A stack made on another base than the request's own (set since: its patches need a commit only autoland has
-  // yet), submitted already, is made again on it from its authors' commits: the stack's copies lost what only
+  // yet; or back to central's, once central has it), submitted already, is made again on it from its authors' commits: the stack's copies lost what only
   // applies there (a skip-if removal, the line not on central, is an empty change). Its later rebuilds start there.
   private rebaseStacks(): void {
     const base = this.config.baseRef;
-    if (base === this.ctx.config.baseRef) return;
     for (const st of this.liveStacks()) {
       if ((st.base ?? this.ctx.config.baseRef) === base) continue;
       // Each patch's commit as its author last reported it.
