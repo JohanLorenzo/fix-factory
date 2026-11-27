@@ -2952,8 +2952,20 @@ class Planner {
     return pushes.length > 0 && pushes.every((push) => this.s.pushes[push]?.result === "green" || this.passing.has(push));
   }
 
+  // Its pushes, and those of stacks dropped since that carried its patches (a burndown's per-folder stacks, merged into
+  // its one): what they showed of those patches holds for it.
   private madePushes(stack: string): PushId[] {
-    return Object.values(this.s.pushes).filter((p) => p.rev && this.view.byKey.get(`dry-run:${p.id}`)?.[0].purpose.stack === stack).map((p) => p.id);
+    const own = new Set((this.s.stacks[stack]?.order ?? []).flatMap((pid) => this.s.patchShas[pid] ?? [this.s.patches[pid]?.sha]).filter(Boolean));
+    return Object.values(this.s.pushes)
+      .filter((p) => {
+        if (!p.rev) return false;
+        const dry = this.view.byKey.get(`dry-run:${p.id}`)?.[0];
+        const of = dry?.purpose.stack;
+        if (of === stack) return true;
+        if (of === undefined || this.s.stacks[of] || !dry || !succeeded(dry)) return false;
+        return this.out<DryRunResult>(dry).commits.some((c) => own.has(c));
+      })
+      .map((p) => p.id);
   }
 
   // The ids of the verification pushes of the stack's current code.
@@ -3028,9 +3040,10 @@ class Planner {
                   const table = this.view.byKey.get(`try-table:${id}:final`)?.find(succeeded);
                   return { push: id, purpose: push.purpose, command: push.command, rev: push.rev, result: push.result, summary: push.summary, resultsTable: table ? outPath(this.config, table.job) : undefined };
                 }),
-                // This stack's pushes already made: their local commits tell whether they tested the same changes.
-                ...Object.values(this.s.pushes)
-                  .filter((p) => p.rev && this.view.byKey.get(`dry-run:${p.id}`)?.[0].purpose.stack === info.id)
+                // This stack's pushes already made (those of stacks merged into it too): their local commits tell whether
+                // they tested the same changes.
+                ...this.madePushes(info.id)
+                  .map((id) => this.s.pushes[id])
                   .map((p) => {
                     const dry = this.view.byKey.get(`dry-run:${p.id}`)!.find(succeeded)!;
                     return { push: p.id, earlierVerificationOfThisStack: true, commits: this.out<DryRunResult>(dry).commits, purpose: p.purpose, command: p.command, rev: p.rev, result: p.result ?? "running", summary: p.summary };

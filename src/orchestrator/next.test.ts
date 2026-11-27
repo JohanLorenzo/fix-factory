@@ -6,6 +6,7 @@ import { InvalidReport } from "./handlers.ts";
 import { commandEffects } from "./commands.ts";
 import { landingState } from "../state/landing.ts";
 import type { Command } from "../types.ts";
+import type { JobPlan } from "./plan.ts";
 import type { EventInput } from "../state/events.ts";
 import { afterTheirDeps, commitsOf, itemWorktrees, LOST_TOGETHER, pendingDebugPush, resumeAuthorPlan, similarMessages, stackId } from "./next.ts";
 import { config, HOUR, ID, Scenario, sha } from "./testkit.ts";
@@ -2939,6 +2940,20 @@ describe("6. verify on try", () => {
     sc.complete(`triage:${push}:final:v2`, { report: { cells: [{ test: "z/test_z.js", config: "linux", verdict: "pre-existing", evidence: "fails on central too" }], feedback: [] } });
     sc.settle();
     assert.equal(sc.state().step, "meta bug");
+  });
+
+  it("the pushes of a stack merged into this one, which carried its patches, are its earlier pushes for the planner", () => {
+    const sc = stacked(undefined, undefined, (sc) => {
+      sc.add({ type: "job-started", request: ID, job: "j-olddry", kind: "script", name: "try.ts dry-run", pid: 1, pidStartTime: 1, cmd: ["try.ts"], cwd: "/wt", codeVersion: "t", purpose: { key: "dry-run:old-1", what: "dry-run", stack: "old", push: "old-1" } } as EventInput);
+      sc.plans.set("j-olddry", { purpose: { key: "dry-run:old-1", what: "dry-run" }, kind: "script", name: "try.ts dry-run", cwd: "/wt" } as JobPlan);
+      sc.outputs.set("j-olddry", JSON.stringify({ command: ["./mach", "try"], taskCount: 1, tasks: [], tryTaskConfig: {}, commits: [sha("1")], warnings: [] }));
+      sc.add({ type: "job-finished", request: ID, job: "j-olddry", exitCode: 0, durationMs: 1 });
+      sc.add({ type: "try-planned", request: ID, push: "old-1", purpose: "old stack", command: ["./mach", "try"] });
+      sc.add({ type: "try-pushed", request: ID, push: "old-1", rev: "abc123", url: "u" });
+    });
+    const plan = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!;
+    const file = sc.plan(plan.purpose.key).files!.find((f) => f.path.endsWith("initial-pushes.json"))!;
+    assert.ok(JSON.parse(file.content).some((p: { push: string; earlierVerificationOfThisStack?: boolean }) => p.push === "old-1" && p.earlierVerificationOfThisStack));
   });
 
   it("a push waiting for your approval is withdrawn once an item is being fixed again: the stack takes its fix first", () => {
