@@ -380,8 +380,11 @@ export function patchViewUrl(r: RequestState, p: PatchView): string {
 // The factory never runs moz-phab: you copy the command and run it yourself.
 // On the stack's branch: its worktree may have its try branch checked out.
 // One patch (single): moz-phab submits only that commit, the stack's others stay as they are on Phabricator.
+// From the stack's base on when it's a branch of the request.s own (<request>-base: central with commits autoland has, baseCommits):
+// moz-phab would take those for the stack's (its start is exclusive, as git's start..end).
 export function mozPhabCommand(stack: StackView, mozPhab = "moz-phab", single?: string): string {
-  return `cd ${stack.worktree} && git switch ${stack.branch} && ${mozPhab} submit${single ? ` --single ${single.slice(0, 12)}` : ""}`;
+  const from = !single && stack.base?.endsWith("-base") ? ` ${stack.base}` : "";
+  return `cd ${stack.worktree} && git switch ${stack.branch} && ${mozPhab} submit${single ? ` --single ${single.slice(0, 12)}` : from}`;
 }
 
 // Copying it tells the factory to look for the revisions moz-phab creates.

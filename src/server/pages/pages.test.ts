@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { FixtureStateSource } from "../state-source.ts";
-import type { RequestState } from "../../types.ts";
+import type { RequestState, StackView } from "../../types.ts";
 import { groupLabel, isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
 import { configTable, diff, lineDiff, parseConfig, renderRequest, requestSummary } from "./request.ts";
-import { flagText } from "./actions.ts";
+import { flagText, mozPhabCommand } from "./actions.ts";
 import { conversationOf, renderActivity } from "./activity.ts";
 import { ITEM_STATES } from "../commands.ts";
 
@@ -1968,4 +1968,12 @@ describe("interdiff", () => {
     assert.match(out, /<span class="a">\+mine<\/span>/);
     assert.match(out, /<span class="r rebase"[^>]*>-gone<\/span>/);
   });
+});
+
+describe("moz-phab", () => {
+  it("the moz-phab submit command starts after a stack's base of the request's own (central with commits autoland has)", () => {
+  const st = { id: "root", folder: "a", branch: "r-root", worktree: "/wt/r-root", order: [] } as unknown as StackView;
+  assert.equal(mozPhabCommand({ ...st, base: "origin/main" }), "cd /wt/r-root && git switch r-root && moz-phab submit");
+  assert.equal(mozPhabCommand({ ...st, base: "r-base" }), "cd /wt/r-root && git switch r-root && moz-phab submit r-base");
+});
 });

@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assemble, check, detectDeps, importStack, interdiff, rewrite, since } from "./stack.ts";
 import { currentBranch, git, gitTry } from "./stack/git.ts";
+import { makeBase } from "./stack/base.ts";
 import { subtract } from "./stack/subtract.ts";
 import { lines, makeRepo, type TestRepo } from "./stack/testutil.ts";
 
@@ -461,4 +462,21 @@ test("rewrite refuses an order that would lose the revision the branch's commit 
   // Carrying the revision over is fine.
   const r = await rewrite(repo.dir, { base: "main", order: [A, B, C, E], edits: { [C]: { revision: `${D.split(": ")[1]}303` } } });
   assert.equal(r.conflict, undefined);
+});
+
+test("base: central with a commit only autoland has, cherry-picked without a checkout; one central has since is left out", async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  const central = await repo.commit({ "a.txt": lines(20) }, "central");
+  const autoland = await repo.commit({ "a.txt": lines(20, { 2: "skip-if" }) }, "Bug 1 - add a skip-if");
+  await repo.git(["checkout", "-q", "--detach", central]);
+  const later = await repo.commit({ "b.txt": "b\n" }, "later central");
+  const head = (await git(repo.dir, ["rev-parse", "HEAD"])).trim();
+  const r = await makeBase(repo.dir, later, "r-base", [autoland]);
+  assert.equal(r.shas.length, 1);
+  assert.match(await git(repo.dir, ["show", "r-base:a.txt"]), /^skip-if$/m);
+  assert.equal((await git(repo.dir, ["rev-parse", "r-base^"])).trim(), later);
+  assert.equal((await git(repo.dir, ["rev-parse", "HEAD"])).trim(), head, "no checkout");
+  const again = await makeBase(repo.dir, "r-base", "r-base2", [autoland]);
+  assert.deepEqual(again.shas, []);
 });

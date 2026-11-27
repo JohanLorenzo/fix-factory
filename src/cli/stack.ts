@@ -36,6 +36,9 @@
 //   input: {old: [sha...] (an earlier push's commits), patches: [{id, title, shas: [current, earlier...]}]}
 //   → {changes: [{patch, status: "same" | "changed" | "new", old?, new, interdiff?}], removed: [{sha, title}]}:
 //     each patch matched with the earlier commit by patch-id, else title; changed ones with their interdiff.
+// base --onto <ref> --branch <name> <sha...>
+//   → {branch, onto, shas, head}: <ref> with those commits cherry-picked (git merge-tree, no checkout), as branch <name>;
+//     one <ref> has already is left out. A commit that doesn't apply fails.
 // subtract <sha> <other-sha...>
 //   → {sha: string | null, dropped: [{file, lines}]}: the commit, on the same parent with the same message, without each
 //     hunk that only removes lines another of those commits removes too (null: nothing left; itself when none).
@@ -59,6 +62,7 @@ import { interdiff } from "./stack/interdiff.ts";
 import { orderPatches, type OrderInput } from "./stack/order.ts";
 import { patchId, since, type SinceInput } from "./stack/since.ts";
 import { subtract } from "./stack/subtract.ts";
+import { makeBase } from "./stack/base.ts";
 import { summary, type SummaryInput } from "./stack/summary.ts";
 
 export { assemble, rewrite } from "./stack/build.ts";
@@ -133,6 +137,10 @@ const subcommands: Record<string, Subcommand> = {
   },
   "patch-id": async (pos, values) => ({ patchId: await patchId(cwdOf(values), onePositional(pos, "a commit")) }),
   since: async (pos, values) => since(cwdOf(values), readJson<SinceInput>(onePositional(pos, "an input file"))),
+  base: async (pos, values) => {
+    if (typeof values.onto !== "string" || typeof values.branch !== "string" || pos.length < 1) throw new UsageError("expected --onto <ref> --branch <name> <sha...>");
+    return makeBase(cwdOf(values), values.onto, values.branch, pos);
+  },
   subtract: async (pos, values) => {
     if (pos.length < 1) throw new UsageError("expected <sha> <other-sha...>");
     return subtract(cwdOf(values), pos[0], pos.slice(1));
@@ -151,6 +159,7 @@ if (import.meta.main) {
     cwd: { type: "string" },
     branch: { type: "string" },
     base: { type: "string" },
+    onto: { type: "string" },
     order: { type: "string" },
     edits: { type: "string" },
     revisions: { type: "string" },

@@ -1903,11 +1903,21 @@ describe("4b. try repro", () => {
     assert.notEqual(ids[0], ids[1]);
   });
 
-  it("a request's own baseRef (a commit only autoland has yet) is its stack's base", () => {
-    const sc = stacked(undefined, { baseRef: "origin/autoland" });
-    const assemble = sc.view().jobs.find((j) => j.purpose.key.startsWith("assemble:"))!.purpose.key;
-    const args = sc.plan(assemble).cli!.args;
-    assert.equal(args[args.indexOf("--base") + 1], "origin/autoland");
+  it("a request's own baseRef, or its baseCommits (patches only autoland has yet) on it, is its stack's base", () => {
+    const base = (sc: Scenario) => {
+      const args = sc.plan(sc.view().jobs.find((j) => j.purpose.key.startsWith("assemble:"))!.purpose.key).cli!.args;
+      return args[args.indexOf("--base") + 1];
+    };
+    assert.equal(base(stacked(undefined, { baseRef: "origin/autoland" })), "origin/autoland");
+    const sc = new Scenario("burndown", { folder: "a" });
+    sc.add({ type: "config-set", request: ID, config: { baseCommits: [sha("9")] } });
+    const [job] = sc.settle().filter((k) => k.startsWith("base:"));
+    assert.deepEqual(sc.plan(job).cli?.args, ["base", "--cwd", config.firefoxRepo, "--onto", config.baseRef, "--branch", `${ID}-base`, sha("9")]);
+    assert.deepEqual(sc.settle().filter((k) => !k.startsWith("base:")), [], "nothing else before it");
+    sc.complete(job, { output: { branch: `${ID}-base`, onto: sha("1"), shas: [sha("8")], head: sha("8") } });
+    const wt = sc.settle().find((k) => sc.plan(k).cli?.args.includes("--base"));
+    const args = sc.plan(wt!).cli!.args;
+    assert.equal(args[args.indexOf("--base") + 1], `${ID}-base`);
   });
 
   it("pushes the stack with the request's own DEBUG commits (debugCommits) on top, after tryWith's", () => {

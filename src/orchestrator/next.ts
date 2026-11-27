@@ -460,13 +460,29 @@ class Planner {
   get view(): View {
     return this.ctx.view;
   }
-  // A request's own baseRef (config baseRef, e.g. origin/autoland when its patches need a commit only autoland has
-  // yet) is where its worktrees, stack and pushes start from.
+  // A request's own base is where its worktrees, stack and pushes start from: its config baseRef, with the commits of
+  // its config baseCommits on top (patches landed on autoland only whose lines its fixes change), made into branch
+  // <request>-base before anything else starts (requestBase).
   private ownConfig?: FactoryConfig;
+  private baseBranch?: string;
   get config(): FactoryConfig {
-    const base = this.s.config.baseRef;
+    const base = this.baseBranch ?? this.s.config.baseRef;
     if (typeof base !== "string") return this.ctx.config;
     return (this.ownConfig ??= { ...this.ctx.config, baseRef: base });
+  }
+
+  private requestBase(): boolean {
+    const commits = this.s.config.baseCommits;
+    if (!Array.isArray(commits) || !commits.length) return true;
+    const onto = this.config.baseRef;
+    const shas = commits.filter((c): c is string => typeof c === "string");
+    const job = this.want(`base:${shortHash([onto, ...shas]).slice(0, 10)}`, () =>
+      this.cli("base", "stack.ts", ["base", "--cwd", this.config.firefoxRepo, "--onto", onto, "--branch", `${this.s.id}-base`, ...shas], { cwd: this.config.firefoxRepo }),
+    );
+    if (!job) return false;
+    this.baseBranch = this.out<{ branch: string }>(job).branch;
+    this.ownConfig = undefined;
+    return true;
   }
 
   run(): void {
@@ -489,6 +505,7 @@ class Planner {
     // before the tools are checked (and updated) for the request; a failed check is a flag to retry.
     // Routing a request needs none.
     if (this.s.kind !== "unrouted" && !this.want("tools:v1", () => this.cli("tools", "tools.ts", ["update"]))) return;
+    if (!this.requestBase()) return;
     this.removalDeps();
     this.computeStacks();
     this.staleFileBugs();
@@ -502,6 +519,7 @@ class Planner {
     // Earlier, those DEBUG commits went to try in a push of their own, which could conflict.
     for (const n of this.s.needsUser) if (n.key.startsWith("repro-conflict:")) this.clear(n.key);
     this.stacks();
+    this.rebaseStacks();
     this.bugEdits();
     this.verify();
     this.debugPushes();
@@ -2317,6 +2335,39 @@ class Planner {
       if (wtJob) info.wt = this.out<{ path: string }>(wtJob).path;
       info.ready = this.view.byKey.get(`summary:${id}:${hash}`)?.some(succeeded) ?? false;
       (held ? this.heldStacks : this.stackInfos).set(id, info);
+    }
+  }
+
+  // A stack made on another base than the request's own (set since: its patches need a commit only autoland has
+  // yet), submitted already, is made again on it from its authors' commits: the stack's copies lost what only
+  // applies there (a skip-if removal, the line not on central, is an empty change). Its later rebuilds start there.
+  private rebaseStacks(): void {
+    const base = this.config.baseRef;
+    if (base === this.ctx.config.baseRef) return;
+    for (const st of this.liveStacks()) {
+      if ((st.base ?? this.ctx.config.baseRef) === base) continue;
+      // Each patch's commit as its author last reported it.
+      const source = (pid: PatchId): string => {
+        const p = this.s.patches[pid];
+        const author = p.item === undefined ? undefined : this.authorReport(p.item);
+        return author?.commits.find((_, i) => patchAt(this.s, p.item!, author.job.job, i) === pid) ?? p.sha;
+      };
+      const patches = st.order.map((pid) => ({ ...this.s.patches[pid], sha: source(pid) }));
+      const e = this.rewriteEdits(`rebase-${st.id}`, patches);
+      const rw = this.want(`rebase-stack:${st.id}:${base}`, () =>
+        this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", base, "--fetch", "--branch", st.branch, "--order", patches.map((p) => p.sha).join(","), ...this.landedArgs(patches), ...e.args], {
+          cwd: st.worktree,
+          files: e.files,
+          purpose: { stack: st.id, patches: Object.fromEntries(patches.map((p) => [p.sha.slice(0, 12), p.id])), reason: `on ${base}` },
+        }),
+      );
+      if (!rw) continue;
+      if (this.out<{ conflict?: unknown }>(rw).conflict) {
+        this.raise(`failed:${rw.job}`, { action: `Conflict while making the stack again on ${base}`, detail: "stack.ts rewrite stopped on a conflict", job: rw.job, stack: st.id });
+        continue;
+      }
+      const { id, ...rest } = st;
+      this.event(this.ev("stack", { stack: id, ...rest, base }));
     }
   }
 
