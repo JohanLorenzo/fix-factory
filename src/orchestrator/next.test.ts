@@ -6541,6 +6541,9 @@ describe("burndown verification", () => {
     sc.settle();
     assert.equal(sc.state().step, "investigate and fix");
     assert.ok(sc.state().items["i-test-a"]);
+    // Its author is told the skip-if the un-skip push lifted hid it: its commit removes it.
+    investigating(sc, "i-test-a");
+    assert.match(String(sc.plan("author:i-test-a:initial").agent?.vars?.failureSummary), /un-skip push ran your tests without these skip-ifs: a\/xpcshell.toml \[test_a.js\]: skip-if = os == 'win'\..*your commit removes them/);
   });
 
   it("pushes the stack with the DEBUG commit on top, then checks the stack branch out again before submitting", () => {

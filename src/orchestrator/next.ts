@@ -977,6 +977,20 @@ class Planner {
       .filter((x) => x.a.kind === "skip-if");
   }
 
+  // The flakiness skip-ifs of those tests the un-skip push's DEBUG commit removed, as "manifest [test]: skip-if = cond".
+  private liftedSkips(tests: string[]): string[] {
+    const ann = this.view.byKey.get(`annotations${this.annotationsEpoch()}`)?.find(succeeded);
+    if (!ann) return [];
+    // Classified as something else than flakiness: left in.
+    const flaky = (index: number) => {
+      const c = this.view.byKey.get(`classify:${index}${this.annotationsEpoch()}`)?.find(succeeded);
+      return !c || this.rep<{ kind?: string }>(c).kind === "flakiness";
+    };
+    return this.out<Annotation[]>(ann)
+      .filter((a, index) => a.kind === "skip-if" && flaky(index) && tests.some((t) => t === `${dirname(a.manifest)}/${a.test}` || t.endsWith(`/${a.test}`)))
+      .map((a) => `${a.manifest} [${a.test}]: skip-if = ${a.condition}`);
+  }
+
   // Redoing the annotations group later (Redo with today's skip-ifs) lists and classifies them again and plans its
   // un-skip push, without going back a step: the work list adds the push's failures when it finishes.
   private annotationsEpoch(): string {
@@ -1881,6 +1895,12 @@ class Planner {
       const withPush = (pushCommits?.branch
         ? ` The failures come from a try push whose own commits (the jobs and harness changes it tests) aren't in your tree: they're branch ${pushCommits.branch} (\`git log ${this.config.baseRef}..${pushCommits.branch}\`). To run the tests as that push did, apply them uncommitted, \`git diff ${this.config.baseRef} ${pushCommits.branch} | git apply\`, and take them out (\`git diff ${this.config.baseRef} ${pushCommits.branch} | git apply -R\`) before you commit: they are never part of your fix.`
         : "") + (debug.length ? ` Every try push of this request also carries its DEBUG commits ${debug.map((c) => c.slice(0, 12)).join(", ")} (\`git show\` them), never part of your fix either.` : "");
+      // The skip-ifs of its tests the un-skip push ran without: what they hid is likely this failure, and removing them
+      // the patch's to do (a burndown's skip-ifs removal leaves out those a fix removes).
+      const lifted = this.s.kind === "burndown" ? this.liftedSkips(item.group.tests) : [];
+      const unskipped = lifted.length
+        ? ` The factory's un-skip push ran your tests without these skip-ifs: ${lifted.join("; ")}. Unless the try results show one still needed for a failure your fix doesn't address, your commit removes them, as the skip-ifs your fix makes pointless.`
+        : "";
       // Someone else may be fixing it, and you said what to do about it.
       const first = Object.values(this.s.items).find((i) => i.group.tests[0] === test)!;
       const told = this.s.answers[`take-it:${first.id}`];
@@ -1890,7 +1910,7 @@ class Planner {
         this.agent(
           "author",
           "investigate-and-fix",
-          { test: tests, worktree: path, notes: join(itemDir(this.config.stateDir, this.s.id, item.id), "notes"), failureSummary: `"${item.group.message}" on ${item.group.configs.length} configs${rate}; the full group, with its configs and task ids, is in ${groupFile}.${reuse}${before}${sharedNote}${withPush}${others}`, request: this.requestForAuthors() },
+          { test: tests, worktree: path, notes: join(itemDir(this.config.stateDir, this.s.id, item.id), "notes"), failureSummary: `"${item.group.message}" on ${item.group.configs.length} configs${rate}; the full group, with its configs and task ids, is in ${groupFile}.${reuse}${before}${sharedNote}${withPush}${others}${unskipped}`, request: this.requestForAuthors() },
           {
             key: `${prefix}:initial`,
             item: item.id,
