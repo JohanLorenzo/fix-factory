@@ -217,6 +217,15 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       ev({ type: "submit-copied", stack: c.stack });
       done(true);
       break;
+    // A job the server ran, recorded once it ended. One that went well changed Phabricator: the factory looks now,
+    // not at its next poll (a resubmit's ⚑ goes once it sees the new diff), and reads the branch for the revisions
+    // (next.ts submitWatch).
+    case "mozphab-ran":
+      ev({ type: "job-started", t: c.startedAt, job: c.job, ...(c.item ? { item: c.item } : {}), kind: "script", name: c.name, pid: 0, pidStartTime: 0, cmd: [c.command], cwd: c.cwd, codeVersion: c.codeVersion, purpose: { key: `mozphab:${c.job}`, what: "mozphab", stack: c.stack } });
+      ev({ type: "job-finished", job: c.job, exitCode: c.exitCode, durationMs: c.durationMs, ...(c.profiles ? { machProfiles: c.profiles } : {}) });
+      if (c.exitCode === 0) ev({ type: "poll-requested" });
+      done(true);
+      break;
     case "decline-push":
       if (s.pushes[c.push]?.rev || !s.needsUser.some((n) => n.key === `approve-push:${c.push}`)) {
         done(false, `push ${c.push} isn't waiting for your approval`);

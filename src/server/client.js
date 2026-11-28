@@ -651,11 +651,15 @@
     event.preventDefault();
     var area = document.getElementById(button.dataset.copy);
     if (!area) return;
-    // The moz-phab command's form tells the factory you copied it.
-    var form = button.closest("form.cmd");
-    if (form) form.requestSubmit();
+    // A moz-phab command's ⧉ tells the factory you copied it, as running it does.
+    if (button.dataset.copyMozphab) postJson("/api/commands", copiedCommand(JSON.parse(button.dataset.copyMozphab)));
     var done = function () {
-      say(button, "Copied", 1500);
+      // An icon is marked, not relabelled: its box doesn't shift.
+      if (!button.classList.contains("icon")) return say(button, "Copied", 1500);
+      button.classList.add("copied");
+      setTimeout(function () {
+        button.classList.remove("copied");
+      }, 1500);
     };
     // What the page was rendered with, whatever a form restore put in it since.
     if (area.hidden) area.value = area.defaultValue;
@@ -796,6 +800,261 @@
       refreshOnTry();
     });
   }
+  function postJson(url, body) {
+    return fetch(url, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      return r.json().then(function (b) {
+        if (!r.ok) throw new Error(b.error || r.statusText);
+        return b;
+      });
+    });
+  }
+
+  // What copying a moz-phab command tells the factory: a reorg's answers its land ⚑.
+  function copiedCommand(run) {
+    return run.key !== undefined ? { cmd: "copied-reorg", request: run.request, key: run.key } : { cmd: "copied-submit", request: run.request, stack: run.stack };
+  }
+
+  // A moz-phab button runs its command on the factory's machine (mozphab-runs.ts), in a panel at the center of the
+  // window showing its output as it comes, in its colors. Its question (YES/No/Always) becomes YES and Cancel:
+  // Enter says yes, Escape is ctrl-c (or closes the panel once it ended).
+  var mozPhab = null; // { panel, term, output, source, id, exit }
+  var PROMPT = /\((YES\/No[^)]*)\)\?\s*$/;
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest && event.target.closest("[data-mozphab]");
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    if (mozPhab) return;
+    var run = JSON.parse(button.dataset.mozphab);
+    openMozPhab(button.textContent);
+    postJson("/api/mozphab", run).then(
+      function (b) {
+        if (!mozPhab) return;
+        mozPhab.id = b.id;
+        mozPhab.panel.querySelector(".mp-cmd").value = b.command;
+        watchMozPhab(mozPhab, 0);
+      },
+      function (e) {
+        mozPhab.output = e.message;
+        mozPhab.exit = "not started";
+        renderMozPhab();
+      },
+    );
+  });
+
+  // Its output from the start, each time it connects: the server restarting (the run goes on) starts it again.
+  function watchMozPhab(m, tries) {
+    var fresh = true;
+    var source = (m.source = new EventSource("/api/mozphab/" + encodeURIComponent(m.id) + "/events"));
+    source.onmessage = function (msg) {
+      if (mozPhab !== m) return source.close();
+      var e = JSON.parse(msg.data);
+      tries = 0;
+      if (e.out !== undefined) {
+        m.output = fresh ? e.out : m.output + e.out;
+        fresh = false;
+      } else {
+        source.close();
+        m.exit = e.exit;
+      }
+      renderMozPhab();
+    };
+    source.onerror = function () {
+      source.close();
+      if (mozPhab !== m || m.exit !== undefined) return;
+      // A minute of trying: a restart takes seconds; a run the server doesn't know is gone.
+      if (tries >= 30) {
+        m.exit = "lost";
+        return renderMozPhab();
+      }
+      setTimeout(function () {
+        if (mozPhab === m) watchMozPhab(m, tries + 1);
+      }, 2000);
+    };
+  }
+
+  function openMozPhab(label) {
+    var panel = document.createElement("div");
+    panel.className = "mp-backdrop";
+    panel.innerHTML =
+      '<div class="mp-panel" role="dialog" aria-modal="true"><div class="mp-head"><b></b><input class="mp-cmd" readonly aria-label="The command"><button type="button" class="btn icon mp-copy" title="Copy the command" aria-label="Copy the command">⧉</button></div><pre class="mp-term"></pre><div class="mp-foot"><span class="mp-status"></span>' +
+      '<button type="button" class="btn primary mp-yes" title="Enter">YES</button><button type="button" class="btn mp-stop" title="Stops it, as ctrl-c does (Escape)">Cancel</button><button type="button" class="btn mp-close" title="Escape">Close</button></div></div>';
+    panel.querySelector(".mp-head b").textContent = label;
+    document.body.appendChild(panel);
+    mozPhab = { panel: panel, term: panel.querySelector(".mp-term"), output: "", source: null, id: null, exit: undefined, answered: 0 };
+    panel.querySelector(".mp-yes").addEventListener("click", function () {
+      mozPhabInput("yes");
+    });
+    panel.querySelector(".mp-stop").addEventListener("click", function () {
+      mozPhabInput("interrupt");
+    });
+    panel.querySelector(".mp-close").addEventListener("click", closeMozPhab);
+    var copy = panel.querySelector(".mp-copy");
+    copy.addEventListener("click", function () {
+      copyText(panel.querySelector(".mp-cmd").value).then(function () {
+        copy.classList.add("copied");
+        setTimeout(function () {
+          copy.classList.remove("copied");
+        }, 1500);
+      });
+    });
+    renderMozPhab();
+  }
+
+  function mozPhabInput(key) {
+    if (!mozPhab || !mozPhab.id || mozPhab.exit !== undefined) return;
+    // Answered: YES goes until moz-phab asks again, after what it said so far.
+    mozPhab.answered = mozPhab.output.length;
+    renderMozPhab();
+    postJson("/api/mozphab/" + encodeURIComponent(mozPhab.id) + "/input", { key: key }).catch(function () {});
+  }
+
+  function closeMozPhab() {
+    if (mozPhab.source) mozPhab.source.close();
+    mozPhab.panel.remove();
+    mozPhab = null;
+  }
+
+  // Running: Cancel (ctrl-c), and YES while it asks. Ended well: the panel goes. Ended badly: Close, once you read why.
+  function renderMozPhab() {
+    var m = mozPhab;
+    if (m.exit === 0) return closeMozPhab();
+    var term = m.term;
+    var atEnd = term.scrollTop + term.clientHeight >= term.scrollHeight - 4;
+    term.innerHTML = ansiHtml(m.output);
+    if (atEnd) term.scrollTop = term.scrollHeight;
+    var running = m.exit === undefined;
+    var asking = running && PROMPT.test(plainText(m.output.slice(Math.max(m.answered, m.output.length - 200))));
+    m.panel.querySelector(".mp-yes").hidden = !asking;
+    m.panel.querySelector(".mp-stop").hidden = !running;
+    m.panel.querySelector(".mp-close").hidden = running;
+    m.panel.querySelector(".mp-status").textContent = running ? (m.id ? (asking ? "" : "Running…") : "Starting…") : m.exit === "lost" ? "Lost: the server doesn't know this run" : m.exit === "not started" ? "Not started" : "Ended with exit code " + m.exit;
+    m.panel.querySelector(".mp-status").className = "mp-status" + (running ? "" : " bad");
+    // Not taken from the command's field while you select in it.
+    var focus = m.panel.querySelector(asking ? ".mp-yes" : running ? ".mp-stop" : ".mp-close");
+    var at = document.activeElement;
+    if (at !== focus && !(at && at.classList.contains("mp-cmd"))) focus.focus();
+  }
+
+  document.addEventListener(
+    "keydown",
+    function (event) {
+      if (!mozPhab) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (mozPhab.exit === undefined) mozPhabInput("interrupt");
+        else closeMozPhab();
+      } else if (event.key === "Enter") {
+        // Enter says what its focused button says (YES when it asks).
+        event.preventDefault();
+        event.stopPropagation();
+        var b = document.activeElement;
+        if (b && mozPhab.panel.contains(b) && b.tagName === "BUTTON" && !b.hidden) b.click();
+      }
+    },
+    true,
+  );
+
+  // Its output as a terminal shows it: lines a carriage return goes back over keep what was written last, SGR colors
+  // and styles become spans, other control sequences go.
+  var ESC = /\x1b\[([0-9;?]*)([A-Za-z])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b./g;
+  var ANSI16 = ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5", "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"];
+
+  function plainText(text) {
+    return text.replace(ESC, "");
+  }
+
+  function color256(n) {
+    if (n < 16) return ANSI16[n];
+    if (n >= 232) {
+      var g = 8 + (n - 232) * 10;
+      return "rgb(" + g + "," + g + "," + g + ")";
+    }
+    n -= 16;
+    var v = function (x) {
+      return x ? 55 + x * 40 : 0;
+    };
+    return "rgb(" + v(Math.floor(n / 36)) + "," + v(Math.floor(n / 6) % 6) + "," + v(n % 6) + ")";
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>]/g, function (c) {
+      return c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;";
+    });
+  }
+
+  function ansiHtml(text) {
+    var lines = text.replace(/\r+\n/g, "\n").split("\n").map(function (line) {
+      var parts = line.split("\r");
+      // A line ending in \r is still showing what came before it.
+      while (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
+      return parts[parts.length - 1];
+    });
+    var style = {};
+    var out = "";
+    var open = false;
+    var apply = function (codes) {
+      var c = codes === "" ? [0] : codes.split(";").map(Number);
+      for (var i = 0; i < c.length; i++) {
+        var n = c[i];
+        if (n === 0) style = {};
+        else if (n === 1) style.bold = true;
+        else if (n === 2) style.dim = true;
+        else if (n === 3) style.italic = true;
+        else if (n === 4) style.underline = true;
+        else if (n === 22) style.bold = style.dim = false;
+        else if (n === 23) style.italic = false;
+        else if (n === 24) style.underline = false;
+        else if (n >= 30 && n <= 37) style.fg = ANSI16[n - 30];
+        else if (n >= 90 && n <= 97) style.fg = ANSI16[n - 90 + 8];
+        else if (n >= 40 && n <= 47) style.bg = ANSI16[n - 40];
+        else if (n >= 100 && n <= 107) style.bg = ANSI16[n - 100 + 8];
+        else if (n === 39) delete style.fg;
+        else if (n === 49) delete style.bg;
+        else if ((n === 38 || n === 48) && c[i + 1] === 5) {
+          style[n === 38 ? "fg" : "bg"] = color256(c[i + 2]);
+          i += 2;
+        } else if ((n === 38 || n === 48) && c[i + 1] === 2) {
+          style[n === 38 ? "fg" : "bg"] = "rgb(" + c[i + 2] + "," + c[i + 3] + "," + c[i + 4] + ")";
+          i += 4;
+        }
+      }
+    };
+    var css = function () {
+      var s = "";
+      if (style.fg) s += "color:" + style.fg + ";";
+      if (style.bg) s += "background:" + style.bg + ";";
+      if (style.bold) s += "font-weight:bold;";
+      if (style.dim) s += "opacity:.7;";
+      if (style.italic) s += "font-style:italic;";
+      if (style.underline) s += "text-decoration:underline;";
+      return s;
+    };
+    lines.forEach(function (line, k) {
+      if (k) out += "\n";
+      var last = 0;
+      line.replace(ESC, function (match, codes, final, at) {
+        out += escapeHtml(line.slice(last, at));
+        last = at + match.length;
+        if (final !== "m") return match;
+        if (open) out += "</span>";
+        apply(codes);
+        var s = css();
+        open = Boolean(s);
+        if (open) out += '<span style="' + s + '">';
+        return match;
+      });
+      out += escapeHtml(line.slice(last));
+    });
+    if (open) out += "</span>";
+    return out;
+  }
+
   connect();
   refreshPending();
 })();

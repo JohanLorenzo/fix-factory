@@ -568,3 +568,22 @@ header .strip { display: contents; }
 header .strip > * { font-size: 12px; }
 header .strip > .progress { flex-basis: 100%; }
 .fbcopy { margin: 8px 0; }
+
+/* A moz-phab button and its ⧉, as one button. */
+.mozphab { display: inline-flex; }
+.mozphab .btn:first-of-type { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.mozphab .btn.icon { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-color: color-mix(in srgb, #fff 35%, var(--accent)); padding: 1px 5px; }
+.mozphab .btn.icon.copied { background: var(--good); border-color: var(--good); }
+/* The panel a moz-phab run shows in (client.js). */
+.mp-backdrop { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / .45); display: flex; align-items: center; justify-content: center; }
+.mp-panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .35); width: min(1000px, calc(100vw - 40px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+.mp-head { padding: 10px 14px; display: flex; gap: 10px; align-items: center; }
+.mp-head b { white-space: nowrap; flex: none; }
+.mp-cmd { flex: 1; min-width: 0; font: 12px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; color: var(--text-secondary); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.mp-head .mp-copy { flex: none; }
+.mp-copy.copied { color: var(--good); border-color: var(--good); }
+.mp-term { margin: 0 14px; padding: 10px 12px; background: #1e1e1e; color: #d4d4d4; border-radius: 6px; font: 12.5px/1.35 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 240px; height: 60vh; overflow: auto; }
+.mp-foot [hidden] { display: none; }
+.mp-foot { padding: 10px 14px; display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.mp-status { margin-right: auto; color: var(--text-secondary); font-size: 13px; }
+.mp-status.bad { color: var(--critical); }

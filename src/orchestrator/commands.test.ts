@@ -45,6 +45,19 @@ describe("commands", () => {
     assert.equal(sc.state().stacks.a.submitCopied, sc.of("submit-copied")[0].t);
   });
 
+  it("mozphab-ran records the page's moz-phab run as a job of the request's, and checks Phabricator now when it went well", () => {
+    const sc = withPatch();
+    const ran = { cmd: "mozphab-ran", job: "j-20261128-100000-abcdef", stack: "a", name: "moz-phab submit", command: "cd /wt && moz-phab submit", cwd: "/wt", startedAt: "2026-11-28T10:00:00.000Z", durationMs: 5000, profiles: 1, codeVersion: "v" } as const;
+    run(sc, cmd({ ...ran, exitCode: 0 }));
+    const j = sc.state().jobs[ran.job];
+    assert.deepEqual([j.name, j.kind, j.startedAt, j.exitCode, j.durationMs, j.machProfiles], ["moz-phab submit", "script", ran.startedAt, 0, 5000, 1]);
+    assert.equal(sc.of("poll-requested").length, 1);
+    run(sc, cmd({ ...ran, job: "j-20261128-100100-abcdef", exitCode: 130 }));
+    assert.equal(sc.of("poll-requested").length, 1, "nothing changed on Phabricator");
+    run(sc, cmd({ ...ran, job: "j-20261128-100200-abcdef", name: "moz-phab submit --single", item: "i-a", exitCode: 0 }));
+    assert.ok(sc.state().items["i-a"].jobs.includes("j-20261128-100200-abcdef"), "a --single run is its patch's item's");
+  });
+
   it("copied-reorg answers a land ⚑, and only a land ⚑", () => {
     const sc = withPatch();
     sc.add({ type: "needs-user", request: ID, key: "land:a:h", action: "Stack reordered", detail: "", stack: "a" });

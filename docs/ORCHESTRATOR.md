@@ -64,7 +64,10 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
     - infra → noted on the page. A retrigger is a push, so it needs your approval.
 - **Approval before submission:** the moz-phab command is offered once you approved, in stack-viewer, every patch it
   would send; until then the submit step asks for that (a rebase keeps an approval: it is of the code and message).
-- **Submission detected:** after you copy the moz-phab command, `stack.ts import` reads the branch every 20 s for
+- **Submission detected:** after the page's moz-phab submit run ends well (a `mozphab-ran` command: a job of the
+  request's), `stack.ts import` reads the branch once, right away, and Phabricator is polled at once (a resubmit's
+  ⚑ goes once it sees the new diff); its end, whatever its exit code, also ends the hold on try pushes from its
+  worktree. After you copy the moz-phab command, `stack.ts import` reads the branch every 20 s for
   10 min, then every 2 min for the rest of the hour, until what you submitted has its `Differential Revision:`
   trailers and the branch is settled. Once every patch has one, the request moves to review comments; patches
   submitted before that are reviewed, and reorganized on Phabricator, like the others.

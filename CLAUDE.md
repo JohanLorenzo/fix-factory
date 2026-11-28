@@ -44,6 +44,9 @@ patches on Phabricator. Node 24 + TypeScript, no frameworks, no dependencies bey
 - `commands.jsonl`: commands from the UI. `POST /api/commands` with `command=<json>` sends one (what buttons do).
 - `jobs/<job>/`: `plan.json` (what was started, with its input files), `spec.json`, `prompt.md`, `out.log`,
   `err.log`, `pid.json`, `exit.json`, `net.jsonl` (every network request it made; shown in the request's profile).
+- `mozphab/<job>/`: a moz-phab run the page started (`run.json`, its terminal's `in` FIFO and `out`, `exit`),
+  detached from the server so a restart doesn't stop it; recorded once it ended as job `<job>` (log, moz-phab's
+  profile) by a `mozphab-ran` command.
 - `phab-client`: which client Conduit calls use (see Phabricator).
 - To see what the planner would do now, offline: fold the request's events (`readEvents`, `foldEvents`,
   `buildView`) and call `next()` with `loadConfig("factory.config.json")`; keep such scripts in `artifacts/`
@@ -54,8 +57,10 @@ patches on Phabricator. Node 24 + TypeScript, no frameworks, no dependencies bey
 - Agents have no try or Lando access (`src/agents/no-push.ts` refuses pushes): try pushes are planned by an agent,
   approved by the user, made by `try.ts`. The one exception: the user's `allow-push` lets one author session make
   one try push.
-- The factory never runs `moz-phab submit`; the user copies the command (`mozPhabCommand` in the config, e.g.
-  `my-phab`). Its only Phabricator write is setting a test plan, on the user's click.
+- Agents never run moz-phab. The page's moz-phab buttons run its submit or reorg command (`mozPhabCommand` in the
+  config, e.g. `my-phab`, in the user's interactive shell) in a terminal panel where the user answers its question
+  (`src/cli/mozphab.ts`); its ⧉ copies the command instead. Beyond that the factory's only Phabricator write is
+  setting a test plan, on the user's click.
 - Phabricator: Conduit calls go through curl or Node's fetch, switching to the other on a 429 (`src/cli/phab.ts`):
   its CDN refuses one kind of client at a time. Polls read only revisions modified since the last one.
 - Commit messages agents write never cite try pushes (they expire); evidence goes in reports and bugs.

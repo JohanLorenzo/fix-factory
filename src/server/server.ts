@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { freeDiskGB as diskFree } from "../lib/disk.ts";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -29,6 +30,8 @@ import type { DryRunResult } from "../cli/try.ts";
 import { dryRunJobs, type TryJob } from "../cli/task-set.ts";
 import type { CommandInput } from "../state/commands.ts";
 import type { CommandSink, StateSource } from "./state-source.ts";
+import { runDir, runExit, sendInput, startRun } from "../cli/mozphab.ts";
+import { mozPhabCommand, mozPhabReorgCommand, reorgStack } from "./pages/actions.ts";
 
 export interface ServerOptions {
   config: Pick<FactoryConfig, "port" | "profilerOrigin" | "profilerPort" | "stackViewerCommand" | "mozPhabCommand" | "mdViewerCommand" | "diffViewerCommand" | "stateDir" | "maxAgents" | "maxWorktrees" | "maxBuilds" | "allowedHosts" | "bugzillaEmail" | "worktreesDir" | "firefoxRepo"> & Partial<Pick<FactoryConfig, "baseRef" | "claudeCommand">>;
@@ -40,6 +43,7 @@ export interface ServerOptions {
   claudeProfiler?: string | null; // its main module, null when not installed; the factory's own by default
   mozbuildStateDir?: string; // where mach caches try task sets; $MOZBUILD_STATE_PATH or ~/.mozbuild by default
   fetch?: typeof fetch; // for Bugzilla, the bugs you filed; the global fetch by default
+  shell?: string; // the shell moz-phab runs in, interactive ($SHELL by default)
 }
 
 // The part of claude-profiler's library API the agent profile uses (see docs/research/tools.md).
@@ -109,6 +113,14 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
     }
     return { dry, d: JSON.parse(readFileSync(out, "utf8")) as DryRunResult };
   }
+  const mozbuild = opts.mozbuildStateDir ?? process.env.MOZBUILD_STATE_PATH ?? join(homedir(), ".mozbuild");
+  const runDirOf = (id: string) => {
+    try {
+      const dir = runDir(opts.config.stateDir, id);
+      if (existsSync(join(dir, "run.json"))) return dir;
+    } catch {}
+    throw new HttpError(404, `no such moz-phab run: ${id}`);
+  };
   const sseClients = new Set<ServerResponse>();
   const broadcast = (data: string) => {
     for (const res of sseClients) {
@@ -406,6 +418,8 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
 
     if (method === "POST") {
       if (path === "/api/bugs/filed") return postFiledBugs(req, res);
+      if (path === "/api/mozphab") return postMozPhab(req, res);
+      if ((m = path.match(/^\/api\/mozphab\/([^/]+)\/input$/))) return postMozPhabInput(req, res, decodeURIComponent(m[1]));
       if (path !== "/api/commands") {
         throw new HttpError(404, "not found");
       }
@@ -474,6 +488,33 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       res.write(`event: hello\ndata: ${JSON.stringify(bootId)}\n\n`);
       sseClients.add(res);
       req.on("close", () => sseClients.delete(res));
+      return;
+    }
+    // A moz-phab run's output, from its start, then as it comes, then its exit code.
+    if ((m = path.match(/^\/api\/mozphab\/([^/]+)\/events$/))) {
+      const dir = runDirOf(decodeURIComponent(m[1]));
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+      const decoder = new StringDecoder("utf8");
+      const buf = Buffer.alloc(1 << 16);
+      let offset = 0;
+      const tick = () => {
+        // Its exit first: what it wrote before ending is all in its output by then.
+        const exit = runExit(dir);
+        if (existsSync(join(dir, "out"))) {
+          const fd = openSync(join(dir, "out"), "r");
+          let text = "";
+          for (let n; (n = readSync(fd, buf, 0, buf.length, offset)) > 0; offset += n) text += decoder.write(buf.subarray(0, n));
+          closeSync(fd);
+          if (text) res.write(`data: ${JSON.stringify({ out: text })}\n\n`);
+        }
+        if (exit === undefined) return;
+        res.write(`data: ${JSON.stringify({ exit })}\n\n`);
+        clearInterval(timer);
+        res.end();
+      };
+      const timer = setInterval(tick, 100);
+      req.on("close", () => clearInterval(timer));
+      tick();
       return;
     }
     if ((m = path.match(/^\/api\/requests\/([^/]+)\/profile$/))) {
@@ -754,6 +795,71 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       res.writeHead(303, { Location: back });
       res.end();
     }
+  }
+
+  function appendCommand(input: unknown): void {
+    const v = validateCommand(input, (id) => opts.state.getRequest(id));
+    if (!v.ok) throw new HttpError(400, v.error);
+    opts.sink.append(v.command);
+  }
+
+  function sameOrigin(req: IncomingMessage): void {
+    const origin = req.headers.origin;
+    if (req.headers["sec-fetch-site"] === "cross-site" || (origin !== undefined && hostOf(origin) !== req.headers.host?.toLowerCase())) {
+      throw new HttpError(403, "cross-origin request refused");
+    }
+  }
+
+  function jsonBody<T>(text: string): T {
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new HttpError(400, "invalid JSON");
+    }
+  }
+
+  // Runs a stack's moz-phab command, the one its button shows (worked out here again: the page says which, not what
+  // to run). Running it tells the factory what copying it does.
+  async function postMozPhab(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    sameOrigin(req);
+    const b = jsonBody<{ request: string; stack?: string; single?: string; key?: string }>(await readBody(req));
+    const r = getRequest(b.request);
+    const mozPhab = opts.config.mozPhabCommand;
+    let command: string;
+    let name: string;
+    let cwd: string;
+    let stackId: string;
+    let item: string | undefined;
+    if (b.key !== undefined) {
+      const stack = reorgStack(r, b.key);
+      if (!stack) throw new HttpError(400, `${b.key} isn't a land flag of a stack`);
+      command = mozPhabReorgCommand(r, stack, mozPhab);
+      name = "moz-phab reorg";
+      cwd = stack.worktree;
+      stackId = stack.id;
+      appendCommand({ cmd: "copied-reorg", request: r.id, key: b.key });
+    } else {
+      const stack = b.stack === undefined ? undefined : r.stacks[b.stack];
+      if (!stack) throw new HttpError(400, `unknown stack: ${b.stack}`);
+      const single = b.single === undefined ? undefined : stack.order.map((p) => r.patches[p]).find((p) => p?.sha === b.single);
+      if (b.single !== undefined && !single) throw new HttpError(400, `${b.single} isn't a patch of ${stack.id}`);
+      item = single?.item;
+      command = mozPhabCommand(stack, mozPhab, b.single);
+      name = b.single ? "moz-phab submit --single" : "moz-phab submit";
+      cwd = stack.worktree;
+      stackId = stack.id;
+      appendCommand({ cmd: "copied-submit", request: r.id, stack: stack.id });
+    }
+    const id = startRun(opts.config.stateDir, { request: r.id, stack: stackId, ...(item ? { item } : {}), name, command, cwd, mozbuild }, opts.shell);
+    send(res, 200, "application/json", JSON.stringify({ id, command }));
+  }
+
+  async function postMozPhabInput(req: IncomingMessage, res: ServerResponse, id: string): Promise<void> {
+    sameOrigin(req);
+    const { key } = jsonBody<{ key: string }>(await readBody(req));
+    if (key !== "yes" && key !== "interrupt") throw new HttpError(400, "send yes or interrupt");
+    if (!sendInput(runDirOf(id), key)) throw new HttpError(409, "that moz-phab run has ended");
+    send(res, 200, "application/json", JSON.stringify({ ok: true }));
   }
 
   // The bugs you filed from the links you followed (bug-watch.js asks when you come back to a page): one Bugzilla

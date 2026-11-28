@@ -4171,6 +4171,14 @@ class Planner {
       if (this.submitDone(st)) continue;
       const imports = this.view.jobs.filter((j) => j.purpose.what === "import-submit" && j.purpose.stack === st.id);
       const last = imports.at(-1);
+      // The page's moz-phab run ended well: its revisions are on the branch now, read once.
+      const ran = this.ranSubmit(st);
+      if (ran) {
+        this.want(`import-submit:${st.id}:ran-${ran.job}`, () =>
+          this.cli("import-submit", "stack.ts", ["import", "--cwd", st.worktree, `${st.base ?? this.config.baseRef}..${st.branch}`], { cwd: st.worktree, purpose: { stack: st.id } }),
+        );
+        continue;
+      }
       const every = this.ctx.now - Date.parse(st.submitCopied) < 10 * 60_000 ? SUBMIT_IMPORT_SOON_MS : SUBMIT_IMPORT_MS;
       if (!last || (last.end && this.ctx.now - last.startedAt >= every)) {
         this.want(`import-submit:${st.id}:${imports.length}`, () =>
@@ -4180,14 +4188,22 @@ class Planner {
     }
   }
 
+  // The page's moz-phab submit of the stack that ended well since you last copied or ran its command.
+  private ranSubmit(st: StackView): JobRecord | undefined {
+    const copied = Date.parse(st.submitCopied!);
+    return this.view.jobs.findLast((j) => j.purpose.what === "mozphab" && j.purpose.stack === st.id && j.name.startsWith("moz-phab submit") && j.end && j.end.at >= copied && j.end.exitCode === 0);
+  }
+
   // Done once what you submitted is there (revisions it didn't have when you copied the command) and moz-phab is done
-  // with the branch (two reads in a row the same): the patches you didn't submit wouldn't get theirs.
+  // with the branch (two reads in a row the same, or one after the page's moz-phab run ended): the patches you didn't
+  // submit wouldn't get theirs.
   private submitDone(st: StackView): boolean {
     const copied = Date.parse(st.submitCopied!);
     const imports = this.view.jobs.filter((j) => j.purpose.what === "import-submit" && j.purpose.stack === st.id);
     const reads = imports.filter((j) => j.startedAt >= copied && succeeded(j)).map((j) => JSON.stringify(this.out<ImportedCommit[]>(j).map((c) => [c.sha, c.revision])));
     const gained = st.order.some((pid) => this.s.patches[pid].submittedAt !== undefined && Date.parse(this.s.patches[pid].submittedAt!) >= copied);
-    return gained && reads.length >= 2 && reads.at(-1) === reads.at(-2);
+    const ran = this.ranSubmit(st);
+    return gained && ((reads.length >= 2 && reads.at(-1) === reads.at(-2)) || (ran !== undefined && imports.some((j) => j.startedAt >= ran.end!.at && succeeded(j))));
   }
 
   // moz-phab may be rewriting the stack's branch, in its worktree: you copied its command, and what it submits isn't all
@@ -4195,6 +4211,9 @@ class Planner {
   private submitting(stack: string | undefined): boolean {
     const st = stack === undefined ? undefined : this.s.stacks[stack];
     if (!st?.submitCopied || this.ctx.now - Date.parse(st.submitCopied) > SUBMIT_HOLD_MS) return false;
+    // The page ran it, and it ended: moz-phab is done with the branch.
+    const copied = Date.parse(st.submitCopied);
+    if (this.view.jobs.some((j) => j.purpose.what === "mozphab" && j.purpose.stack === st.id && j.end && j.end.at >= copied)) return false;
     // Each with its revision: moz-phab rewrote them all already.
     return !this.submitDone(st) && !st.order.every((pid) => this.s.patches[pid].revision !== undefined);
   }

@@ -18,12 +18,12 @@ export function jobLine(r: RequestState, j: JobView, ctx: RenderContext): Html {
   const cls = running ? "run" : j.exitCode === 0 ? "ok" : "bad";
   const time = running ? html`running ${elapsed(j.startedAt, ctx)}` : html`${formatDuration(j.durationMs ?? Date.parse(j.endedAt!) - Date.parse(j.startedAt))}${j.exitCode ? `, exit ${j.exitCode}` : ""}`;
   const what = j.name === "investigate-and-fix" ? runningSentence(j) : j.name === "recover" ? workLabel(j) : jobLabel(j.name);
-  // A script or build opens its log; its mach builds and test runs, their profiles.
+  // A script or build opens its log; its mach builds and test runs, their profiles (a moz-phab run, moz-phab's).
   const label = j.kind === "agent" ? html`${what}` : html`<a href="${jobUrl(r.id, j.job, "log")}" target="_blank" rel="noopener" title="Its output">${what}</a>`;
   const profiles = Array.from({ length: j.machProfiles ?? 0 }, (_, n) => {
     const url = `${ctx.baseUrl}${jobUrl(r.id, j.job, `mach-profile-${n + 1}`)}`;
     const name = `${j.kind === "build" ? "build profile" : "profile"}${j.machProfiles! > 1 ? ` ${n + 1}` : ""}`;
-    return html` · <a href="${ctx.profilerOrigin}/from-url/${encodeURIComponent(url)}" target="_blank" rel="noopener" title="Its mach resource-usage profile, in the Firefox Profiler">${name}</a>`;
+    return html` · <a href="${ctx.profilerOrigin}/from-url/${encodeURIComponent(url)}" target="_blank" rel="noopener" title="${j.name.startsWith("moz-phab") ? "moz-phab's profile of it" : "Its mach resource-usage profile"}, in the Firefox Profiler">${name}</a>`;
   });
   // An agent's cost opens its profile; while it runs (no cost yet), its time does.
   const agentProfile = `${ctx.profilerOrigin}/from-url/${encodeURIComponent(`${ctx.baseUrl}${jobUrl(r.id, j.job, "profile")}`)}?thread=0`;

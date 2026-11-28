@@ -258,6 +258,9 @@ export type Command =
   | (CommandBase & { cmd: "revise-push"; push: PushId; text: string }) // the agent that planned it plans what replaces it, from your text
   | (CommandBase & { cmd: "copied-submit"; stack: string }) // you copied its moz-phab command
   | (CommandBase & { cmd: "copied-reorg"; key: string }) // you copied the moz-phab reorg command of that land ⚑
+  // A moz-phab command the page ran (server.ts), ended: a job of the request's, its log and profile already in its
+  // directory (profiles: 1 when moz-phab saved one). item: the item of the patch a --single run sent.
+  | (CommandBase & { cmd: "mozphab-ran"; job: string; stack: string; item?: ItemId; name: string; command: string; cwd: string; startedAt: string; exitCode: number; durationMs: number; profiles: number; codeVersion: string })
   | (CommandBase & { cmd: "set-bug"; patch: PatchId; bug: number })
   | (CommandBase & { cmd: "comment-bug-draft"; patch: PatchId | "meta"; text: string })
   | (CommandBase & { cmd: "stack-comments"; stack: string; comments: { patch: PatchId; text: string }[] })

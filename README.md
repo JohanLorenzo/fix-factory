@@ -13,7 +13,8 @@ You need:
   and says how to install mozsb. Agents get their skills from the factory's `agent-plugin/` and Firefox's own
   `.claude/skills`, and need nothing from `~/.claude` but Claude Code's login.
 - A Phabricator token in `~/.arcrc` (`moz-phab install-certificate`): the factory reads reviews with it and sets test
-  plans when you click. It never submits: the page gives you the `moz-phab submit` command to run.
+  plans when you click. It submits only when you click a moz-phab button (submit, --single, reorg), in a panel where
+  you answer moz-phab's question; the ⧉ beside it copies the command to run yourself instead.
 - A Lando login for `./mach try` (run one try push by hand once): the factory pushes to try, only after you approve
   each push on the page.
 - Disk: each agent's worktree is about 6 GB. The factory stops creating them below 20 GB free.

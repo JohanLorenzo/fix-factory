@@ -377,7 +377,7 @@ export function patchViewUrl(r: RequestState, p: PatchView): string {
   return `/requests/${encodeURIComponent(r.id)}/patches/${encodeURIComponent(p.id)}/view`;
 }
 
-// The factory never runs moz-phab: you copy the command and run it yourself.
+// The moz-phab command of a stack: run by the page (mozphab-runs.ts), or copied to run yourself.
 // On the stack's branch: its worktree may have its try branch checked out.
 // One patch (single): moz-phab submits only that commit, the stack's others stay as they are on Phabricator.
 // From the stack's base on when it's a branch of the request.s own (<request>-base: central with commits autoland has, baseCommits):
@@ -387,26 +387,37 @@ export function mozPhabCommand(stack: StackView, mozPhab = "moz-phab", single?: 
   return `cd ${stack.worktree} && git switch ${stack.branch} && ${mozPhab} submit${single ? ` --single ${single.slice(0, 12)}` : from}`;
 }
 
-// Copying it tells the factory to look for the revisions moz-phab creates.
-// Copying it answers the ⚑.
-function reorgButton(r: RequestState, stack: StackView, key: string, ctx: RenderContext): Html {
-  const request = r.id;
-  const id = `mozphab-reorg-${request}-${stack.id}`;
-  // From its first commit that hasn't landed (landed ones still in its branch stay where Phabricator has them) up to
-  // its topmost submitted one, the others in between left alone. moz-phab's start is exclusive (git's start..end):
-  // the first commit's parent, or reorg leaves it out and abandons its revision.
+// From its first commit that hasn't landed (landed ones still in its branch stay where Phabricator has them) up to
+// its topmost submitted one, the others in between left alone. moz-phab's start is exclusive (git's start..end):
+// the first commit's parent, or reorg leaves it out and abandons its revision.
+export function mozPhabReorgCommand(r: RequestState, stack: StackView, mozPhab = "moz-phab"): string {
   const open = stack.order.filter((pid) => r.patches[pid].review?.status !== "published");
   const sent = open.filter((pid) => r.patches[pid]?.revision !== undefined);
   const range = sent.length && sent.length < stack.order.length ? ` ${r.patches[open[0]].sha.slice(0, 12)}^ ${r.patches[sent.at(-1)!].sha.slice(0, 12)}` : "";
-  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "copied-reorg", request, key }], requestUrl(request))}<textarea hidden id="${id}">cd ${stack.worktree} && git switch ${stack.branch} && ${ctx.mozPhab ?? "moz-phab"} reorg${range}</textarea><button type="button" class="btn small primary" data-copy="${id}">Copy the moz-phab reorg command</button></form>`;
+  return `cd ${stack.worktree} && git switch ${stack.branch} && ${mozPhab} reorg${range}`;
 }
 
-// disabled: why it can't be copied yet, said on the button.
+// The stack of a land ⚑ whose reorg command the page runs (server.ts).
+export function reorgStack(r: RequestState, key: string): StackView | undefined {
+  const n = r.needsUser.find((x) => x.key === key);
+  return n && findStack(r, n);
+}
+
+// What a moz-phab button runs (client.js posts it to /api/mozphab), and its ⧉ copying the command: running it or
+// copying it tells the factory to look for the revisions moz-phab creates (and a reorg's answers its land ⚑).
+// disabled: why it can't run yet, said on the button.
+function mozPhabControl(id: string, label: string, command: string, run: object, disabled?: string): Html {
+  const off = disabled ? html` disabled title="${disabled}"` : null;
+  return html`<span class="mozphab"><textarea hidden id="${id}">${command}</textarea><button type="button" class="btn small primary" data-mozphab="${JSON.stringify(run)}"${off ?? html` title="Runs it here: you see its output and answer its question"`}>${label}</button><button type="button" class="btn small primary icon" data-copy="${id}" data-copy-mozphab="${JSON.stringify(run)}"${off ?? html` title="Copy the command, to run it yourself"`} aria-label="Copy the command">⧉</button></span>`;
+}
+
+function reorgButton(r: RequestState, stack: StackView, key: string, ctx: RenderContext): Html {
+  return mozPhabControl(`mozphab-reorg-${r.id}-${stack.id}`, "moz-phab reorg", mozPhabReorgCommand(r, stack, ctx.mozPhab), { request: r.id, key });
+}
+
 function mozPhabButton(request: string, stack: StackView, disabled: string | undefined, ctx: RenderContext, single?: string): Html {
   const id = `mozphab-${request}-${stack.id}${single ? `-${single.slice(0, 12)}` : ""}`;
-  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "copied-submit", request, stack: stack.id }], requestUrl(request))}<textarea hidden id="${id}">${mozPhabCommand(stack, ctx.mozPhab, single)}</textarea><button type="button" class="btn small primary" data-copy="${id}"${
-    disabled ? html` disabled title="${disabled}"` : null
-  }>Copy the moz-phab command</button></form>`;
+  return mozPhabControl(id, single ? "moz-phab --single" : "moz-phab submit", mozPhabCommand(stack, ctx.mozPhab, single), { request, stack: stack.id, ...(single ? { single } : {}) }, disabled);
 }
 
 // A planned command in plain words.

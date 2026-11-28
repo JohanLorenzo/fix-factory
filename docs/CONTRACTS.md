@@ -119,6 +119,7 @@ worth keeping is outside it.
 | A patch's test plan | `test-plan` events (the text the page shows); its writer's inputs in `requests/<id>/data/test-plan-<patch>-investigation.json` and `-pushes.json`; the plan you set on Phabricator in `requests/<id>/data/test-plan-<patch>-<command>.txt`. Test-plan agents run in the request's directory, never in a worktree |
 | Interdiffs, review comments, the stack's edits and orders | `requests/<id>/data/` (`interdiff-<patch>-<job>.diff`, `review-comments-<patch>-<job>.json`, `edits-<stack>-…`, `order-<stack>-…`); reply drafts are `reply-draft` events |
 | CI and try logs, profiles | `cache/artifacts/<taskId>/` |
+| A moz-phab run from the page | `mozphab/<job>/` while it runs (`run.json`, `in`, `out`, `exit`); then job `<job>`: `jobs/<job>/out.log`, moz-phab's profile in `jobs/<job>/mach-profile-1.json` |
 | Agent transcripts | `~/.claude/projects/<the job's real cwd, / as ->/<session>.jsonl` (an item's worktree: the slot it had when the session began); `claude --resume` finds a session from any directory |
 
 ## Worktrees

@@ -3735,6 +3735,23 @@ describe("8. submit", () => {
     assert.ok(!sc.settle().some((k) => k.startsWith("import-submit:")), "the same twice: moz-phab is done");
   });
 
+  it("reads the branch for revisions right away once the page's moz-phab run ended well, once", () => {
+    const sc = submitting();
+    sc.complete("reviewers:root", { output: { files: [], suggestions: [{ name: "smaug", source: "mots" }] } });
+    const [check] = sc.settle();
+    sc.complete(check, { output: { ok: true, failures: [] } });
+    sc.add({ type: "submit-copied", request: ID, stack: "root" });
+    sc.now += 1000;
+    const job = "j-mozphab";
+    sc.add({ type: "job-started", request: ID, job, kind: "script", name: "moz-phab submit", pid: 0, pidStartTime: 0, cmd: [], cwd: "/wt", codeVersion: "t", purpose: { key: `mozphab:${job}`, what: "mozphab", stack: "root" } } as EventInput);
+    sc.add({ type: "job-finished", request: ID, job, exitCode: 0, durationMs: 1000 });
+    assert.ok(sc.settle().includes(`import-submit:root:ran-${job}`), "not waiting for the next read");
+    const read = [{ ...imported(sha("e"), "Bug 22 - Fix test_b, r=smaug.", [], 22)[0], revision: 100 }, ...imported(sha("f"), "Bug 999 - Fix a, r=smaug.", [], 999)];
+    sc.complete(`import-submit:root:ran-${job}`, { output: read });
+    sc.now += 2 * 60_000;
+    assert.ok(!sc.settle().some((k) => k.startsWith("import-submit:")), "moz-phab is done with the branch: one read is enough");
+  });
+
   it("checks the stack, asks you to submit, and notices the Differential Revision trailers", () => {
     const sc = submitting();
     assert.equal(sc.state().step, "submit");

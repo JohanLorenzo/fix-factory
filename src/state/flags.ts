@@ -48,6 +48,8 @@ export function unreachable(error: string | undefined): boolean {
 // You can retry any job but a push that may have been made: a refused one only while its push isn't made,
 // declined, or being (or already) pushed by another job.
 export function canRetry(r: RequestState, job: Pick<JobView, "job" | "name" | "purpose" | "error">): boolean {
+  // A moz-phab run of the page's has no plan to start again: you run it again from its button.
+  if (job.purpose?.what === "mozphab") return false;
   if (!isPushJob(job)) return true;
   if (job.error?.startsWith(COMMITS_CHANGED) !== true) return false;
   const id = job.purpose?.push;

@@ -826,9 +826,9 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.ok(h.includes(cmd({ cmd: "set-bug", request: "r-20261008-permissions", patch: "meta" })));
     assert.match(h, /<span class="bad">2 patches still say Bug XXXXXXX<\/span>/);
     assert.match(h, /<span class="bad">waits for your review of 3 patches<\/span>/);
-    assert.match(h, /data-copy="mozphab-r-20261008-permissions-[^"]*" disabled title="[^"]*waits for your review of 3 patches[^"]*">Copy the moz-phab command<\/button>/, "not before you approved them");
+    assert.match(h, /data-mozphab="[^"]*" disabled title="[^"]*waits for your review of 3 patches[^"]*">moz-phab submit<\/button><button [^>]*data-copy="mozphab-r-20261008-permissions-[^"]*"[^>]* disabled/, "not before you approved them");
     const r = approvedAll(get("r-20261008-permissions"));
-    assert.match(renderRequest(r, ctx, true).value, /data-copy="mozphab-r-20261008-permissions-[^"]*">Copy the moz-phab command<\/button>/, "the other checks inform, you decide");
+    assert.match(renderRequest(r, ctx, true).value, /data-mozphab="[^"]*" title="Runs it here[^"]*">moz-phab submit<\/button>/, "the other checks inform, you decide");
   });
 
   it("asks for your review of each patch before submitting, and says which are ready", () => {
@@ -895,8 +895,8 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.doesNotMatch(h, /class="bad"/);
     assert.match(h, /Review patches ↗/);
     assert.match(h, /<textarea hidden id="mozphab-r-20261007-focus-focus">cd [^<]+ &amp;&amp; git switch [^<]+ &amp;&amp; moz-phab submit<\/textarea>/);
-    assert.match(h, /data-copy="mozphab-r-20261007-focus-focus">Copy the moz-phab command<\/button>/);
-    assert.ok(h.includes(cmd({ cmd: "copied-submit", request: "r-20261007-focus", stack: "focus" })), "copying it tells the factory to look for the revisions");
+    assert.ok(h.includes(`data-mozphab="${cmd({ request: "r-20261007-focus", stack: "focus" })}" title="Runs it here: you see its output and answer its question">moz-phab submit</button>`), "it runs here");
+    assert.ok(h.includes(`data-copy="mozphab-r-20261007-focus-focus" data-copy-mozphab="${cmd({ request: "r-20261007-focus", stack: "focus" })}"`), "or you copy it, which tells the factory to look for the revisions");
     assert.doesNotMatch(h, /run-moz-phab/);
   });
 
@@ -996,7 +996,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(rowOf(h, "patch-p-focus")!, /<span class="st resubmit"/);
     assert.match(rowOf(h, "patch-p-focus")!, /moz-phab submit --single p-focus00000<\/textarea>/, "only that patch, by its commit");
     // Never approved in stack-viewer, and changed since it was submitted: you review its interdiff, here.
-    assert.match(rowOf(h, "patch-p-focus")!, /data-copy="mozphab-[^"]*">Copy the moz-phab command/, "not disabled");
+    assert.match(rowOf(h, "patch-p-focus")!, /">moz-phab --single<\/button>/, "not disabled");
     assert.doesNotMatch(rowOf(h, "patch-p-focus")!, /needs your review|Review it ↗/);
     // Checking Phabricator now and dropping it: in its ⋯ menu.
     assert.match(rowOf(h, "patch-p-focus")!, /<span class="onhover">[^]*?<details class="menu"><summary class="btn small" title="More">⋯<\/summary><div class="menu-items">[^]*?Check Phabricator now/);
@@ -1186,12 +1186,12 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(h, /Stack reordered: 1 landable patch moved to the bottom/);
     assert.match(h, /data-key="land:mouse-button"/);
     assert.doesNotMatch(h, /data-key="land:mouse-button">(?:(?!<\/div>)[^])*copyflag/, "⧉ only on what went wrong");
-    assert.ok(h.includes(cmd({ cmd: "copied-reorg", request: "r-20261001-mouse-button", key: "land:mouse-button" })), "copying it answers the ⚑");
-    assert.match(h, /<textarea hidden id="mozphab-reorg-r-20261001-mouse-button-mouse-button">cd \/build\/worktrees\/mouse-button && git switch ff\/mouse-button && moz-phab reorg<\/textarea>/);
-    assert.match(h, /data-copy="mozphab-reorg-r-20261001-mouse-button-mouse-button">Copy the moz-phab reorg command</);
+    assert.ok(h.includes(`data-mozphab="${cmd({ request: "r-20261001-mouse-button", key: "land:mouse-button" })}"`), "running it (or copying it) answers the ⚑");
+    assert.match(h, /<textarea hidden id="mozphab-reorg-r-20261001-mouse-button-mouse-button">cd \/build\/worktrees\/mouse-button &amp;&amp; git switch ff\/mouse-button &amp;&amp; moz-phab reorg<\/textarea>/);
+    assert.match(h, />moz-phab reorg<\/button><button [^>]*data-copy="mozphab-reorg-r-20261001-mouse-button-mouse-button"/);
     // Your moz-phab, from the config (a fork, an alias).
     const mine = renderRequest(source.getRequest("r-20261001-mouse-button")!, { ...ctx, mozPhab: "my-phab" }, true).value;
-    assert.match(mine, /git switch ff\/mouse-button && my-phab reorg<\/textarea>/);
+    assert.match(mine, /git switch ff\/mouse-button &amp;&amp; my-phab reorg<\/textarea>/);
     const focus = renderRequest(source.getRequest("r-20261007-focus")!, { ...ctx, mozPhab: "my-phab" }, true).value;
     assert.match(focus, /&amp;&amp; my-phab submit<\/textarea>/);
   });
@@ -1615,6 +1615,15 @@ describe("a group's jobs", () => {
     run.agentMessages = [{ msg: "c1", item: "i-spinner", job: "j-a2", session: run.jobs["j-a2"].sessionId!, text: "Also check macOS.", t: "2026-10-15T08:00:00.000Z" }];
     const sent = rowOf(renderRequest(run, ctx, true).value, "item-i-spinner");
     assert.match(sent, /<div class="talk"><ul class="sent"><li><span class="sub">you, <span data-since="2026-10-15T08:00:00.000Z"><\/span> ago:<\/span> Also check macOS\. <span class="sub">· it gets it after its current command<\/span><\/li><\/ul><form/);
+  });
+
+  it("lists its patch's moz-phab runs, which went fine, with moz-phab's profile of each", () => {
+    const sent = structuredClone(r);
+    sent.jobs["j-mp"] = { ...base, job: "j-mp", item: "i-spinner", kind: "script", name: "moz-phab submit --single", endedAt: "2026-10-15T05:00:00.000Z", exitCode: 0, costUsd: undefined, model: undefined, sessionId: undefined, machProfiles: 1, purpose: { key: "mozphab:j-mp", what: "mozphab", stack: "s" } };
+    sent.items["i-spinner"].jobs.push("j-mp");
+    const row = rowOf(renderRequest(sent, ctx, true).value, "item-i-spinner");
+    assert.match(row, /<summary>3 agent runs in 2 sessions, 2 other jobs · /);
+    assert.match(row, /moz-phab submit --single<\/a>[^]*?title="moz-phab&#39;s profile of it, in the Firefox Profiler">profile<\/a>/);
   });
 
   it("counts sessions when agents were resumed, and offers a box to talk to the latest author session's latest run only", () => {
