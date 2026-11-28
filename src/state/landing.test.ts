@@ -16,6 +16,13 @@ test("Phabricator's own applications (Herald) aren't reviewers", () => {
   assert.equal(isReviewComment(p, { id: 2, author: "emilio", text: "why?", done: false }), true);
 });
 
+test("reviewhelper-bot's inline findings are to answer, not its summary nor other bots' comments", () => {
+  const p = { id: "p", review: { status: "needs-review", author: "florian", reviewers: [], comments: [] } } as unknown as PatchView;
+  assert.equal(isReviewComment(p, { id: 1, author: "reviewhelper-bot", file: "a.js", line: 3, text: "nit: rename", done: false }), true);
+  assert.equal(isReviewComment(p, { id: 2, author: "reviewhelper-bot", text: "The approach looks sound. **Findings:** 1 nit", done: false }), false);
+  assert.equal(isReviewComment(p, { id: 3, author: "reviewbot", file: "a.js", line: 3, text: "1 defect found by eslint", done: false }), false);
+});
+
 test("a revision back in needs-review isn't accepted, though its reviewers' accepts of an earlier diff remain", () => {
   const p = { id: "p", review: { status: "needs-review", reviewers: [{ name: "#tabbrowser-reviewers", status: "accepted" }, { name: "sthompson", status: "accepted" }], comments: [] } } as unknown as PatchView;
   assert.equal(landingState({ jobs: {}, backouts: {} } as unknown as RequestState, p).accepted, false);
