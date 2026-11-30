@@ -2281,7 +2281,11 @@ class Planner {
     const inv = investigation && this.rep<InvestigateReport>(investigation);
     const unreproduced = inv !== undefined && (inv.state === "not reproduced" || inv.reproduction?.reproduced === false);
     const reviews = patches.filter((p) => !this.acceptedPatch(item.id, author, p.id, phabCode.get(p.id))).map((p) => {
-      const comments = (this.s.patches[p.id]?.review?.comments ?? []).filter((c) => answered.includes(c.id));
+      // Every reviewer comment on its revision, those this run answers marked: what reviewers asked for (a try/catch,
+      // a check) is the module's call, not a finding to send back.
+      const pv = this.s.patches[p.id];
+      const comments = (pv?.review?.comments ?? []).filter((c) => isReviewComment(pv!, c) && c.kind !== "none").map((c) => ({ ...c, ...(answered.includes(c.id) ? { answeredByThisRun: true } : {}) }));
+      const answering = comments.some((c) => c.answeredByThisRun);
       const file = dataPath(this.config, this.s.id, `review-comments-${p.id}-${author.job}.json`);
       // You took its fix without a reproduction: the missing reproduction is your call, not a finding. Otherwise this
       // review decides whether a fix nobody reproduced is worth landing.
@@ -2290,7 +2294,7 @@ class Planner {
         : unreproduced
           ? " Nobody reproduced the failure, locally or on try: the missing reproduction isn't a finding on its own. Judge whether the evidence (logs, minidumps, profiles, the code) shows the mechanism this fix addresses, so that it's worth landing as it is: if it is, review it as usual (its test plan will say it wasn't reproduced); if it isn't (a guess, or a change that can't help with what was seen), verdict `drop` with why in `dropReason`."
           : "";
-      const vars = { sha: p.sha, worktree: cwd, report: reportPath(this.config, this.s.id, author.job), comments: `${comments.length ? ` It answers the review comments in ${file}: check each one is really dealt with as its reviewer asked, in the code or in a reply in the report; a change the report claims but the diff doesn't make is a must-fix.` : ""}${taken}` };
+      const vars = { sha: p.sha, worktree: cwd, report: reportPath(this.config, this.s.id, author.job), comments: `${comments.length ? ` Its revision's reviewers' comments on Phabricator are in ${file}: what they asked for is what the module's reviewers want, so never report it, or anything undoing it, as a finding.${answering ? " This run answers those with `answeredByThisRun`: check each one is really dealt with as its reviewer asked, in the code or in a reply in the report; a change the report claims but the diff doesn't make is a must-fix." : ""}` : ""}${taken}` };
       return this.wantAgent(`review:${p.id}:${author.job}`, "review", "review-patch", vars, {
         cwd,
         priority,

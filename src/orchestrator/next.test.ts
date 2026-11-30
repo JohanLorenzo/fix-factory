@@ -5597,10 +5597,10 @@ describe("9. review comments", () => {
     sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
     sc.settle();
     assert.equal(sc.plan(`review:p-test-a:${job}`).priority, 0);
-    // Reviewed against the comments it answers.
+    // Reviewed against the comments it answers (its reviewers', not yours).
     const reviewPlan = sc.plan(`review:p-test-a:${job}`);
-    assert.match(String(reviewPlan.agent?.vars?.comments ?? ""), /It answers the review comments in .*: check each one is really dealt with/);
-    assert.deepEqual(JSON.parse(reviewPlan.files![0].content).map((c: { id: number }) => c.id), [7]);
+    assert.match(String(reviewPlan.agent?.vars?.comments ?? ""), /never report it, or anything undoing it, as a finding\. This run answers those with `answeredByThisRun`: check each one is really dealt with/);
+    assert.deepEqual(JSON.parse(reviewPlan.files![0].content).map((c: { id: number; answeredByThisRun?: boolean }) => [c.id, c.answeredByThisRun]), [[7, true]]);
     sc.complete(`review:p-test-a:${job}`, { report: ok });
     // Copying the moz-phab command since doesn't change what the reviewer saw.
     sc.now += 60_000;
@@ -5649,6 +5649,26 @@ describe("9. review comments", () => {
     assert.ok(sc.open().includes(n.key), "a change to send");
     pollWith(new Date(sc.now).toISOString());
     assert.ok(!sc.open().includes(n.key), "resubmitted");
+  });
+
+  it("a later run's critical review still sees what the revision's reviewers asked for, so it doesn't ask to undo it", () => {
+    const sc = inReview();
+    const comment = { id: 7, author: "smaug", file: "a/test_a.js", line: 3, length: 1, text: "Add a try/catch here", done: true };
+    sc.complete("poll:0", { output: polled("needs-revision", [comment], "blocking") });
+    sc.settle();
+    command(sc, { cmd: "continue", item: "i-test-a", text: "Return the value too." });
+    const run = sc.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-a:continue:"))!;
+    const job = sc.complete(run.purpose.key, { report: fixed([sha("7")]) });
+    sc.settle();
+    sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101 })) });
+    sc.settle();
+    sc.complete(`msg:p-test-a:${sha("7")}`, { output: "m" });
+    sc.settle();
+    sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
+    sc.settle();
+    const plan = sc.plan(`review:p-test-a:${job}`);
+    assert.match(String(plan.agent?.vars?.comments ?? ""), /reviewers' comments on Phabricator are in .*never report it, or anything undoing it, as a finding\.$/);
+    assert.deepEqual(JSON.parse(plan.files![0].content).map((c: { id: number; answeredByThisRun?: boolean }) => [c.id, c.answeredByThisRun]), [[7, undefined]]);
   });
 
 it("an addressed commit that conflicts on today's central goes to resolve-conflict, then gets its Differential Revision line back", () => {
