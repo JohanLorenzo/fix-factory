@@ -198,6 +198,11 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "agent-message":
           s.agentMessages.push({ msg: e.msg, item: e.item, job: e.job, session: e.session, text: e.text, t: e.t });
           break;
+        case "author-told": {
+          const item = s.items[e.item];
+          if (item) item.told = [...(item.told ?? []), { text: e.text, key: e.key, t: e.t }];
+          break;
+        }
         case "agent-message-delivered": {
           const m = s.agentMessages.find((x) => x.msg === e.msg);
           if (m) m.delivered = e.at;

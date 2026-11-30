@@ -94,6 +94,7 @@ export function partEvents(events: Event[], s: RequestState, items: ItemId[], to
       case "item-group":
       case "item-removed":
       case "agent-message":
+      case "author-told":
         return own.has(e.item);
       case "job-started":
       case "job-finished":

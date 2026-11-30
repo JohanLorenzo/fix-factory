@@ -225,6 +225,7 @@ export type Event =
   | (EventBase & { type: "poll-requested" })
   | (EventBase & { type: "item-group"; item: ItemId; group: FailureGroup }) // its group, corrected
   | (EventBase & { type: "agent-message"; item: ItemId; job: JobId; session: string; msg: string; text: string }) // your message to a running agent, in its session's inbox (msg: the command's id)
+  | (EventBase & { type: "author-told"; item: ItemId; text: string; key: string }) // your words to an item's author (a message, a fresh start's instructions), as you wrote them; key: the run they went to
   | (EventBase & { type: "agent-message-delivered"; msg: string; at: Iso }) // the agent got it, after a tool call
   | (EventBase & { type: "item-removed"; item: ItemId; reason: string }) // one the factory made by mistake (a duplicate), never worked on: gone
   | (EventBase & { type: "try-progress"; push: PushId; done: number; total: number; failures: number; tests?: { done: number; total: number } })
@@ -414,6 +415,7 @@ export interface ItemView {
   latestPatchIds?: PatchId[]; // its latest imported run's
   redoneBecause?: string; // what you said redoing it (redo-step), for what its next runs plan
   investigation?: InvestigateReport; // the latest investigate-and-fix report: cause, evidence, reproduction
+  told?: { text: string; key: string; t: Iso }[]; // your words to its author, oldest first: its patches' critical reviews read them
 }
 
 export interface PatchView {

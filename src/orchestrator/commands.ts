@@ -114,6 +114,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     if (running && running.end === undefined && running.sessionId) {
       ev({ type: "agent-message", item, job: running.job, session: running.sessionId, msg: c.id, text });
       effects.push({ type: "inbox", session: running.sessionId, message: { id: c.id, text, t: c.t } });
+      answeredBy = running.purpose.key;
       return [true, undefined];
     }
     const error = resume(item, "continue", `A message from the user:\n${text}\n\nDo what it says, amending your commit if your fix changes, then end with the JSON report again. If you think it is wrong, don't do it: leave your commits as they are and say why in \`disagreement\`.${draftsNote(s!, item)}`);
@@ -657,9 +658,12 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true);
       break;
     }
-    case "continue":
-      done(...tell(c.item, c.text));
+    case "continue": {
+      const [ok, error] = tell(c.item, c.text);
+      if (ok) ev({ type: "author-told", item: c.item, text: c.text, key: answeredBy });
+      done(ok, error);
       break;
+    }
     // Its author is told the number, to reference it where it said it would.
     case "follow-up-bug": {
       const n = s.needsUser.find((x) => x.key === c.key && x.item === c.item);
@@ -745,6 +749,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
         break;
       }
       const key = `author:${c.item}${itemEpochOf(view, c.item)}:start:${c.id}`;
+      ev({ type: "author-told", item: c.item, text: c.prompt, key });
       // A fresh start answers the ⚑s its failed or stopped runs raised.
       clearItemFlags(c.item);
       // Its worktree went to another item meanwhile: it comes back first, then the session starts (next.ts).
