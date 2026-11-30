@@ -1272,13 +1272,13 @@ function reviewBox(r: RequestState, p: PatchView, interdiff: string | undefined)
     shown.length ? html`<h4 class="part">Review comments</h4>` : null
   }${shown.map((c) => {
     const draft = drafts.get(c.id);
-    return html`<div class="thread" data-comment="${c.id}"><div class="comment"><b>${c.author}</b>${c.file ? html` <span class="sub mono">${c.file}${c.line ? `:${c.line}` : ""}</span>` : null}${c.kind ? html` <span class="sub">(${c.kind})</span>` : null}${md(c.text)}${
+    const open = revision ? html`<a class="btn small" href="${phabUrl(revision, c.id)}" target="_blank" rel="noopener" title="D${revision}#inline-${c.id}">Open comment ↗</a>` : null;
+    // Without a reply to copy (handled in the code), the comment's own header has the link: marking it done is there.
+    return html`<div class="thread" data-comment="${c.id}"><div class="comment"><b>${c.author}</b>${c.file ? html` <span class="sub mono">${c.file}${c.line ? `:${c.line}` : ""}</span>` : null}${c.kind ? html` <span class="sub">(${c.kind})</span>` : null}${draft === undefined ? html` ${open}` : null}${md(c.text)}${
       c.suggestion ? html`<pre class="diff">${c.suggestion}</pre>` : null
     }</div>${c.author === p.review?.author ? null : answer(c.id)}${
       draft !== undefined
-        ? html`<div class="draftreply"><div class="parthead"><b>Draft reply</b>${copyButton(`reply-${p.id}-${c.id}`, "Copy reply", true, REPLY_PREFIX)}${
-            revision ? html`<a class="btn small" href="${phabUrl(revision, c.id)}" target="_blank" rel="noopener" title="D${revision}#inline-${c.id}">Open comment ↗</a>` : null
-          }</div><textarea rows="${replyRows(draft)}" id="reply-${p.id}-${c.id}">${draft}</textarea></div>`
+        ? html`<div class="draftreply"><div class="parthead"><b>Draft reply</b>${copyButton(`reply-${p.id}-${c.id}`, "Copy reply", true, REPLY_PREFIX)}${open}</div><textarea rows="${replyRows(draft)}" id="reply-${p.id}-${c.id}">${draft}</textarea></div>`
         : null
     }</div>`;
   })}`;

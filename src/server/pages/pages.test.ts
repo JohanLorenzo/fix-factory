@@ -926,6 +926,8 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(row, /And this\?<\/p><\/div><\/div><div class="answer sub">not answered yet<\/div>/);
     // Where that code is: not in the stack yet (its import, review and rewrite still to come)…
     assert.match(row, /Rename it<\/p><\/div><\/div><div class="answer sub" title="Renamed it, answered the rest.">handled in the code, not in the stack yet<\/div>/);
+    // With no reply to copy, its own header opens it on Phabricator (to mark it done there).
+    assert.match(row, /data-comment="9"><div class="comment"><b>[^<]*<\/b>.*?<a class="btn small" href="[^"]*#inline-9"[^>]*>Open comment ↗<\/a><div class="md"><p>Rename it/);
     const answer = (rr: typeof r, c: typeof ctx = ctx) => /Rename it<\/p><\/div><\/div><div class="answer[^"]*" title="[^"]*">([^<]*)<\/div>/.exec(rowOf(renderRequest(rr, c, true).value, "patch-p-focus"))![1];
     // …in the interdiff shown above…
     const shown = structuredClone(r);
