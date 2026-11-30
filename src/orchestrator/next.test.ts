@@ -5599,9 +5599,9 @@ describe("9. review comments", () => {
     assert.equal(sc.plan(`review:p-test-a:${job}`).priority, 0);
     // Reviewed against the comments it answers (its reviewers', not yours).
     const reviewPlan = sc.plan(`review:p-test-a:${job}`);
-    assert.match(String(reviewPlan.agent?.vars?.comments ?? ""), /never report it, or anything undoing it, as a finding\. This run answers the reviewers' comments with `answeredByThisRun`: check each one is really dealt with/);
+    assert.match(String(reviewPlan.agent?.vars?.comments ?? ""), /`answeredByThisRun`: those the run under review answers.*A reviewer comment the patch neither deals with as its reviewer asked nor answers .* is a must-fix/);
     const asked = JSON.parse(reviewPlan.files![0].content);
-    assert.deepEqual(asked.reviewers.map((c: { id: number; answeredByThisRun?: boolean }) => [c.id, c.answeredByThisRun]), [[7, true]]);
+    assert.deepEqual(asked.reviewers.map((c: { id: number; reply?: string; answeredByThisRun?: boolean }) => [c.id, c.reply, c.answeredByThisRun]), [[7, "waitForCondition hides the race.", true]], "its reply with it, yours not a reviewer's");
     assert.deepEqual(asked.user, []);
     sc.complete(`review:p-test-a:${job}`, { report: ok });
     // Copying the moz-phab command since doesn't change what the reviewer saw.
@@ -5669,7 +5669,7 @@ describe("9. review comments", () => {
     sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
     sc.settle();
     const plan = sc.plan(`review:p-test-a:${job}`);
-    assert.match(String(plan.agent?.vars?.comments ?? ""), /`user`, the user's comments on it and messages to its author .*never report it, or anything undoing it, as a finding\.$/);
+    assert.match(String(plan.agent?.vars?.comments ?? ""), /`user`, the user's comments on it and messages to its author, oldest first\. What the patch does because one of them asked for it and its author agreed stands: report it, or ask to undo it, only if it breaks something/);
     const asked = JSON.parse(plan.files![0].content);
     assert.deepEqual(asked.reviewers.map((c: { id: number; answeredByThisRun?: boolean }) => [c.id, c.answeredByThisRun]), [[7, undefined]]);
     assert.deepEqual(asked.user.map((m: { message: string }) => m.message), ["Return the value too."]);

@@ -32,6 +32,7 @@ import type {
   BugDraft,
   FactoryConfig,
   FailureGroup,
+  InlineComment,
   InvestigateReport,
   ItemId,
   ItemState,
@@ -2281,11 +2282,16 @@ class Planner {
     const inv = investigation && this.rep<InvestigateReport>(investigation);
     const unreproduced = inv !== undefined && (inv.state === "not reproduced" || inv.reproduction?.reproduced === false);
     const reviews = patches.filter((p) => !this.acceptedPatch(item.id, author, p.id, phabCode.get(p.id))).map((p) => {
-      // Every reviewer comment on its revision, those this run answers marked, and what you told its author: what
-      // reviewers or you asked for (a try/catch, a check) is theirs to decide, not a finding to send back.
+      // Every reviewer comment on its revision with its author's reply (drafted, or posted on its line after it), those
+      // this run answers marked, and what you told its author: what the patch does because one asked for it (a
+      // try/catch, a check) stands unless it breaks something, and a comment nobody dealt with is a finding.
       const pv = this.s.patches[p.id];
-      const comments = (pv?.review?.comments ?? []).filter((c) => isReviewComment(pv!, c) && c.kind !== "none").map((c) => ({ ...c, ...(answered.includes(c.id) ? { answeredByThisRun: true } : {}) }));
-      const answering = comments.some((c) => c.answeredByThisRun);
+      const all = pv?.review?.comments ?? [];
+      const replyTo = (c: InlineComment) => pv!.replyDrafts.find((d) => d.commentId === c.id)?.text ?? all.findLast((x) => x.author === pv!.review?.author && x.id > c.id && x.file === c.file && x.line === c.line)?.text;
+      const comments = all.filter((c) => isReviewComment(pv!, c) && c.kind !== "none").map((c) => {
+        const reply = replyTo(c);
+        return { ...c, ...(reply !== undefined ? { reply } : {}), ...(answered.includes(c.id) ? { answeredByThisRun: true } : {}) };
+      });
       const runs = new Set(this.authorJobs(item.id).map((j) => j.purpose.key));
       const user = [
         ...(pv?.yourComments ?? []).map((c) => ({ comment: c.text, ...(c.quote ? { on: c.quote } : {}), t: c.t })),
@@ -2300,7 +2306,7 @@ class Planner {
           ? " Nobody reproduced the failure, locally or on try: the missing reproduction isn't a finding on its own. Judge whether the evidence (logs, minidumps, profiles, the code) shows the mechanism this fix addresses, so that it's worth landing as it is: if it is, review it as usual (its test plan will say it wasn't reproduced); if it isn't (a guess, or a change that can't help with what was seen), verdict `drop` with why in `dropReason`."
           : "";
       const asked = comments.length + user.length > 0;
-      const vars = { sha: p.sha, worktree: cwd, report: reportPath(this.config, this.s.id, author.job), comments: `${asked ? ` What was asked of this patch is in ${file}: \`reviewers\`, its revision's reviewers' comments on Phabricator; \`user\`, the user's comments on it and messages to its author (oldest first). What they asked for is theirs to decide: never report it, or anything undoing it, as a finding.${answering ? " This run answers the reviewers' comments with `answeredByThisRun`: check each one is really dealt with as its reviewer asked, in the code or in a reply in the report; a change the report claims but the diff doesn't make is a must-fix." : ""}` : ""}${taken}` };
+      const vars = { sha: p.sha, worktree: cwd, report: reportPath(this.config, this.s.id, author.job), comments: `${asked ? ` What was asked of this patch is in ${file}: \`reviewers\`, its revision's reviewers' comments on Phabricator, each with its author's \`reply\` if any (\`answeredByThisRun\`: those the run under review answers); \`user\`, the user's comments on it and messages to its author, oldest first. What the patch does because one of them asked for it and its author agreed stands: report it, or ask to undo it, only if it breaks something, naming the request and what breaks. A reviewer comment the patch neither deals with as its reviewer asked nor answers (\`done\`, its \`reply\`, or a reply in the author's report) is a must-fix, and so is a change a reply or the report claims but the diff doesn't make.` : ""}${taken}` };
       return this.wantAgent(`review:${p.id}:${author.job}`, "review", "review-patch", vars, {
         cwd,
         priority,
