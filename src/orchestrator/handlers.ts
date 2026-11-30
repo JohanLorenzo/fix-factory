@@ -420,6 +420,14 @@ const YOUR_MESSAGES = ["continue", "comment", "stack comments"];
 function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(type: T, fields: Fields<T>) => void): void {
   const { job } = input;
   const item = job.item!;
+  // Draft replies it wrote or changed, whatever its state (blocked, a reply asking the reviewer which way to go): on the
+  // patch whose revision has that comment.
+  const replyDrafts = (replies: { commentId: number; text: string }[] | undefined, patch?: PatchId) => {
+    for (const reply of replies ?? []) {
+      const p = patch ?? Object.values(input.state.patches).find((x) => x.item === item && x.review?.comments.some((c) => c.id === reply.commentId))?.id;
+      if (p) ev("reply-draft", { patch: p, commentId: reply.commentId, text: reply.text.slice(0, 2500) });
+    }
+  };
   const blocked = (summary: string, action = "The author is blocked") => {
     ev("item-state", { item, state: "blocked", detail: summary.slice(0, 300) });
     ev("needs-user", { key: `failed:${job.job}`, action, detail: summary.slice(0, 500), job: job.job, item });
@@ -463,6 +471,7 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
         throw new InvalidReport(`Your first commit is on Bug ${first.bug}: the commits of this fix share it. Put \`Bug ${first.bug}\` in the message of every commit of yours that says Bug XXXXXXX and drop their bugDrafts; or, for commits that are a fix of their own (you were asked for them in a new bug, or they fix another issue), say why in their draft's \`separateBecause\`. Then end with the JSON report again.`);
       }
       // Its worktree moves onto a tree with that build compiled (next.ts, switchBuild), then it's resumed.
+      replyDrafts(r.replies);
       if (r.state === "needs a build") {
         if (!r.build) throw new InvalidReport(`State "needs a build" says which build in \`build\`: "opt" or "debug".`);
         ev("item-state", { item, state: "investigating", detail: `moving to a worktree with a local ${r.build} build` });
@@ -518,11 +527,6 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       }
       const state = reported === "left as-is" && submitted && r.commits.length > 0 ? "waiting for review" : reported;
       ev("item-state", { item, state, detail: r.summary.slice(0, 300), ...(coveredBy ? { coveredBy } : {}) });
-      // Draft replies it changed: on the patch whose revision has that comment.
-      for (const reply of r.replies ?? []) {
-        const p = Object.values(input.state.patches).find((x) => x.item === item && x.review?.comments.some((c) => c.id === reply.commentId));
-        if (p) ev("reply-draft", { patch: p.id, commentId: reply.commentId, text: reply.text.slice(0, 2500) });
-      }
       // Its latest report's question and refusal are the ones that stand: an earlier run's go.
       for (const n of input.state.needsUser) if (n.item === item && n.job !== job.job && (n.key.startsWith("question:") || n.key.startsWith("disagrees:"))) ev("user-done", { key: n.key, byFactory: true });
       // A refusal of what you told it waits for you.
@@ -548,6 +552,7 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
     }
     case "address-review": {
       const r = input.report as AddressReviewReport;
+      replyDrafts(r.replies, job.purpose.patch!);
       if (r.state === "blocked") {
         blocked(r.summary);
         return;
@@ -557,7 +562,6 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       const asked = new Set(job.purpose.comments ?? []);
       const unasked = (r.followUpBugs ?? []).filter((b) => !asked.has(b.commentId));
       if (unasked.length) throw new InvalidReport(`followUpBugs is only for a bug a reviewer's comment asks you to file, by that comment's id (${[...asked].join(", ")}); ${unasked.map((b) => b.commentId).join(", ")} isn't one. Fix what you were asked to fix, then end with the JSON report again.`);
-      for (const reply of r.replies) ev("reply-draft", { patch, commentId: reply.commentId, text: reply.text.slice(0, 2500) });
       (r.followUpBugs ?? []).forEach(({ commentId, ...draft }, i) =>
         ev("needs-user", { key: `follow-up-bug:${job.job}:${i}`, action: "File the follow-up bug the reviewer asked for", detail: `${draft.summary} (${draft.product} :: ${draft.component}), for comment ${commentId}`.slice(0, 500), item, patch, bugDraft: draft }),
       );

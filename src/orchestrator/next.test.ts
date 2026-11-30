@@ -5653,6 +5653,22 @@ describe("9. review comments", () => {
     assert.ok(!sc.open().includes(n.key), "resubmitted");
   });
 
+  it("a blocked author's draft replies (asking its reviewer which way to go) are kept, to post", () => {
+    const sc = inReview();
+    const comment = { id: 7, author: "smaug", file: "a/test_a.js", line: 3, length: 1, text: "Blur inside offsetWidth?", done: false };
+    sc.complete("poll:0", { output: polled("needs-revision", [comment], "blocking") });
+    const [classify] = sc.settle();
+    sc.complete(classify, { report: { comments: [{ id: 7, kind: "question", impliesChange: false }], feedback: [] } });
+    const [address] = sc.settle();
+    sc.complete(address, { report: { state: "blocked", summary: "a design decision", commits: [sha("f")], replies: [{ commentId: 7, text: "Which way?" }], feedback: [] } });
+    assert.deepEqual(sc.state().patches["p-test-a"].replyDrafts, [{ commentId: 7, text: "Which way?" }]);
+    // Resumed by your message, blocked again with a new draft.
+    command(sc, { cmd: "continue", item: "i-test-a", text: "Ask him." });
+    const run = sc.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-a:continue:"))!;
+    sc.complete(run.purpose.key, { report: fixed([sha("f")], { state: "blocked", replies: [{ commentId: 7, text: "Which of these three?" }] }) });
+    assert.deepEqual(sc.state().patches["p-test-a"].replyDrafts, [{ commentId: 7, text: "Which of these three?" }]);
+  });
+
   it("a later run's critical review still sees what the revision's reviewers and you asked for, so it doesn't ask to undo it", () => {
     const sc = inReview();
     const comment = { id: 7, author: "smaug", file: "a/test_a.js", line: 3, length: 1, text: "Add a try/catch here", done: true };
