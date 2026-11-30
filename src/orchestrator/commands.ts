@@ -109,7 +109,8 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
   };
   // Your message to an item's author: its running session is told now, after its current tool call (inbox.ts); else
   // the session is resumed with it.
-  const tell = (item: ItemId, text: string): [boolean, string | undefined] => {
+  // A message the factory writes (not yours: nothing to disagree with) is resumed with its own reason and as it is.
+  const tell = (item: ItemId, text: string, factory?: { reason: string }): [boolean, string | undefined] => {
     const running = authorJobsOf(view!, item).at(-1);
     if (running && running.end === undefined && running.sessionId) {
       ev({ type: "agent-message", item, job: running.job, session: running.sessionId, msg: c.id, text });
@@ -117,7 +118,9 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       answeredBy = running.purpose.key;
       return [true, undefined];
     }
-    const error = resume(item, "continue", `A message from the user:\n${text}\n\nDo what it says, amending your commit if your fix changes, then end with the JSON report again. If you think it is wrong, don't do it: leave your commits as they are and say why in \`disagreement\`.${draftsNote(s!, item)}`);
+    const error = factory
+      ? resume(item, factory.reason, `${text}\n\nThen end with the JSON report again.${draftsNote(s!, item)}`)
+      : resume(item, "continue", `A message from the user:\n${text}\n\nDo what it says, amending your commit if your fix changes, then end with the JSON report again. If you think it is wrong, don't do it: leave your commits as they are and say why in \`disagreement\`.${draftsNote(s!, item)}`);
     if (!error) {
       clearItemFlags(item);
       // Its author's cancelled runs aren't reopened: this run is their answer, and two would resume one session.
@@ -671,7 +674,13 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
         done(false, `${c.key} is no follow-up bug to file`);
         break;
       }
-      const [ok, error] = tell(c.item, `You suggested the follow-up bug “${n.bugDraft.summary}”: it is filed as bug ${c.bug}. Reference it where you said you would (a comment in the code, your reply to the reviewer), and change nothing else.`);
+      // One a reviewer asked for: its reply (and maybe the code) says it's filed. One its author suggested: referenced
+      // only where its patch leaves that issue to it, if anywhere.
+      const asked = s.jobs[c.key.split(":")[1]]?.name === "address-review";
+      const where = asked
+        ? "Reference it where you said you would (your reply to the reviewer, a comment in the code), and change nothing else."
+        : `If your patch leaves that issue for it somewhere (a comment where the code works around it, a reply to a reviewer about it), reference Bug ${c.bug} there; if nowhere, change nothing. Say which in \`summary\`.`;
+      const [ok, error] = tell(c.item, `You suggested the follow-up bug “${n.bugDraft.summary}”: it is filed as bug ${c.bug}. ${where}`, { reason: "follow-up bug" });
       if (ok) ev({ type: "user-done", key: c.key });
       done(ok, error);
       break;

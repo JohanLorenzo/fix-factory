@@ -5522,7 +5522,7 @@ describe("9. review comments", () => {
     assert.ok(!sc.state().needsUser.some((n) => n.key === flag.key));
     // Its author is answering: the number goes to its session.
     const told = sc.state().agentMessages.at(-1)?.text ?? "";
-    assert.match(told, /You suggested the follow-up bug “Other callers leak”: it is filed as bug 2012345\./);
+    assert.match(told, /You suggested the follow-up bug “Other callers leak”: it is filed as bug 2012345\. Reference it where you said you would/);
   });
 
   it("an investigation's follow-up bugs only come with its fix, saying why they're unrelated to the failure", () => {
@@ -5534,6 +5534,18 @@ describe("9. review comments", () => {
     const flag = sc.state().needsUser.find((n) => n.key === `follow-up-bug:${job}:0`)!;
     assert.equal(flag.detail, "Leaky helper (Core :: DOM). Unrelated to this failure: another test's helper");
     assert.equal(flag.bugDraft?.summary, "Leaky helper");
+    // Filed: its author, who never said where it would reference it, is told to only if its patch leaves that issue for it
+    // somewhere, by the factory: an answer that it doesn't isn't disagreeing with you.
+    const two = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(two, "i-test-a");
+    const job2 = two.complete("author:i-test-a:initial", { report: fixed([sha("1")], { followUpBugs }) });
+    command(two, { cmd: "follow-up-bug", item: "i-test-a", key: `follow-up-bug:${job2}:0`, bug: 2099268 });
+    const filed = two.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-a:follow-up-bug:"))!;
+    const message = two.plan(filed.purpose.key).agent?.message ?? "";
+    assert.match(message, /it is filed as bug 2099268\. If your patch leaves that issue for it somewhere .* if nowhere, change nothing\./);
+    assert.doesNotMatch(message, /A message from the user|where you said you would/);
+    two.complete(filed.purpose.key, { report: fixed([sha("1")], { disagreement: "I never said I'd reference it." }) });
+    assert.ok(!two.state().needsUser.some((n) => n.key.startsWith("disagrees:")));
     // A later run of its author, its fix changed, no longer suggests it: the draft goes.
     const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
     assert.ok(plan && plan !== "busy");
