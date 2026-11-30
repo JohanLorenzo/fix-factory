@@ -1193,6 +1193,16 @@ describe("one fixture per step of docs/MVP.md", () => {
   it("10. landing: landable patches and the moz-phab command", () => {
     const h = expanded("r-20261001-mouse-button");
     assert.match(h, /<span class="landable">landable<\/span>/);
+    // At the bottom on Phabricator (above a landed one, or nothing): landed from its Lando page; above a revision not
+    // known to be landable, not.
+    assert.match(h, /<a class="lando" href="https:\/\/lando\.moz\.tools\/D326001\/"[^>]*><span class="landable">landable<\/span><\/a>/);
+    assert.match(readFileSync(resolve(import.meta.dirname, "../style.css"), "utf8"), /\.lando::before \{[^}]*bird_64\.png/);
+    const landed = structuredClone(get("r-20261001-mouse-button"));
+    landed.patches["p-m1"].review!.parent = 326000;
+    assert.match(renderRequest(landed, ctx, true).value, /class="lando"/);
+    const above = structuredClone(get("r-20261001-mouse-button"));
+    above.patches["p-m1"].review!.parent = 325999;
+    assert.doesNotMatch(renderRequest(above, ctx, true).value, /class="lando"/);
     assert.match(h, /Stack reordered: 1 landable patch moved to the bottom/);
     assert.match(h, /data-key="land:mouse-button"/);
     assert.doesNotMatch(h, /data-key="land:mouse-button">(?:(?!<\/div>)[^])*copyflag/, "⧉ only on what went wrong");

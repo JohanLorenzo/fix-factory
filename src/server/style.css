@@ -75,6 +75,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .scroll { overflow-x: auto; }
 .phab { display: inline-flex; vertical-align: -3px; color: var(--text-secondary); margin-right: 4px; }
 .phab svg { width: 16px; height: 16px; }
+.lando { white-space: nowrap; text-decoration: none; }
+.lando:hover .landable { text-decoration: underline; }
+.lando::before { content: ""; display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; background: url("https://storage.googleapis.com/lando-prod-prod-static-files/assets/images/logo/bird_64.png") center / 16px no-repeat; }
 .bug { font-weight: 500; white-space: nowrap; margin-right: 4px; }
 .bug.tofile { color: var(--critical); }
 .bug.tofile::before { content: "⚑ "; }

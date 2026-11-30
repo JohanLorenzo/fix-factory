@@ -31,6 +31,8 @@ import {
   isDraft,
   isDropped,
   isLandable,
+  landoReady,
+  landoUrl,
   jobLabel,
   itemOf,
   needsMetaBug,
@@ -786,7 +788,12 @@ function patchParts(r: RequestState, p: PatchView, ctx: RenderContext) {
     // Where its review stands, whether it can land, what you need to do about it.
     status: [
       // Landable first; its reviewers whenever it's on Phabricator, submitted with the rest or before them.
-      landable ? html`<span class="landable">landable</span>` : null,
+      // Landable from Lando: the word is its link, Lando's icon before it, under the row's Phabricator icon.
+      landable
+        ? landoReady(r, p)
+          ? html`<a class="lando" href="${landoUrl(p.revision!)}" title="Land D${p.revision} (with those under it) in Lando" target="_blank" rel="noopener"><span class="landable">landable</span></a>`
+          : html`<span class="landable">landable</span>`
+        : null,
       p.review ? html`${reviewText(p)}` : null,
       backoutText(r, p),
       approvalText(r, p, ctx),

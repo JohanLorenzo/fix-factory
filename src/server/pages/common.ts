@@ -193,6 +193,25 @@ export function isDraft(r: RequestState, p: PatchView): boolean {
 }
 
 // Closed on Phabricator, or its item landed: one patch of an item lands before the others.
+// Lando lands a revision with those under it on Phabricator: a landable patch whose revisions below are all landable or
+// landed (reorged to the bottom) can land from its Lando page. A parent outside the request: not known to be landable.
+export function landoReady(r: RequestState, p: PatchView): boolean {
+  if (p.revision === undefined || !isLandable(r, p)) return false;
+  const byRev = new Map(Object.values(r.patches).filter((x) => x.revision !== undefined).map((x) => [x.revision, x]));
+  const seen = new Set<string>([p.id]);
+  for (let parent = p.review?.parent; parent !== undefined; ) {
+    const below = byRev.get(parent);
+    if (!below || seen.has(below.id) || !(isLanded(r, below) || isLandable(r, below))) return false;
+    seen.add(below.id);
+    parent = below.review?.parent;
+  }
+  return true;
+}
+
+export function landoUrl(revision: number): string {
+  return `https://lando.moz.tools/D${revision}/`;
+}
+
 export function isLanded(r: RequestState, p: PatchView): boolean {
   return p.review?.status === "published" || itemOf(r, p)?.state === "landed";
 }
