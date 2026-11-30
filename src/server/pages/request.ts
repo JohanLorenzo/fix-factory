@@ -477,12 +477,18 @@ function lastJob(r: RequestState, i: ItemView): { job?: string } {
   return job === undefined ? {} : { job };
 }
 
+// A ⚑ of the item other than filing its bug: what its sentence asks, with its own controls.
+function otherFlag(r: RequestState, i: ItemView | undefined): boolean {
+  return i !== undefined && r.needsUser.some((n) => flagItemOf(r, n) === i.id && actionKind(n, r) !== "file-bug");
+}
+
 function askBlock(r: RequestState, i: ItemView, ctx: RenderContext, patches: PatchView[], withFirst = true): Html | undefined {
   const s = itemSentence(r, i, ctx);
   if (s.cls !== "find" || !s.ask) {
     return undefined;
   }
-  const [first, ...more] = r.needsUser.filter((n) => flagItemOf(r, n) === i.id);
+  // Filing its bug is the ⚑ Bug to file on its row, and its box (as in itemSentence): not asked again here.
+  const [first, ...more] = r.needsUser.filter((n) => flagItemOf(r, n) === i.id && actionKind(n, r) !== "file-bug");
   if (!withFirst && !more.length) {
     return undefined;
   }
@@ -803,7 +809,8 @@ function patchRow(r: RequestState, p: PatchView, ctx: RenderContext): Html {
   const fixes = item ? html`fixes <b>${groupLinks(r, item)}</b>${covered.length ? html` and <b>${join(covered.map((i) => groupLinks(r, i)), ", ")}</b>` : null}` : null;
   const landed = isLanded(r, p);
   // A "file the bug" ⚑'s buttons are the bug box's.
-  const controls = parts.bugBoxShown && r.needsUser.some((n) => n.patch === p.id && actionKind(n, r) === "file-bug") ? null : sentence?.controls;
+  // The bug box stands for the item's controls while its bug is to be filed, unless another ⚑ of it is what its sentence asks.
+  const controls = parts.bugBoxShown && r.needsUser.some((n) => n.patch === p.id && actionKind(n, r) === "file-bug") && !otherFlag(r, item) ? null : sentence?.controls;
   // A group's question is asked once, on the row of its first patch.
   // A blocked group's patch still in its stack counts: that row is the only one it has.
   const stacked = new Set(Object.values(r.stacks).flatMap((st) => st.order));
@@ -873,7 +880,7 @@ function fixRow(r: RequestState, ps: PatchView[], ctx: RenderContext): Html {
         parts[n].status.length ? html`<span class="pstate">${join(parts[n].status, " · ")}</span>` : null
       }${parts[n].flag ? html`<span class="rowflag">${parts[n].flag}</span>` : null}</span>`,
   )}`;
-  const controls = parts.some((x) => x.bugBoxShown) && r.needsUser.some((n) => ps.some((p) => n.patch === p.id) && actionKind(n, r) === "file-bug") ? null : sentence.controls;
+  const controls = parts.some((x) => x.bugBoxShown) && r.needsUser.some((n) => ps.some((p) => n.patch === p.id) && actionKind(n, r) === "file-bug") && !otherFlag(r, item) ? null : sentence.controls;
   return row({
     you: parts.some((x) => x.yours.some((n) => !selfReview(n, r))) || r.needsUser.some((n) => flagItemOf(r, n) === item.id && !selfReview(n, r)),
     anchor: html`id="fix-${item.id}" data-item="${item.id}"`,

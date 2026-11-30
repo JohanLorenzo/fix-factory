@@ -756,6 +756,14 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(row, /<\/div><div class="lines"><span class="state">[^]*?fixes <b>/, "its state under it");
     assert.ok(row.includes(cmd({ cmd: "set-bug", request: "r-20261010-xpcshell-cwd", patch: "p-copydir" })));
     assert.equal((row.match(/name="bugOrText"/g) ?? []).length, 1, "the ⚑'s buttons are the bug box");
+    // Another ⚑ of its item raised first (a follow-up bug its author suggests): asked, with its buttons; filing its bug isn't asked again.
+    const two = structuredClone(source.getRequest("r-20261010-xpcshell-cwd")!);
+    const item = two.patches["p-copydir"].item!;
+    assert.ok(two.needsUser.some((n) => n.key.startsWith("file-bug:p-copydir")));
+    two.needsUser.unshift({ key: "follow-up-bug:j-x:0", action: "File the follow-up bug its author suggests", detail: "Other callers leak", item, bugDraft: { product: "Core", component: "XPCOM", summary: "Other callers leak", description: "d" }, since: two.createdAt });
+    const both = rowOf(renderRequest(two, ctx, true).value, "patch-p-copydir");
+    assert.ok(both.includes(cmd({ cmd: "follow-up-bug", request: "r-20261010-xpcshell-cwd", item, key: "follow-up-bug:j-x:0" })));
+    assert.doesNotMatch(both, /Also: File the bug for/);
 
     const r = structuredClone(source.getRequest("r-20261010-xpcshell-cwd")!);
     r.jobs["j-revise"] = { job: "j-revise", kind: "agent", name: "revise-bug-draft", purpose: { key: "revise-draft:p-copydir:c-1", what: "revise-draft", patch: "p-copydir", reason: "use `backticks`" }, startedAt: "2026-10-15T08:00:00.000Z", endedAt: "2026-10-15T08:00:06.000Z", exitCode: 0, outcome: "Which functions?" } as RequestState["jobs"][string];
