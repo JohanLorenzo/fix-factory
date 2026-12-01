@@ -5168,6 +5168,7 @@ describe("9. a try push of a submitted stack", () => {
     const p = sc.state().patches["p-test-a"];
     // Submitted from an earlier commit of it.
     const past = p.pastShas![0];
+    sc.add({ type: "reply-draft", request: ID, patch: "p-test-a", commentId: 7, text: "Menus don't follow their anchor." });
     sc.add({ type: "needs-user", request: ID, key: "resubmit:root:jx", action: "Post 1 reply, then resubmit D101", detail: "", stack: "root", patch: "p-test-a" });
     sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...p.review!, diff: { id: 1, commit: past, created: "2026-01-01T00:00:00.000Z" } });
     const inter = sc.settle().find((k) => k.startsWith("interdiff:p-test-a:phab-"))!;
@@ -5175,13 +5176,19 @@ describe("9. a try push of a submitted stack", () => {
     sc.settle();
     assert.ok(!sc.open().includes("resubmit:root:jx"));
     assert.equal(sc.state().needsUser.find((n) => n.key === "reply:resubmit:root:jx")?.action, "Post 1 reply on D101");
+    // Once Phabricator has your reply, it goes.
+    const review = sc.state().patches["p-test-a"].review!;
+    sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...review, comments: [...review.comments, { id: 9, author: "florian", text: "Menus don't follow their anchor.", done: false }] });
+    sc.settle();
+    assert.ok(!sc.open().includes("reply:resubmit:root:jx"));
   });
 
   it("an answer that leaves a patch at the commit Phabricator has asks for no resubmit, only to post its replies", () => {
     const run = (action: string) => {
       const sc = inReview();
-      sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+      sc.complete("poll:0", { output: polled("needs-review", [{ id: 7, author: "emilio", text: "Why not CheckForAnchorChange?", done: false, length: 0 }], "pending") });
       const p = sc.state().patches["p-test-a"];
+      if (action.startsWith("Post ")) sc.add({ type: "reply-draft", request: ID, patch: "p-test-a", commentId: 7, text: "Menus don't follow their anchor." });
       sc.add({ type: "needs-user", request: ID, key: "resubmit:root:jx", action, detail: "", stack: "root", patch: "p-test-a" });
       sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...p.review!, diff: { id: 1, commit: p.sha, created: "2026-01-01T00:00:00.000Z" } });
       assert.ok(!sc.settle().some((k) => k.startsWith("interdiff:p-test-a:phab-")), "nothing to compare");

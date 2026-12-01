@@ -4554,7 +4554,8 @@ class Planner {
       );
       // Phabricator has that code already: nothing to resubmit, only its replies to post (an answer that changed no code).
       if (base === p.sha || (inter && !this.unsent(p, this.out<{ diff: string }>(inter).diff))) {
-        if (n.action.startsWith("Post ")) this.raise(`reply:${n.key}`, { action: n.action.replace(", then resubmit", " on"), detail: "an answer that changes no code: the draft replies are on its row", stack: n.stack, patch: p.id });
+        const replies = unpostedReplies(p);
+        if (replies) this.raise(`reply:${n.key}`, { action: `Post ${replies} ${replies === 1 ? "reply" : "replies"} on D${p.revision}`, detail: "an answer that changes no code: the draft replies are on its row", stack: n.stack, patch: p.id });
         this.clear(n.key);
       }
     }
@@ -4565,6 +4566,8 @@ class Planner {
       const st = Object.values(this.s.stacks).find((x) => x.order.includes(p.id));
       const n = unpostedRedrafts(p);
       if (!n) for (const x of this.s.needsUser) if (x.patch === p.id && x.key.startsWith(`reply:${p.id}:`)) this.clear(x.key);
+      // An answer's replies, once Phabricator has them all.
+      if (!unpostedReplies(p)) for (const x of this.s.needsUser) if (x.patch === p.id && x.key.startsWith("reply:resubmit:")) this.clear(x.key);
       if (!st || !n || p.review?.status === "published" || (p.item && this.s.items[p.item]?.state !== "waiting for review")) continue;
       if (this.s.needsUser.some((x) => x.patch === p.id && (x.key.startsWith("resubmit:") || x.key.startsWith("reply:")))) continue;
       const key = `reply:${p.id}:${shortHash(p.replyDrafts.map((d) => `${d.commentId}:${d.text}`)).slice(0, 10)}`;
