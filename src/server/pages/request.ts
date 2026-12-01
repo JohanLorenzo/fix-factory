@@ -331,10 +331,8 @@ function configLine(r: RequestState): Html | null {
   if (!entries.length) {
     return null;
   }
-  return html`<div class="sub" style="margin-top:6px">From your request: ${join(
-    entries.map(([k, v]) => html`<b>${k}</b>: ${v}`),
-    " · ",
-  )}</div>`;
+  // Mostly your request said back, or what the title says: folded, an entry a line.
+  return html`<details class="fold config" data-fold="config"><summary>From your request: ${entries.map(([k]) => k).join(", ")}</summary><div class="config-entries">${entries.map(([k, v]) => html`<div><b>${k}</b>: ${v}</div>`)}</div></details>`;
 }
 
 function metaBugLine(r: RequestState, back: string, ctx: RenderContext): Html {
@@ -350,9 +348,14 @@ function metaBugLine(r: RequestState, back: string, ctx: RenderContext): Html {
     : unfiled
       ? html`· <span class="sub">to file once the stack's ${plural(unfiled, "other bug")} ${unfiled === 1 ? "is" : "are"} filed</span>`
       : html`· <a class="bug tofile" data-patch="meta" href="${metaBugUrl(r, m.draft, ctx)}" data-bug-draft="${bugDraftData(r, "meta", m.draft)}" target="_blank" rel="noopener">Bug to file</a>`;
-  return html`<div class="box"><h4>Meta bug${required ? null : html` <span class="sub">(optional)</span>`} ${link} ${m.draft ? html`· “${m.draft.summary}”` : null}</h4>${
-    m.draft ? html`${description(r, "meta", m.draft.description, !unfiled && descriptionLeftOut(metaBugUrl(r, m.draft, ctx)))}${revisions(r, "meta")}` : null
-  }${bugBox(r.id, "meta", back, "row")}</div>`;
+  const head = html`Meta bug${required ? null : html` <span class="sub">(optional)</span>`} ${link} ${m.draft ? html`· “${m.draft.summary}”` : null}`;
+  if (!m.draft) return html`<div class="metabug"><div class="metabug-head">${head}</div>${bugBox(r.id, "meta", back, "joined")}</div>`;
+  // Its description, its markdown to copy (to paste in the form when it's too long for the form's URL) and its box, a
+  // click on its line away. Their ids have the request's: a page shows several requests' meta bugs.
+  const id = `${r.id}-meta`;
+  const leftOut = !unfiled && descriptionLeftOut(metaBugUrl(r, m.draft, ctx));
+  const copy = html`<textarea hidden id="desc-text-${id}">${m.draft.description}</textarea><button type="button" class="btn small icon" data-copy="desc-text-${id}" title="Copy the description" aria-label="Copy the description">⧉</button>`;
+  return html`<details class="metabug" data-fold="desc-${id}"><summary class="metabug-head">${head}${leftOut ? html` <span class="sub">· description not in the form: too long for its URL, paste it there</span>` : null}</summary><div class="desc">${md(m.draft.description)}</div>${revisions(r, "meta")}${bugBox(r.id, "meta", back, "joined", copy)}</details>`;
 }
 
 
@@ -370,15 +373,16 @@ function stackSection(r: RequestState, s: StackView, ctx: RenderContext, header:
   const meta = r.metaBug && hasBug(r.metaBug) ? r.metaBug : undefined;
   const title = meta ? html`<a class="bug" href="${bugUrl(meta.bug!)}" target="_blank" rel="noopener">Bug ${meta.bug}</a> ${r.metaBug?.draft?.summary ?? s.folder}` : html`${s.folder}`;
   const submitted = patches.some((p) => p.revision !== undefined) && r.step !== "done";
+  const stackFlags = r.needsUser.filter((n) => flagItemOf(r, n) === undefined && n.patch === undefined && n.stack === s.id && flagPlaceOf(r, n) !== undefined);
   return html`${header ? html`<h3 class="stackhead"><span title="Branch ${s.branch}; as on Phabricator, its top first: in review order from the bottom up, easy and valuable first, each after its hard deps">${title}</span>${stackViewerLink(r, s)}${stackMenu(r, s, ctx)}</h3>` : null}
-    ${r.needsUser.filter((n) => flagItemOf(r, n) === undefined && n.patch === undefined && n.stack === s.id && flagPlaceOf(r, n) !== undefined).map((n) => renderAction(r, n, ctx))}
+    ${stackFlags.filter((n) => actionKind(n, r) !== "land").map((n) => renderAction(r, n, ctx))}
     ${optionalMetaBug(r, s, ctx)}
     <div class="rows">${patchRows(
       r,
       // As Phabricator lists a stack: its top (last commit) first.
       patches.filter((p) => !isDropped(r, p)).reverse(),
       ctx,
-    )}${
+    )}${stackFlags.filter((n) => actionKind(n, r) === "land").map((n) => renderAction(r, n, ctx))}${
       dropped.length ? html`<details class="fold" data-fold="dropped-${s.id}"><summary>${dropped.length} dropped</summary><div class="rows">${dropped.map((p) => patchRow(r, p, ctx))}</div></details>` : null
     }</div>
     ${header ? stackSubmit(r, s, ctx, submitted) : null}`;

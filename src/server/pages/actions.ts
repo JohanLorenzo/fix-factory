@@ -345,8 +345,9 @@ export function approvePushControls(r: RequestState, pushes: PushView[], back: s
 
 // One box for both answers to a bug draft: a number sets the bug, anything else
 // is a comment for revise-bug-draft.md.
-export function bugBox(request: string, patch: string, back: string, cls = "inline"): Html {
-  return html`<form class="${cls} cmd" method="post" action="/api/commands">${commandFields([{ cmd: "set-bug", request, patch }], back)}<input type="text" name="bugOrText" required placeholder="${
+// before: what goes before its input (the meta bug's ⧉).
+export function bugBox(request: string, patch: string, back: string, cls = "inline", before?: Html): Html {
+  return html`<form class="${cls} cmd" method="post" action="/api/commands">${commandFields([{ cmd: "set-bug", request, patch }], back)}${before ?? null}<input type="text" name="bugOrText" required placeholder="${
     patch === "meta" ? "Paste the meta bug number, or comment on the draft" : "Paste the bug number, or comment on the draft"
   }"><button class="btn small">Send</button></form>`;
 }
@@ -555,9 +556,10 @@ export function flagPlaceOf(r: RequestState, n: NeedsUser): { patch: string } | 
   // Shown: a stack with a patch not landed yet, and such a patch's row.
   const live = (pid: string) => r.patches[pid] !== undefined && !isLanded(r, r.patches[pid]);
   if (n.patch !== undefined && live(n.patch) && Object.values(r.stacks).some((st) => st.order.includes(n.patch!))) return { patch: n.patch };
-  // A request with one stack shows its stack's ⚑s at the top with the others: it has no stack header.
+  // A request with one stack shows its stack's ⚑s at the top with the others: it has no stack header. But a reorg is
+  // run before landing: under the stack's bottom patch, the first to land, right above what landed.
   const stacks = Object.values(r.stacks).filter((st) => st.order.some(live));
-  if (n.patch === undefined && n.stack !== undefined && stacks.length > 1 && r.stacks[n.stack]?.order.some(live)) return { stack: n.stack };
+  if (n.patch === undefined && n.stack !== undefined && (stacks.length > 1 || actionKind(n, r) === "land") && r.stacks[n.stack]?.order.some(live)) return { stack: n.stack };
   return undefined;
 }
 

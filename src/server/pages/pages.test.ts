@@ -1066,8 +1066,8 @@ describe("one fixture per step of docs/MVP.md", () => {
   it("7. meta bug: its box says when it's optional, waits for the stack's other bugs, then links to file it", () => {
     const box = (r: RequestState) => {
       const h = renderRequest(r, ctx, true).value;
-      const i = h.indexOf('<div class="box"><h4>Meta bug');
-      return i < 0 ? null : h.slice(i, h.indexOf("</h4>", i));
+      const i = h.indexOf('<summary class="metabug-head">Meta bug');
+      return i < 0 ? null : h.slice(i, h.indexOf("</summary>", i));
     };
     const r = structuredClone(get("r-20261008-permissions"));
     // An annotation patch goes under it: required, and ready to file.
@@ -1114,10 +1114,10 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(h, /bug_type=task&amp;keywords=meta/);
   });
 
-  it("7. meta bug: a description too long for enter_bug.cgi's URL is left out of it, to copy from its Description line", () => {
+  it("7. meta bug: a description too long for enter_bug.cgi's URL is left out of it, to copy with its ⧉", () => {
     const r = structuredClone(get("r-20261008-permissions"));
     const short = renderRequest(r, ctx, true).value;
-    assert.match(short, /<textarea hidden id="desc-text-r-20261008-permissions-meta">[^<]+<\/textarea><button type="button" class="btn small" data-copy="desc-text-r-20261008-permissions-meta">Copy</, "its id has its request's: a page shows several requests' meta bugs");
+    assert.match(short, /<textarea hidden id="desc-text-r-20261008-permissions-meta">[^<]+<\/textarea><button type="button" class="btn small icon" data-copy="desc-text-r-20261008-permissions-meta"[^>]*>⧉<\/button><input/, "its id has its request's: a page shows several requests' meta bugs");
     assert.doesNotMatch(short, /too long for its URL/);
     r.metaBug!.draft!.description = "x".repeat(9000);
     const long = renderRequest(r, ctx, true).value;
