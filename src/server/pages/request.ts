@@ -800,6 +800,10 @@ function patchParts(r: RequestState, p: PatchView, ctx: RenderContext) {
           : html`<span class="landable">landable</span>`
         : null,
       p.review ? html`${reviewText(p)}` : null,
+      // Nothing to resubmit (the planner asks once its code differs from Phabricator's): said, with when it got there.
+      p.review?.diff && p.review.status !== "published" && !r.needsUser.some((n) => n.patch === p.id && n.key.startsWith("resubmit:"))
+        ? html`<span class="sub" title="Phabricator's latest diff of it, ${formatDate(p.review.diff.created)}, has its code: nothing to resubmit">up to date on Phabricator</span>`
+        : null,
       backoutText(r, p),
       approvalText(r, p, ctx),
       r.tryNeeded?.[p.id] && !r.tryNeeded[p.id].verified ? html`<span class="bad" title="Not landable yet: it was changed for ${r.tryNeeded[p.id].why}, and no green try push has carried that change since">needs a green try push</span>` : null,
