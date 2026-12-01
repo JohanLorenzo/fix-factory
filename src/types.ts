@@ -438,7 +438,7 @@ export interface PatchView {
   diffSha?: string; // the earlier commit whose diff, context included, this one still has: what depends on its diff alone is kept
   deps: Dep[]; // deps where this patch is the dependent one
   review?: { revision: number; status: string; reviewers: ReviewerStatus[]; comments: InlineComment[]; diff?: PhabDiff; author?: string; parent?: number }; // parent: the revision under it on Phabricator
-  replyDrafts: { commentId: number; text: string }[];
+  replyDrafts: { commentId: number; text: string; after?: number }[]; // after: your latest reply on its line when it was drafted (a redraft, once you'd replied)
   testPlan?: string; // for its revision's Test Plan field: how the fix was shown to work, a few lines
   testPlanSent?: { revision: number; text: string; t: Iso }; // what you set on its revision
   reviewerFromYou?: string; // the r= you gave it

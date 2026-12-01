@@ -5266,6 +5266,23 @@ describe("9. a try push of a submitted stack", () => {
     assert.deepEqual(sc.state().patches["p-test-a"].replyDrafts, [{ commentId: 7, text: "Done: menus now go through CheckForAnchorChange." }]);
   });
 
+  it("a reply its author rewrote after you posted one is asked again, on its own", () => {
+    const sc = inReview();
+    const thread = (done: boolean) => [
+      { id: 7, author: "emilio", file: "a/test_a.js", line: 3, length: 1, text: "File a follow-up?", done },
+      { id: 8, author: "florian", file: "a/test_a.js", line: 3, length: 1, text: "Will do.", done: false },
+    ];
+    sc.complete("poll:0", { output: polled("needs-review", thread(true), "pending").map((r) => ({ ...r, author: "florian" })) });
+    sc.add({ type: "reply-draft", request: ID, patch: "p-test-a", commentId: 7, text: "Will do." });
+    sc.settle();
+    assert.ok(!sc.state().needsUser.some((n) => n.key.startsWith("reply:")), "posted");
+    // Its author's next answer rewrites it (the follow-up bug's number): a later reply of yours posts it.
+    sc.add({ type: "reply-draft", request: ID, patch: "p-test-a", commentId: 7, text: "Filed as bug 2012345." });
+    sc.settle();
+    const flag = sc.state().needsUser.find((n) => n.key.startsWith("reply:"))!;
+    assert.equal(flag.action, "Post 1 reply on D101");
+  });
+
   it("redo-step back before review is refused once the stack is on Phabricator", () => {
     const sc = inReview();
     command(sc, { cmd: "redo-step", step: "verify on try", reason: "another push" });

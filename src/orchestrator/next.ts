@@ -22,7 +22,7 @@ import { expectedTests, type DryRunResult, type TestRuns } from "../cli/try.ts";
 import type { BugInfo, BugLandings } from "../cli/bugzilla.ts";
 import { itemDir, keptDir } from "../lib/kept.ts";
 import { REQUEST_STEPS } from "../server/commands.ts";
-import { isReviewComment, landingState, unpostedReplies } from "../state/landing.ts";
+import { isReviewComment, landingState, unpostedRedrafts, unpostedReplies } from "../state/landing.ts";
 import { BRANCH_MOVED, CANNOT_START, COMMITS_CHANGED, disowned as disownedFlag, unreachable } from "../state/flags.ts";
 import type { SubtractResult } from "../cli/stack/subtract.ts";
 import { ANNOTATIONS_ITEM, lacksBug, needsMetaBug, sameBugDraft } from "../state/meta-bug.ts";
@@ -4503,6 +4503,18 @@ class Planner {
         if (n.action.startsWith("Post ")) this.raise(`reply:${n.key}`, { action: n.action.replace(", then resubmit", " on"), detail: "an answer that changes no code: the draft replies are on its row", stack: n.stack, patch: p.id });
         this.clear(n.key);
       }
+    }
+    // Replies its author rewrote after you'd posted one and you haven't posted again, its patch waiting for review with no
+    // ⚑ saying so (a resubmit made moot by Phabricator having its code): asked, once per version of them. Posted, or
+    // rewritten as you posted it, the ⚑ goes.
+    for (const p of revisions) {
+      const st = Object.values(this.s.stacks).find((x) => x.order.includes(p.id));
+      const n = unpostedRedrafts(p);
+      if (!n) for (const x of this.s.needsUser) if (x.patch === p.id && x.key.startsWith(`reply:${p.id}:`)) this.clear(x.key);
+      if (!st || !n || p.review?.status === "published" || (p.item && this.s.items[p.item]?.state !== "waiting for review")) continue;
+      if (this.s.needsUser.some((x) => x.patch === p.id && (x.key.startsWith("resubmit:") || x.key.startsWith("reply:")))) continue;
+      const key = `reply:${p.id}:${shortHash(p.replyDrafts.map((d) => `${d.commentId}:${d.text}`)).slice(0, 10)}`;
+      this.raise(key, { action: `Post ${n} ${n === 1 ? "reply" : "replies"} on D${p.revision}`, detail: "an answer that changes no code: the draft replies are on its row", stack: st.id, patch: p.id });
     }
     for (const p of revisions) {
       // One its author dropped: nothing more of it to answer, its revision to abandon.

@@ -74,7 +74,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
   const deps = new Map<string, Dep[]>();
   const dropped = new Set<string>(); // "<patch> <needs>" of deps removed for good
   const reviews = new Map<string, Review>();
-  const replies = new Map<string, Map<number, string>>();
+  const replies = new Map<string, Map<number, { text: string; after?: number; t: string }>>();
   let refused: RefusedCommand[] = [];
 
   const push = (id: string): PushView => (s.pushes[id] ??= { id, purpose: "", command: [] });
@@ -470,8 +470,12 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           if (e.diff?.commit && s.patchSent[e.patch]?.at(-1)?.sha !== e.diff.commit) s.patchSent[e.patch] = [...(s.patchSent[e.patch] ?? []), { sha: e.diff.commit, t: e.diff.created }];
           break;
         case "reply-draft": {
-          const m = replies.get(e.patch) ?? new Map<number, string>();
-          m.set(e.commentId, e.text);
+          const m = replies.get(e.patch) ?? new Map<number, { text: string; after?: number; t: string }>();
+          // Drafted once you'd replied on its line (its author asked to change its reply, say): only a later reply posts it.
+          const review = reviews.get(e.patch);
+          const c = review?.comments.find((x) => x.id === e.commentId);
+          const after = c ? Math.max(0, ...review!.comments.filter((x) => x.author === review!.author && x.id > c.id && x.file === c.file && x.line === c.line).map((x) => x.id)) : 0;
+          m.set(e.commentId, { text: e.text, ...(after ? { after } : {}), t: e.t });
           replies.set(e.patch, m);
           break;
         }
@@ -563,7 +567,10 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
       if (review) {
         p.review = review;
       }
-      p.replyDrafts = [...(replies.get(p.id) ?? [])].map(([commentId, text]) => ({ commentId, text }));
+      // A redraft counts as one only from its author's latest answer: earlier ones you didn't post again are moot.
+      const drafts = [...(replies.get(p.id) ?? [])];
+      const latest = drafts.reduce((t, [, d]) => (d.t > t ? d.t : t), "");
+      p.replyDrafts = drafts.map(([commentId, { text, after, t }]) => ({ commentId, text, ...(after && t === latest ? { after } : {}) }));
     }
     s.refused = refused;
     return stripUndefined(s);
