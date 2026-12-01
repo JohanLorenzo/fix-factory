@@ -220,3 +220,8 @@ test("an easy patch that needs a hard one ranks with the hard ones, not bringing
   });
   assert.deepEqual(out.order, ["easy1", "easy2", "hard", "needs-hard", "other-hard"]);
 });
+
+test("patches not on Phabricator yet go above those that are, however easy, landable ones still at the bottom", () => {
+  const r = orderPatches({ patches: [p("hard", 5, 0, { submitted: true }), p("new", 1, 99), p("ok", 3, 0, { submitted: true, accepted: true, commentsAddressed: true })], deps: [] });
+  assert.deepEqual(r.order, ["ok", "hard", "new"]);
+});

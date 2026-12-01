@@ -2697,7 +2697,7 @@ class Planner {
         const pv = this.s.patches[p.id];
         // A landed patch stays in the stack until the base has it: at the bottom, under those that can land.
         const { landed, ...landing } = landingState(this.s, pv);
-        return { id: p.id, effort: pv.effort, value: value(p.id), testOnly: pv.testOnly, ...(pv.item ? { fix: pv.item } : {}), ...(landed ? { accepted: true, commentsAddressed: true, published: true } : landing) };
+        return { id: p.id, effort: pv.effort, value: value(p.id), testOnly: pv.testOnly, ...(pv.item ? { fix: pv.item } : {}), ...(pv.revision !== undefined ? { submitted: true } : {}), ...(landed ? { accepted: true, commentsAddressed: true, published: true } : landing) };
       }),
       // The skip-ifs removal is made on the base: its textual deps only say where it was assembled.
       deps: inStack
@@ -4937,7 +4937,8 @@ class Planner {
       // a stack ordered by earlier ones is ordered again (fixes-v1: one fix's patches together; met-v1: deps outside it that
       // landed).
       // Its hard deps too: one removed (met) lets its patch land.
-      const h = shortHash([...ps.map((p) => `${p.id}:${JSON.stringify(landingState(this.s, p))}:${p.deps.filter((d) => d.kind === "hard").map((d) => d.needs).join(",")}`).sort(), "fixes-v1", "met-v1"]) + this.stepEpoch("landing");
+      // submitted-v1: those not on Phabricator yet above those that are.
+      const h = shortHash([...ps.map((p) => `${p.id}:${JSON.stringify(landingState(this.s, p))}:${p.revision !== undefined}:${p.deps.filter((d) => d.kind === "hard").map((d) => d.needs).join(",")}`).sort(), "fixes-v1", "met-v1", "submitted-v1"]) + this.stepEpoch("landing");
       const file = dataPath(this.config, this.s.id, `landable-${st.id}-${h}.json`);
       const ord = this.want(`order-landable:${st.id}:${h}`, () =>
         this.cli("order", "stack.ts", ["order", file, "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef], {
@@ -4947,7 +4948,7 @@ class Planner {
               path: file,
               content:
                 JSON.stringify({
-                  patches: ps.map((p) => ({ id: p.id, effort: p.effort, value: this.s.items[p.item ?? ""]?.group.ratePerWeek, testOnly: p.testOnly, ...(p.item ? { fix: p.item } : {}), ...landingState(this.s, p) })),
+                  patches: ps.map((p) => ({ id: p.id, effort: p.effort, value: this.s.items[p.item ?? ""]?.group.ratePerWeek, testOnly: p.testOnly, ...(p.item ? { fix: p.item } : {}), ...(p.revision !== undefined ? { submitted: true } : {}), ...landingState(this.s, p) })),
                   deps: ps.flatMap((p) => p.deps),
                   previous: st.order,
                 }) + "\n",
@@ -5013,8 +5014,10 @@ class Planner {
       }
       // Whenever the stack's order differs from Phabricator's, whichever reorder made it: landable patches already at the
       // bottom there need nothing. A reorg that failed left Phabricator's order as it was, whatever the copy recorded.
-      const phab = this.phabOrder(st) ?? st.submittedOrder?.filter((pid) => st.order.includes(pid));
-      if (landKey === asked && (!phab || phab.join() === st.order.join())) {
+      // Those not submitted yet aren't on Phabricator: above the others, they're for moz-phab submit, not reorg.
+      const sent = st.order.filter((pid) => this.s.patches[pid]?.revision !== undefined);
+      const phab = this.phabOrder(st) ?? st.submittedOrder?.filter((pid) => sent.includes(pid));
+      if (landKey === asked && (!phab || phab.join() === sent.join())) {
         this.clear(landKey);
         continue;
       }
@@ -5076,7 +5079,7 @@ class Planner {
   // The stack's order on Phabricator, bottom first, from the parents its last check read: a reorg however you ran it.
   // Undefined unless they chain all its patches.
   private phabOrder(st: StackView): PatchId[] | undefined {
-    const ps = st.order.map((pid) => this.s.patches[pid]);
+    const ps = st.order.map((pid) => this.s.patches[pid]).filter((p) => p.revision !== undefined);
     const byRev = new Map(ps.map((p) => [p.revision, p.id]));
     const order: PatchId[] = [];
     let next = ps.filter((p) => !byRev.has(p.review?.parent));

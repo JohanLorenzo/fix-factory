@@ -13,7 +13,8 @@ import type { Dep, PatchId } from "../../types.ts";
 //
 // Landable patches (accepted, comments addressed, every hard dep landed or itself landable) come first, at the
 // bottom, ranked among themselves by the same rule: moving them down keeps every other patch's order. Landed patches
-// leave the order.
+// leave the order. Patches not on Phabricator yet go above those that are: moz-phab submit stacks them on top, and
+// reorg, given the submitted ones' range, leaves them out.
 
 export interface OrderPatch {
   id: PatchId;
@@ -26,6 +27,7 @@ export interface OrderPatch {
   commentsAddressed?: boolean;
   landed?: boolean;
   published?: boolean; // landed, still in the stack until its base has it: first of all
+  submitted?: boolean; // has a revision: under those that don't
 }
 
 export interface OrderInput {
@@ -71,6 +73,7 @@ function rankComparator(patches: OrderPatch[], deps: Dep[], previous: PatchId[] 
   return (a, b) =>
     Number(!!b.published) - Number(!!a.published) ||
     Number(landable.has(b.id)) - Number(landable.has(a.id)) ||
+    Number(!!b.submitted) - Number(!!a.submitted) ||
     isProduct(a) - isProduct(b) ||
     effort(a) - effort(b) ||
     (b.value ?? 0) - (a.value ?? 0) ||
@@ -167,7 +170,7 @@ export function orderPatches(input: OrderInput): OrderOutput {
 // A patch is only pulled forward once the patches it needs (hard deps) are placed.
 function keepFixesTogether(order: PatchId[], patches: OrderPatch[], deps: Dep[], landable: Set<PatchId>): PatchId[] {
   const byId = new Map(patches.map((p) => [p.id, p]));
-  const group = (id: PatchId) => (byId.get(id)!.fix === undefined ? id : `${byId.get(id)!.fix}\n${landable.has(id)}\n${!!byId.get(id)!.published}`);
+  const group = (id: PatchId) => (byId.get(id)!.fix === undefined ? id : `${byId.get(id)!.fix}\n${landable.has(id)}\n${!!byId.get(id)!.published}\n${!!byId.get(id)!.submitted}`);
   const needs = (id: PatchId) => deps.filter((d) => d.kind === "hard" && d.patch === id && order.includes(d.needs)).map((d) => d.needs);
   const out: PatchId[] = [];
   for (const id of order) {
