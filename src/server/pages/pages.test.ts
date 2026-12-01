@@ -2149,5 +2149,17 @@ describe("a request's text", () => {
     assert.ok(h.includes(">bug 2096522</a>") && h.includes(">D12345</a>"));
     assert.ok(h.includes('<a href="https://tests.firefox.dev/test.html?test=dom%2Fbase%2Ftest%2Fbrowser_x.js" target="_blank" rel="noopener">dom/base/test/browser_x.js</a>;'));
     assert.ok(h.includes("notes in /build/x/y.md."), "an absolute path stays text");
+    const more = linkRequestText("At revision 6a9614393e31133e9307c85f516f6a66c441f6a6, see taskcluster/kinds/test/xpcshell.yml; commit 1391feb7578e.").value;
+    assert.ok(more.includes('<a href="https://treeherder.mozilla.org/jobs?repo=try&amp;revision=6a9614393e31133e9307c85f516f6a66c441f6a6"'), "a push's revision");
+    assert.ok(more.includes("see taskcluster/kinds/test/xpcshell.yml; commit 1391feb7578e."), "no test, no push");
+  });
+
+  it("its details: a list of sentences a line each, linked, and the push it starts from on Treeherder", () => {
+    const r = structuredClone(get("r-20261015-downloads-stuck"));
+    r.config = { constraints: ["Only fix tests under dom/base/test/.", "Bug 2096673 explains chaos mode timeouts."], platforms: ["linux", "windows"], signalPush: "6a9614393e31133e9307c85f516f6a66c441f6a6" };
+    const h = renderRequest(r, ctx, true).value;
+    assert.match(h, /<b>constraints<\/b>: <ul><li>Only fix tests under <a href="https:\/\/tests\.firefox\.dev\/tests\.html\?path=dom%2Fbase%2Ftest"[^>]*>dom\/base\/test\/<\/a>\.<\/li><li><a href="https:\/\/bugzilla[^"]*2096673"/);
+    assert.match(h, /<b>platforms<\/b>: linux, windows</);
+    assert.match(h, /<b>signalPush<\/b>: <a href="https:\/\/treeherder\.mozilla\.org\/jobs\?repo=try&amp;revision=6a9614393e31133e9307c85f516f6a66c441f6a6"/);
   });
 });

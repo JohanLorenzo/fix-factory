@@ -548,14 +548,15 @@ export function linkify(text: string, tests: string[] = [], file?: FileLink): Ht
 }
 
 // A request's text as you wrote it: its URLs, bugs and revisions linked, and its paths in the tree, a folder to its
-// tests' dashboard on tests.firefox.dev, a test to its own. Absolute paths (files on this machine) stay text.
+// tests' dashboard on tests.firefox.dev, a test to its own (other files, manifests and absolute paths stay text).
 export function linkRequestText(text: string): Html {
-  const re = /\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)']|\b[Bb]ug (\d{5,8})\b|\bD(\d{5,7})\b|(?<![\w/.:-])((?:[a-z][\w-]*\/)+[\w-]+(?:\/|\.[a-z]+)?)(?![\w/])/g;
+  // A revision linked is one a try push is named by: after "push" or "revision", or alone (a config's signalPush).
+  const re = /\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)']|\b[Bb]ug (\d{5,8})\b|\bD(\d{5,7})\b|(?<![\w/.:-])((?:[a-z][\w-]*\/)+[\w-]+(?:\/|\.[a-z]+)?)(?![\w/])|(?:(?<=\b(?:push|revision) )|^)([0-9a-f]{12,40})\b/g;
   const parts: Html[] = [];
   let last = 0;
   for (const m of text.matchAll(re)) {
     const path = m[3];
-    const href = m[1] ? `${BUGZILLA}/show_bug.cgi?id=${m[1]}` : m[2] ? `${PHABRICATOR}/D${m[2]}` : path === undefined ? m[0] : /\.[a-z]+$/.test(path) ? (/\.(toml|ini)$/.test(path) ? undefined : `https://tests.firefox.dev/test.html?test=${encodeURIComponent(path)}`) : `https://tests.firefox.dev/tests.html?path=${encodeURIComponent(path.replace(/\/$/, ""))}`;
+    const href = m[1] ? `${BUGZILLA}/show_bug.cgi?id=${m[1]}` : m[2] ? `${PHABRICATOR}/D${m[2]}` : m[4] ? `${TREEHERDER}${m[4]}` : path === undefined ? m[0] : /\.[a-z]+$/.test(path) ? (/\.(js|mjs|html|xhtml|htm|xul|svg)$/.test(path) ? `https://tests.firefox.dev/test.html?test=${encodeURIComponent(path)}` : undefined) : `https://tests.firefox.dev/tests.html?path=${encodeURIComponent(path.replace(/\/$/, ""))}`;
     if (href === undefined) continue;
     parts.push(html`${text.slice(last, m.index)}`, html`<a href="${href}" target="_blank" rel="noopener">${m[0]}</a>`);
     last = m.index + m[0].length;

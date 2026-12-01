@@ -355,7 +355,13 @@ function configLine(r: RequestState): Html | null {
     return null;
   }
   // Mostly your request said back, or what the title says: folded, an entry a line.
-  return html`<details class="fold config" data-fold="config"><summary>Details: ${entries.map(([k]) => k).join(", ")}</summary><div class="config-entries">${entries.map(([k, v]) => html`<div><b>${k}</b>: ${v}</div>`)}</div></details>`;
+  // A list of sentences (constraints, questions) a line each; their URLs, bugs, revisions and paths linked.
+  const value = (k: string) => {
+    const v = r.config[k];
+    const list = Array.isArray(v) ? v.map(inWords).filter(Boolean) : [];
+    return list.length > 1 && list.some((x) => x.includes(" ")) ? html`<ul>${list.map((x) => html`<li>${linkRequestText(x)}</li>`)}</ul>` : linkRequestText(inWords(v));
+  };
+  return html`<details class="fold config" data-fold="config"><summary>Details: ${entries.map(([k]) => k).join(", ")}</summary><div class="config-entries">${entries.map(([k]) => html`<div><b>${k}</b>: ${value(k)}</div>`)}</div></details>`;
 }
 
 function metaBugLine(r: RequestState, back: string, ctx: RenderContext): Html {
