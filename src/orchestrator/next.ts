@@ -2120,6 +2120,10 @@ class Planner {
       path,
     );
     if (!planned) return wait;
+    // An earlier run's ask still waiting for you: this one's replaces it (asked again, the same push or another).
+    for (const p of Object.values(this.s.pushes)) {
+      if (p.id.startsWith(own) && !p.id.startsWith(`${own}${h}`) && !p.rev && p.declined === undefined) this.event(this.ev("try-declined", { push: p.id, text: "not needed anymore: its author asked for another push since", by: "factory" }));
+    }
     if (planned.made.some((id) => this.s.pushes[id]?.result === undefined)) return wait;
     const results = this.pushResults(planned.made);
     const declined = planned.ids.map((id) => this.s.pushes[id]?.declined).filter((t) => t !== undefined && t !== "discarded");

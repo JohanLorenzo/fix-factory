@@ -1527,6 +1527,9 @@ describe("4. investigate and fix", () => {
   it("a try push its author asks for is planned on its commits on today's central, approved by you once its fix passed critical review, and its results resume the author", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");
+    // An earlier run's ask still waiting for your approval: this one's replaces it.
+    sc.add({ type: "try-planned", request: ID, push: "test-a-ask-0000", purpose: "p", command: ["./mach", "try", "fuzzy"] });
+    sc.add({ type: "needs-user", request: ID, key: "approve-push:test-a-ask-0000", action: "Approve", detail: "", item: "i-test-a" });
     const { job, planKey } = asking(sc);
     const plan = sc.plan(planKey);
     assert.equal(plan.name, "plan-try-pushes");
@@ -1542,6 +1545,7 @@ describe("4. investigate and fix", () => {
     sc.complete(`dry-run:${push}`, { output: dryOut });
     sc.settle();
     assert.deepEqual(sc.open().filter((k) => k.startsWith("approve-push:")), [`approve-push:${push}`]);
+    assert.ok(sc.state().pushes["test-a-ask-0000"].withdrawn, "the earlier ask is withdrawn");
     assert.equal(sc.state().needsUser.find((n) => n.key === `approve-push:${push}`)?.item, "i-test-a", "its group waits for it");
     sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
     assert.deepEqual(sc.settle(), [`push:${push}`]);
