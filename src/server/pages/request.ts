@@ -79,9 +79,8 @@ export function renderRequest(r: RequestState, ctx: RenderContext, open = ctx.op
       <span class="rname">${meta ? html`<a class="bug" href="${bugUrl(meta.bug!)}" target="_blank" rel="noopener">Bug ${meta.bug}</a> ${r.metaBug!.draft?.summary ?? requestName(r)}` : requestName(r)}</span>
       <span class="rsum"><span class="rprog">${progressLine(progress, submittedDetail(r, ctx), true, "", true)}</span>${summary ? ` · ${summary}` : null}</span>
       <span class="rline">${needsYouLine(progress, needsYouDetail(r, progress))}${r.title && r.text.trim() ? html`<span class="rprompt" title="${r.text}">${r.text}</span>` : null}</span>
-      <span class="rright">${cost > 0 ? html`<a class="cost hide-sm" href="${profileUrl(ctx, r.id)}" target="_blank" rel="noopener" title="What the agents of this request cost so far: its profile">${formatCost(cost)}</a>` : null}${
-        one ? html`${stackViewerLink(r, one)}${stackMenu(r, one, ctx)}` : null
-      }</span>
+      <span class="rright">${cost > 0 ? html`<a class="cost hide-sm" href="${profileUrl(ctx, r.id)}" target="_blank" rel="noopener" title="What the agents of this request cost so far: its profile">${formatCost(cost)}</a>` : null}</span>
+      ${one ? html`<span class="rmenu">${stackMenu(r, one, ctx)}</span>` : null}
       ${actionsSummary(r, ctx)}
     </summary>
     ${
@@ -168,8 +167,9 @@ function foldSection(r: RequestState, ctx: RenderContext, name: string, cls: str
 }
 
 // A section's heading, Landed's or Closed's: what's in it, how many, and their cost where its rows have theirs.
-function sectionHead(name: string, n: number, cost?: { usd: number; running: boolean }, extra?: Html | null): Html {
-  return html`<span class="sec-name">${name} (${n})</span>${extra ?? null}${cost && cost.usd > 0 ? html`<span class="sec-cost">${shownCost(cost)}</span>` : null}`;
+// beforeCost: at its right end, before its cost.
+function sectionHead(name: string, n: number, cost?: { usd: number; running: boolean }, extra?: Html | null, beforeCost?: Html | null): Html {
+  return html`<span class="sec-name">${name} (${n})</span>${extra ?? null}${beforeCost ?? null}${cost && cost.usd > 0 ? html`<span class="sec-cost">${shownCost(cost)}</span>` : null}`;
 }
 const LANDED_SHOWN = 5;
 
@@ -271,7 +271,8 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
           ctx,
           "wip",
           "wip-section",
-          sectionHead("Work in progress", wip.length, costOf(r, [...new Set(wip.flatMap((x) => (x === undefined ? [] : r.items[x]?.jobs ?? [])))].map((j) => r.jobs[j]), ctx)),
+          // One stack: its patches' viewer is for what's in progress (landed ones aren't in it).
+          sectionHead("Work in progress", wip.length, costOf(r, [...new Set(wip.flatMap((x) => (x === undefined ? [] : r.items[x]?.jobs ?? [])))].map((j) => r.jobs[j]), ctx), null, stacks.length === 1 ? html`<span class="sec-link">${stackViewerLink(r, stacks[0])}</span>` : null),
           html`${stacks.map((s) => stackSection(r, s, ctx, stacks.length > 1))}
     ${loose.length ? html`<h3>Patches</h3><div class="rows">${loose.map((p) => patchRow(r, p, ctx))}</div>` : null}
     ${

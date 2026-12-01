@@ -48,8 +48,8 @@ details.req > summary::-webkit-details-marker { display: none; }
 .rname { font-weight: 600; }
 .rname::before { content: "▸ "; color: var(--text-muted); }
 details[open] > summary .rname::before { content: "▾ "; }
-.rsum { font-size: 12px; color: var(--text-secondary); grid-column: 1; }
-.rright { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text-muted); }
+.rsum { font-size: 12px; color: var(--text-secondary); }
+.rright { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text-muted); }
 .step { font-size: 11px; border: 1px solid var(--border); border-radius: 10px; padding: 0 7px; color: var(--text-secondary); white-space: nowrap; }
 .action { grid-column: 1 / -1; background: var(--action-bg); border-radius: 6px; padding: 5px 8px; margin-top: 4px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .action .flag { font-weight: 600; }
@@ -195,20 +195,25 @@ details.fold[open] > summary::before, details.archive[open] > summary::before { 
 details.fold > div { padding: 0 6px 4px; }
 /* Compact recovery plans: one line each, open a reason to read it all. */
 /* What needs you, then your prompt, under the request's title its router gave it. */
-.rline { grid-column: 1; font-size: 12px; min-width: 0; }
+.rline { font-size: 12px; min-width: 0; }
 .rline:empty { display: none; }
-.rline > .needs-you { display: block; color: var(--serious); font-weight: 600; }
-.rprompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-secondary); }
-/* An active request, folded: as a finished one, its title then what became of its items and its cost on one line; on
-   a second, what needs you then your prompt, cut where the line ends. Its buttons once open. */
-details.req:not([open]) > summary { grid-template-columns: minmax(0, 1fr) auto auto; }
-details.req:not([open]) > summary > .rname { grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-details.req:not([open]) > summary > .rsum { grid-column: 2; grid-row: 1; white-space: nowrap; }
-details.req:not([open]) > summary > .rright { grid-column: 3; grid-row: 1; }
-details.req:not([open]) > summary > .rright > :not(.cost) { display: none; }
+.rline > .needs-you { color: var(--serious); font-weight: 600; }
+.rprompt { color: var(--text-secondary); }
+/* A request, folded or open (nothing moves as it opens): its title then what became of its items and its cost on one
+   line; on a second, what needs you then your prompt, cut where the line ends while folded, then its ⋯ once open. */
+details.req > summary { grid-template-columns: minmax(0, 1fr) auto auto; }
+details.req > summary > .rname { grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.req > summary > .rsum { grid-column: 2; grid-row: 1; white-space: nowrap; }
+details.req > summary > .rright { grid-column: 3; grid-row: 1; }
+details.req > summary > .rline { grid-column: 1 / -1; grid-row: 2; }
+/* Out of the grid: its width never moves the cost above it. */
+details.req > summary { position: relative; }
+details.req > summary > .rmenu { position: absolute; right: 12px; top: 30px; }
+details.req[open] > summary:has(> .rmenu) > .rline { padding-right: 40px; }
+details.req:not([open]) > summary > .rmenu { display: none; }
 details.req:not([open]) > summary > .rline { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-details.req:not([open]) > summary > .rline > * { display: inline; }
-details.req:not([open]) > summary > .rline > .needs-you:not(:last-child)::after { content: " · "; color: var(--text-muted); font-weight: normal; }
+details.req > summary > .rline > * { display: inline; }
+details.req > summary > .rline > .needs-you:not(:last-child)::after { content: " · "; color: var(--text-muted); font-weight: normal; }
 /* A finished request, folded: one line, its title, what became of its items and its cost; hovered, its prompt on a
    second line. */
 #section-finished details.req:not([open]) > summary { grid-template-columns: minmax(0, 1fr) auto auto; padding: 6px 12px; row-gap: 0; }
@@ -626,3 +631,6 @@ details.metabug[open] > summary::before { content: "▾"; }
 details.fold.config > summary { padding: 6px 0 0; }
 .config-entries { font-size: 12px; color: var(--text-secondary); }
 .config-entries > div { margin: 2px 0; }
+/* Work in progress's patches viewer, before its cost. */
+.rbody .sec-head > .sec-link { margin-left: auto; font-weight: normal; cursor: default; }
+.rbody .sec-head > .sec-link + .sec-cost { margin-left: 8px; }

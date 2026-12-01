@@ -317,8 +317,9 @@ export function progressLine(p: Progress, submitted = "", withHandedOver = true,
   if (!shown.length) {
     return html`<span class="sub">nothing to work on yet</span>`;
   }
-  // Each part of the bar says what it is when pointed at: as a request's top edge, it has no words next to it.
-  return html`<span class="pbar">${BAR.filter((b) => p[b] > 0 && (withHandedOver || b !== "handed over")).map((b) => html`<span class="${bucketClass(b)}" style="flex-grow:${p[b]}" title="${bucketWords(p, b, submitted)}"></span>`)}</span>${join(
+  // The bar says what its parts are when pointed at, in their order: as a request's top edge, it has no words next to it.
+  const bar = BAR.filter((b) => p[b] > 0 && (withHandedOver || b !== "handed over"));
+  return html`<span class="pbar" title="${bar.map((b) => bucketWords(p, b, submitted)).join(" · ")}">${bar.map((b) => html`<span class="${bucketClass(b)}" style="flex-grow:${p[b]}"></span>`)}</span>${join(
     shown.filter((b) => !(needsYouApart && b === "needs you")).map((b) => html`<span class="${bucketClass(b)}">${bucketWords(p, b, submitted, needsYou)}</span>`),
     " · ",
   )}`;
