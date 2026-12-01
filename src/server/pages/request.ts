@@ -1053,13 +1053,14 @@ function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
   const unsent = all.filter((f) => !f.sentTo);
   // Items still investigating may find more: said, not waited for.
   const working = Object.values(r.items).filter((i) => !SETTLED.includes(i.state)).length;
-  const head = sectionHead("Found outside its scope", all.length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
+  const head = sectionHead("Issues found outside its scope", all.length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
   const row = (f: FindingEntry) => {
     const i = r.items[f.item];
     const from = html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${f.sentTo ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>` : null}`;
     return html`<details class="fold" data-fold="finding-${f.key}"><summary><b>${f.title}</b> <span class="sub">${from}</span></summary><div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div></details>`;
   };
-  return foldSection(r, ctx, "findings", "findings-section", head, html`<div class="notes">${all.map(row)}</div>`);
+  const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Make a request” sends those not sent yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went to the request named on it."}</p>`;
+  return foldSection(r, ctx, "findings", "findings-section", head, html`${about}<div class="notes">${all.map(row)}</div>`);
 }
 
 // A note's subject on one line in bold, the rest when opened, one point per line.

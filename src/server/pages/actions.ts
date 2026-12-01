@@ -289,7 +289,7 @@ function commandButton(request: string, c: object, label: string, back: string, 
 
 // Its findings not sent yet become a plan request, whose agent proposes their work items for you to accept.
 export function planFindingsButton(request: string, n: number, back: string): Html {
-  return commandButton(request, { cmd: "plan-findings" }, `Make a request of ${n === 1 ? "it" : `these ${n}`}`, back, false, "A request of their own: its agent merges those that are one problem, leaves out what's fixed elsewhere, and proposes work items for you to accept");
+  return commandButton(request, { cmd: "plan-findings" }, `Make a request to fix ${n === 1 ? "it" : `these ${n}`}`, back, false, "A request of their own: its agent merges those that are one problem, leaves out what's fixed elsewhere, and proposes work items for you to accept");
 }
 
 export function pollPhabButton(request: string, back: string): Html {

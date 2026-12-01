@@ -2117,11 +2117,11 @@ describe("findings and work items that aren't test failures", () => {
     r.findingsSent = { "j-x:1": "r-20261201-findings" };
     const h = renderRequest(r, ctx, true).value;
     const section = h.slice(h.indexOf('data-fold="findings-folded"'));
-    assert.match(section, /Found outside its scope/);
+    assert.match(section, /Issues found outside its scope[\s\S]*they aren't what this request asked for/);
     assert.match(section, /<b>The harness kills the next test<\/b>/);
     assert.match(section, /sent to <a href="\/requests\/r-20261201-findings">r-20261201-findings<\/a>/);
     assert.ok(section.includes(cmd({ cmd: "plan-findings", request: r.id })));
-    assert.match(section, />Make a request of it</, "one not sent yet");
+    assert.match(section, />Make a request to fix it</, "one not sent yet");
   });
 
   it("shows a work item's task where a test failure's message would be", () => {
