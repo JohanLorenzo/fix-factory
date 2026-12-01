@@ -220,7 +220,7 @@ export type Event =
   | (EventBase & { type: "meta-bug"; bug: number | null; draft?: BugDraft })
   | (EventBase & { type: "try-planned"; push: PushId; purpose: string; title?: string; command: string[]; taskCount?: number })
   | (EventBase & { type: "try-declined"; push: PushId; text: string; by?: "factory"; replan?: true }) // you said no, or the factory withdrew it
-  | (EventBase & { type: "submit-copied"; stack: string })
+  | (EventBase & { type: "submit-copied"; stack: string; patch?: PatchId }) // patch: a --single submit's, the stack's others left as they are
   | (EventBase & { type: "try-pushed"; push: PushId; rev: string; url: string })
   | (EventBase & { type: "poll-requested" })
   | (EventBase & { type: "item-group"; item: ItemId; group: FailureGroup }) // its group, corrected
@@ -257,7 +257,7 @@ export type Command =
   | (CommandBase & { cmd: "approve-push"; push: PushId })
   | (CommandBase & { cmd: "decline-push"; push: PushId; text: string })
   | (CommandBase & { cmd: "revise-push"; push: PushId; text: string }) // the agent that planned it plans what replaces it, from your text
-  | (CommandBase & { cmd: "copied-submit"; stack: string }) // you copied its moz-phab command
+  | (CommandBase & { cmd: "copied-submit"; stack: string; single?: string }) // you copied its moz-phab command; single: its --single's commit
   | (CommandBase & { cmd: "copied-reorg"; key: string }) // you copied the moz-phab reorg command of that land ⚑
   // A moz-phab command the page ran (server.ts), ended: a job of the request's, its log and profile already in its
   // directory (profiles: 1 when moz-phab saved one). item: the item of the patch a --single run sent.

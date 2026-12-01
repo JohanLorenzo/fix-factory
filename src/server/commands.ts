@@ -65,7 +65,7 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   "approve-push": { push: "string" },
   "decline-push": { push: "string", text: "string" },
   "revise-push": { push: "string", text: "string" },
-  "copied-submit": { stack: "string" },
+  "copied-submit": { stack: "string", single: "string?" },
   "copied-reorg": { key: "string" },
   "mozphab-ran": { job: "string", stack: "string", item: "string?", name: "string", command: "string", cwd: "string", startedAt: "string", exitCode: "int", durationMs: "int", profiles: "int", codeVersion: "string" },
   presence: { visible: "boolean" },

@@ -848,7 +848,7 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       name = b.single ? "moz-phab submit --single" : "moz-phab submit";
       cwd = stack.worktree;
       stackId = stack.id;
-      appendCommand({ cmd: "copied-submit", request: r.id, stack: stack.id });
+      appendCommand({ cmd: "copied-submit", request: r.id, stack: stack.id, ...(single ? { single: single.sha } : {}) });
     }
     const id = startRun(opts.config.stateDir, { request: r.id, stack: stackId, ...(item ? { item } : {}), name, command, cwd, mozbuild }, opts.shell);
     send(res, 200, "application/json", JSON.stringify({ id, command }));

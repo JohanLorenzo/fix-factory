@@ -815,7 +815,7 @@
 
   // What copying a moz-phab command tells the factory: a reorg's answers its land ⚑.
   function copiedCommand(run) {
-    return run.key !== undefined ? { cmd: "copied-reorg", request: run.request, key: run.key } : { cmd: "copied-submit", request: run.request, stack: run.stack };
+    return run.key !== undefined ? { cmd: "copied-reorg", request: run.request, key: run.key } : { cmd: "copied-submit", request: run.request, stack: run.stack, ...(run.single ? { single: run.single } : {}) };
   }
 
   // A moz-phab button runs its command on the factory's machine (mozphab-runs.ts), in a panel at the center of the

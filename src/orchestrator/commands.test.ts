@@ -58,6 +58,23 @@ describe("commands", () => {
     assert.ok(sc.state().items["i-a"].jobs.includes("j-20261128-100200-abcdef"), "a --single run is its patch's item's");
   });
 
+  it("copied-submit of a --single sends its patch only: the stack's others, and its order, stay as Phabricator has them", () => {
+    const sc = withPatch();
+    sc.add({ type: "patch", request: ID, patch: "p-b", item: "i-a", sha: sha("2"), worktree: "/wt/a", title: "Bug 2 - Other", bug: 2 });
+    for (const [patch, revision] of [["p-a", 10], ["p-b", 11]] as const) sc.add({ type: "patch", request: ID, ...sc.state().patches[patch], patch, revision });
+    sc.add({ type: "stack", request: ID, stack: "a", folder: "a", branch: "b", worktree: "/wt", order: ["p-a", "p-b"] });
+    // Both changed since they were sent.
+    for (const [patch, c] of [["p-a", "3"], ["p-b", "4"]] as const) sc.add({ type: "patch", request: ID, ...sc.state().patches[patch], patch, sha: sha(c) });
+    const sent = sc.state().patches["p-a"].sentSha;
+    run(sc, cmd({ cmd: "copied-submit", stack: "a", single: sha("4") }));
+    assert.equal(sc.state().patches["p-b"].sentSha, sha("4"));
+    assert.equal(sc.state().patches["p-a"].sentSha, sent, "the author's change to p-a still to send");
+    assert.equal(sc.state().stacks.a.submittedOrder, undefined);
+    run(sc, cmd({ cmd: "copied-submit", stack: "a" }));
+    assert.equal(sc.state().patches["p-a"].sentSha, sha("3"));
+    assert.deepEqual(sc.state().stacks.a.submittedOrder, ["p-a", "p-b"]);
+  });
+
   it("copied-reorg answers a land ⚑, and only a land ⚑", () => {
     const sc = withPatch();
     sc.add({ type: "needs-user", request: ID, key: "land:a:h", action: "Stack reordered", detail: "", stack: "a" });

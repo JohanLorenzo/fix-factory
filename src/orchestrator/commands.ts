@@ -217,10 +217,13 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       ev({ type: "user-done", key: c.key, reorg: true });
       done(true);
       break;
-    case "copied-submit":
-      ev({ type: "submit-copied", stack: c.stack });
+    case "copied-submit": {
+      // A --single submit sends its patch only.
+      const single = c.single === undefined ? undefined : s.stacks[c.stack]?.order.find((pid) => s.patches[pid]?.sha === c.single);
+      ev({ type: "submit-copied", stack: c.stack, ...(single ? { patch: single } : {}) });
       done(true);
       break;
+    }
     // A job the server ran, recorded once it ended. One that went well changed Phabricator: the factory looks now,
     // not at its next poll (a resubmit's ⚑ goes once it sees the new diff), and reads the branch for the revisions
     // (next.ts submitWatch).

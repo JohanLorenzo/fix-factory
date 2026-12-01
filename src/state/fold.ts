@@ -396,8 +396,9 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "submit-copied":
           if (s.stacks[e.stack]) {
             s.stacks[e.stack].submitCopied = e.t;
-            s.stacks[e.stack].submittedOrder = [...s.stacks[e.stack].order];
-            for (const id of s.stacks[e.stack].order) if (s.patches[id]?.revision !== undefined) s.patches[id].sentSha = s.patches[id].sha;
+            // A --single submit leaves the order and the stack's other patches as Phabricator has them.
+            if (e.patch === undefined) s.stacks[e.stack].submittedOrder = [...s.stacks[e.stack].order];
+            for (const id of s.stacks[e.stack].order) if (s.patches[id]?.revision !== undefined && (e.patch === undefined || e.patch === id)) s.patches[id].sentSha = s.patches[id].sha;
           }
           break;
         case "try-planned": {
