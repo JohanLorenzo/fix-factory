@@ -41,6 +41,8 @@ h2 .count { color: var(--text-muted); font-weight: normal; }
 details.req { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; overflow: hidden; position: relative; }
 /* Its progress bar, its top edge: each part says what it is when pointed at. */
 details.req > summary .rprog > .pbar { position: absolute; top: 0; left: 0; right: 0; width: auto; height: 3px; border-radius: 0; margin: 0; }
+/* Muted until you point at its request or open it. */
+details.req:not([open]):not(:hover) > summary .rprog > .pbar { filter: saturate(.45) opacity(.7); }
 /* A request needing you: its top, where its ⚑s are, not the whole card. */
 details.req.needs > summary { box-shadow: inset 4px 0 0 var(--warning); }
 details.req > summary { list-style: none; cursor: pointer; padding: 8px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; }
