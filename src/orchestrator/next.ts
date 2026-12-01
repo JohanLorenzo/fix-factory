@@ -4963,7 +4963,8 @@ class Planner {
       // Keyed by Phabricator's order too: the same order asked for again after a reorg elsewhere is a new question. And by
       // how many are still to land: one landing since (it leaves the stack) changes what the flag says.
       const toLand = o.landable.filter((pid) => st.order.includes(pid) && this.s.patches[pid] && !landingState(this.s, this.s.patches[pid]).landed).length;
-      const landKey = `land:${st.id}:${shortHash([...st.order, "|", ...(this.phabOrder(st) ?? []), "|", String(toLand)]).slice(0, 10)}`;
+      const asked = `land:${st.id}:${shortHash([...st.order, "|", ...(this.phabOrder(st) ?? []), "|", String(toLand)]).slice(0, 10)}`;
+      const landKey = this.reorgAsk(st, asked);
       for (const n of this.s.needsUser) if (n.key.startsWith(`land:${st.id}:`) && n.key !== landKey) this.clear(n.key);
       // Nothing to land: its landed patches still leave it, unless all did (a request reopened after they landed, for an
       // author's question): nothing to rewrite then.
@@ -5011,9 +5012,9 @@ class Planner {
         if (adapts.length > 0 && !this.want(`refresh:${st.id}:${h}`, () => this.cli("refresh", "stack.ts", ["import", "--cwd", st.worktree, `${st.base ?? this.config.baseRef}..${st.branch}`], { cwd: st.worktree, purpose: { stack: st.id } }))) continue;
       }
       // Whenever the stack's order differs from Phabricator's, whichever reorder made it: landable patches already at the
-      // bottom there need nothing.
+      // bottom there need nothing. A reorg that failed left Phabricator's order as it was, whatever the copy recorded.
       const phab = this.phabOrder(st) ?? st.submittedOrder?.filter((pid) => st.order.includes(pid));
-      if (!phab || phab.join() === st.order.join()) {
+      if (landKey === asked && (!phab || phab.join() === st.order.join())) {
         this.clear(landKey);
         continue;
       }
@@ -5056,10 +5057,20 @@ class Planner {
       // (you answered No, or it failed): asked again, once per copy.
       const copied = Math.max(...[...this.view.dismissed].filter(([k]) => k === key(phab) || k.startsWith(`${key(phab)}:after-`)).map(([, t]) => t));
       const checked = Number.isFinite(copied) && this.view.jobs.some((j) => j.purpose.what === "poll" && succeeded(j) && j.startedAt > copied);
-      const ask = checked ? `${key(phab)}:after-${copied}` : key(phab);
+      const ask = this.reorgAsk(st, checked ? `${key(phab)}:after-${copied}` : key(phab));
       stale(ask);
       this.raise(ask, { action: "Stack reordered: Phabricator has its submitted patches in another order", detail: checked ? "Phabricator still has the old order: run moz-phab reorg on them so it has the stack's order." : "Run moz-phab reorg on them so Phabricator has the stack's order.", stack: st.id });
     }
+  }
+
+  // Running a land ⚑'s reorg from the page answers it as it starts; that run failing (no network, say), it's asked again:
+  // a new key for each failed run since the first answer, until one succeeds.
+  private reorgAsk(st: StackView, key: string): string {
+    const answers = [...this.view.dismissed].filter(([k]) => k === key || k.startsWith(`${key}:failed-`)).map(([, t]) => t);
+    if (!answers.length) return key;
+    const runs = this.view.jobs.filter((j) => j.name === "moz-phab reorg" && j.purpose.stack === st.id && j.end !== undefined && j.startedAt >= Math.min(...answers));
+    const failed = runs.findLast((j) => j.end!.exitCode !== 0);
+    return failed && !runs.some((j) => j.end!.exitCode === 0 && j.startedAt > failed.startedAt) ? `${key}:failed-${failed.job}` : key;
   }
 
   // The stack's order on Phabricator, bottom first, from the parents its last check read: a reorg however you ran it.

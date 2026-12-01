@@ -6420,6 +6420,25 @@ describe("10. landing: the reorg flag", () => {
     assert.deepEqual(sc.open().filter((k) => k.startsWith("land:")), []);
   });
 
+  it("is asked again when the reorg you ran from the page failed, until one succeeds", () => {
+    const { sc } = reordered();
+    const flag = sc.state().needsUser.find((n) => n.key.startsWith("land:root:"))!;
+    const ran = (job: string, exitCode: number) => {
+      sc.now += 60_000;
+      sc.add({ type: "user-done", request: ID, key: sc.open().find((k) => k.startsWith("land:root:"))!, reorg: true });
+      sc.add({ type: "job-started", request: ID, job, kind: "script", name: "moz-phab reorg", pid: 0, pidStartTime: 0, cmd: ["moz-phab reorg"], cwd: "/wt", codeVersion: "t", purpose: { key: `mozphab:${job}`, what: "mozphab", stack: "root" } } as EventInput);
+      sc.add({ type: "job-finished", request: ID, job, exitCode, durationMs: 1 } as EventInput);
+      sc.settle();
+    };
+    ran("j-r1", 1);
+    assert.deepEqual(sc.open().filter((k) => k.startsWith("land:")), [`${flag.key}:failed-j-r1`]);
+    assert.equal(sc.state().needsUser.find((n) => n.key === `${flag.key}:failed-j-r1`)!.action, flag.action);
+    ran("j-r2", 1);
+    assert.deepEqual(sc.open().filter((k) => k.startsWith("land:")), [`${flag.key}:failed-j-r2`]);
+    ran("j-r3", 0);
+    assert.deepEqual(sc.open().filter((k) => k.startsWith("land:")), []);
+  });
+
   it("goes once its landable patch landed", () => {
     const { sc, order } = reordered();
     const landed = sc.state().patches[order[0]].revision;
