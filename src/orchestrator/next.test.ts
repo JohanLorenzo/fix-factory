@@ -1471,6 +1471,24 @@ describe("4. investigate and fix", () => {
     }
   });
 
+  it("an author that stopped asks nothing anymore once its item moved on with a later run of it", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    sc.complete("author:i-test-a:initial", { report: fixed([], { state: "blocked" }) });
+    sc.settle();
+    const flag = sc.open().find((k) => k.startsWith("failed:"))!;
+    assert.ok(flag, "asked while it's blocked");
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "go on" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:continue:c-1";
+    sc.startJob(plan);
+    sc.settle();
+    assert.ok(sc.open().includes(flag), "not while its next run runs");
+    sc.complete("author:i-test-a:continue:c-1", { report: fixed([sha("1")]) });
+    sc.settle();
+    assert.ok(!sc.open().includes(flag));
+  });
+
   const dryOut = { command: ["./mach", "try", "fuzzy"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] };
   // The author asks for a try push; returns its job and the push plan's key.
   // An author you've been talking to: it gets the push it asks for.
@@ -5512,6 +5530,10 @@ describe("9. review comments", () => {
     const job = sc.complete(address, { report: report(7) });
     const flag = sc.state().needsUser.find((n) => n.key === `follow-up-bug:${job}:0`)!;
     assert.deepEqual([flag.item, flag.bugDraft, flag.detail], ["i-test-a", draft, "Other callers leak (Firefox :: Address Bar), for comment 7"]);
+    // Its author, resumed (a critical review's findings), knows it's drafted: it doesn't suggest the same bug again.
+    const resumed = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "review", { message: "Fix the findings." }, "review findings");
+    assert.ok(resumed && resumed !== "busy");
+    assert.match(resumed.agent!.message!, /These follow-up bugs are drafted already, for the user to file: “Other callers leak”\. Don't put one for the same issue in `followUpBugs`\.\n\nFix the findings\./);
     // Asked about it first: its author gets it, the ⚑ goes (its report suggests it again if it still should be filed).
     command(sc, { cmd: "follow-up-bug-comment", item: "i-test-a", key: flag.key, text: "How is it different from bug 2041420?" });
     assert.ok(!sc.state().needsUser.some((n) => n.key === flag.key));

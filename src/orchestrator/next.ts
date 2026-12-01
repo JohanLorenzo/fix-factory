@@ -420,7 +420,11 @@ export function resumeAuthorPlan(
   if (!session?.sessionId) return undefined;
   if (jobs.at(-1)!.end === undefined) return "busy";
   // The questions you went ahead without answering: decided, not to be asked again in other words.
-  const decided = (s.wentAhead[item] ?? []).map((q) => `You asked the user:\n\n${q}\n\nThey let your patch go ahead as it was: that's decided, don't ask it again.\n\n`).join("");
+  // The follow-up bugs a reviewer asked for, drafted already and still to file: not suggested again in other words. (Its
+  // own suggestions are its latest report's: each report replaces them.)
+  const drafted = s.needsUser.filter((n) => n.key.startsWith("follow-up-bug:") && n.item === item && n.bugDraft && s.jobs[n.key.split(":")[1]]?.name !== "investigate-and-fix");
+  const followUps = drafted.length ? `These follow-up bugs are drafted already, for the user to file: ${drafted.map((n) => `“${n.bugDraft!.summary}”`).join(", ")}. Don't put one for the same issue in \`followUpBugs\`.\n\n` : "";
+  const decided = (s.wentAhead[item] ?? []).map((q) => `You asked the user:\n\n${q}\n\nThey let your patch go ahead as it was: that's decided, don't ask it again.\n\n`).join("") + followUps;
   const told = "prompt" in input ? { vars: { ...input.vars, decided } } : { message: `${decided}${input.message}` };
   return {
     purpose: { key: "", what: "author", item, reason },
@@ -607,6 +611,13 @@ class Planner {
       const j = n.key.startsWith("failed:") ? this.view.jobs.find((x) => x.job === n.job) : undefined;
       const name = restoreOf(j);
       if (name && j!.end && this.view.jobs.some((x) => restoreOf(x) === name && succeeded(x) && x.end!.at > j!.end!.at)) this.clear(n.key);
+    }
+    // An author that stopped, its item no longer blocked and an agent run of it gone through since (its author's runs
+    // that followed, a review of their patch): what it stopped on was dealt with.
+    for (const n of this.s.needsUser) {
+      const j = n.key === `failed:${n.job}` && n.action === "The author is blocked" ? this.view.jobs.find((x) => x.job === n.job) : undefined;
+      if (!j || n.item === undefined || this.s.items[n.item]?.state === "blocked") continue;
+      if (this.view.jobs.some((x) => x.item === n.item && x.kind === "agent" && x.startedAt > j.startedAt && succeeded(x))) this.clear(n.key);
     }
     for (const n of this.s.needsUser) {
       const j = n.key.startsWith("failed:") ? this.view.jobs.find((x) => x.job === n.job) : undefined;
