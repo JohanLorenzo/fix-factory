@@ -562,7 +562,6 @@ class Planner {
     this.askedTests();
     this.reportedFailures();
     this.recordFailing();
-    this.triageUnread();
     // Your messages to authors whose worktree is being restored, and your restarts of them.
     for (const q of this.s.queuedAuthors ?? []) {
       // Superseded by a later run of its author (you restarted it again): that one's outcome is the item's.
@@ -3919,36 +3918,6 @@ class Planner {
       const done = reads.filter(succeeded);
       const read = done.findLast((j) => j.purpose.key.split(":")[2].startsWith("final")) ?? done.at(-1);
       if (read) this.recordTable(p.id, read.purpose.key.split(":")[2], this.out<TryTable>(read));
-    }
-  }
-
-  // A push of one item's commits (one its author asked for) whose results only that author read: once it answered, the
-  // tests that failed in it that no work item has, here or elsewhere, are triaged as a stack push's are. Those still
-  // failing get work items; those pinned on its patch go back to its author.
-  private triageUnread(): void {
-    for (const p of Object.values(this.s.pushes)) {
-      const table = this.view.byKey.get(`try-table:${p.id}:final`)?.find(succeeded);
-      const item = this.view.jobs.find((j) => j.purpose.what === "dry-run" && j.purpose.push === p.id)?.item;
-      if (!table || !item || !this.s.items[item] || this.view.jobs.some((j) => j.purpose.key.startsWith(`try-table:${p.id}:`) && j.purpose.key !== `try-table:${p.id}:final`)) continue;
-      // Its author first: what it reports as other failures gets work items of their own.
-      if (this.authorJobs(item).some((j) => !j.end) || [...this.startedKeys].some((k) => k.startsWith(`author:${item}`))) continue;
-      // Its rows as they were when it started: the work items it makes take them out.
-      const key = `triage:${p.id}:final:v2`;
-      const known = this.knownTests();
-      const rows = this.out<TryTable>(table).rows.filter((r) => r.result === "fail" && !known.has(r.test) && !this.ctx.testElsewhere?.(r.test, this.s.id));
-      if (!rows.length && !this.view.byKey.has(key)) continue;
-      const patches = Object.values(this.s.patches).filter((x) => x.item === item);
-      const file = dataPath(this.config, this.s.id, `triage-${p.id}-final.json`);
-      const goal = `${p.purpose}; the request: ${this.s.title ?? this.s.text.trim().split("\n")[0]}`;
-      const triage = this.wantAgent(key, "triage", "triage-try", { rev: p.rev!, goal, tableFile: file, logsDir: artifactsDir(this.config) }, {
-        purpose: { push: p.id },
-        files: [{ path: file, content: JSON.stringify({ rev: p.rev, patches: patches.map((x) => ({ id: x.id, sha: x.sha, title: x.title, files: this.patchFiles(x) })), rows, unparsed: [] }, null, 2) + "\n" }],
-      });
-      if (!triage) continue;
-      const report = this.rep<TriageTryReport>(triage);
-      const mine = report.cells.filter((c) => c.verdict === "broken by patch" && c.patch && (this.s.patches[c.patch] ?? this.patchBySha(c.patch))?.item === item);
-      if (mine.length && !this.changedSince(item, p.id)) this.routeToAuthor(item, p.id, mine.map((c) => `- ${c.test ?? c.taskId ?? "a job"}${c.config ? ` on ${c.config}` : ""}: ${c.evidence}`));
-      this.itemsFromTriage(report);
     }
   }
 

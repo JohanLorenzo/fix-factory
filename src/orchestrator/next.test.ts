@@ -1580,15 +1580,7 @@ describe("4. investigate and fix", () => {
     // Its next report, without a tryRequest, goes on to import and review.
     sc.complete(resumed, { report: fixed([sha("2")]) });
     const next = sc.view().byKey.get(resumed)![0].job;
-    const after = sc.settle();
-    assert.ok(after.includes(`import:${next}`));
-    // Once its author answered, the test that failed in it with no work item is triaged.
-    const triage = `triage:${push}:final:v2`;
-    assert.ok(after.includes(triage), String(after));
-    assert.deepEqual(JSON.parse(sc.plan(triage).files![0].content).rows.map((x: { test: string }) => x.test), ["b/test_b.js"]);
-    sc.complete(triage, { report: { cells: [{ test: "b/test_b.js", config: "linux/debug", verdict: "still failing", evidence: "x timed out" }], feedback: [] } });
-    sc.settle();
-    assert.ok(Object.values(sc.state().items).some((i) => i.group.tests.includes("b/test_b.js")), "a work item of its own");
+    assert.ok(sc.settle().includes(`import:${next}`));
   });
 
   it("a try push its author asks for on its own isn't made: with commits it goes on to review, without it's told once to add DEBUG commits", () => {
