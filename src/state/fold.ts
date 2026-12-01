@@ -11,7 +11,7 @@
 // - pushes keep creation order as long as push ids aren't integer-like strings
 //   (JavaScript orders those keys first).
 import { createHash } from "node:crypto";
-import type { Dep, Event, InvestigateReport, ItemView, PatchView, PushView, RefusedCommand, RequestState, TriageTryReport } from "../types.ts";
+import type { Dep, Event, InvestigateReport, ItemView, PatchId, PatchView, PushView, RefusedCommand, RequestState, TriageTryReport } from "../types.ts";
 
 const MAX_REFUSED = 5;
 
@@ -22,6 +22,13 @@ export function firstLine(question: string): string {
   const line = question.trim().split("\n")[0];
   const asked = /^.*?\?(?=\s|$)/.exec(line)?.[0] ?? line;
   return asked.replace(/\s+/g, " ").trim();
+}
+
+// What a submit sent: the stack as it is, or its one patch (--single), which leaves the order and the stack's other
+// patches as Phabricator has them.
+function submitSent(s: RequestState, stack: string, patch: PatchId | undefined): void {
+  if (patch === undefined) s.stacks[stack].submittedOrder = [...s.stacks[stack].order];
+  for (const id of s.stacks[stack].order) if (s.patches[id]?.revision !== undefined && (patch === undefined || patch === id)) s.patches[id].sentSha = s.patches[id].sha;
 }
 
 export function foldEvents(events: readonly Event[]): RequestState {
@@ -396,10 +403,11 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "submit-copied":
           if (s.stacks[e.stack]) {
             s.stacks[e.stack].submitCopied = e.t;
-            // A --single submit leaves the order and the stack's other patches as Phabricator has them.
-            if (e.patch === undefined) s.stacks[e.stack].submittedOrder = [...s.stacks[e.stack].order];
-            for (const id of s.stacks[e.stack].order) if (s.patches[id]?.revision !== undefined && (e.patch === undefined || e.patch === id)) s.patches[id].sentSha = s.patches[id].sha;
+            if (!e.running) submitSent(s, e.stack, e.patch);
           }
+          break;
+        case "submit-sent":
+          if (s.stacks[e.stack]) submitSent(s, e.stack, e.patch);
           break;
         case "try-planned": {
           const p = push(e.push);

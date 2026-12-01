@@ -220,7 +220,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     case "copied-submit": {
       // A --single submit sends its patch only.
       const single = c.single === undefined ? undefined : s.stacks[c.stack]?.order.find((pid) => s.patches[pid]?.sha === c.single);
-      ev({ type: "submit-copied", stack: c.stack, ...(single ? { patch: single } : {}) });
+      ev({ type: "submit-copied", stack: c.stack, ...(single ? { patch: single } : {}), ...(c.running ? { running: true } : {}) });
       done(true);
       break;
     }
@@ -230,7 +230,15 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     case "mozphab-ran":
       ev({ type: "job-started", t: c.startedAt, job: c.job, ...(c.item ? { item: c.item } : {}), kind: "script", name: c.name, pid: 0, pidStartTime: 0, cmd: [c.command], cwd: c.cwd, codeVersion: c.codeVersion, purpose: { key: `mozphab:${c.job}`, what: "mozphab", stack: c.stack } });
       ev({ type: "job-finished", job: c.job, exitCode: c.exitCode, durationMs: c.durationMs, ...(c.profiles ? { machProfiles: c.profiles } : {}) });
-      if (c.exitCode === 0) ev({ type: "poll-requested" });
+      // Gone through (not cancelled): what it sent is on Phabricator, a reorg's ⚑ answered.
+      if (c.exitCode === 0 && !c.cancelled) {
+        if (c.key?.startsWith("land:")) ev({ type: "user-done", key: c.key, reorg: true });
+        else if (c.key === undefined && c.name.startsWith("moz-phab submit")) {
+          const single = c.single === undefined ? undefined : s.stacks[c.stack]?.order.find((pid) => s.patches[pid]?.sha === c.single);
+          ev({ type: "submit-sent", stack: c.stack, ...(single ? { patch: single } : {}) });
+        }
+        ev({ type: "poll-requested" });
+      }
       done(true);
       break;
     case "decline-push":

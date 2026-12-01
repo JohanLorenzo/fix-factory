@@ -50,6 +50,7 @@ type Field =
   | "string?"
   | "int"
   | "boolean"
+  | "boolean?"
   | "string[]"
   | "object"
   | "comments"
@@ -65,9 +66,9 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   "approve-push": { push: "string" },
   "decline-push": { push: "string", text: "string" },
   "revise-push": { push: "string", text: "string" },
-  "copied-submit": { stack: "string", single: "string?" },
+  "copied-submit": { stack: "string", single: "string?", running: "boolean?" },
   "copied-reorg": { key: "string" },
-  "mozphab-ran": { job: "string", stack: "string", item: "string?", name: "string", command: "string", cwd: "string", startedAt: "string", exitCode: "int", durationMs: "int", profiles: "int", codeVersion: "string" },
+  "mozphab-ran": { job: "string", stack: "string", item: "string?", key: "string?", single: "string?", cancelled: "boolean?", name: "string", command: "string", cwd: "string", startedAt: "string", exitCode: "int", durationMs: "int", profiles: "int", codeVersion: "string" },
   presence: { visible: "boolean" },
   "set-bug": { patch: "string", bug: "int" },
   "comment-bug-draft": { patch: "string", text: "string" },
@@ -179,6 +180,8 @@ function checkField(name: string, spec: Field, value: unknown): string | null {
       return Number.isSafeInteger(value) && (value as number) > 0 ? null : `${name} must be a positive integer`;
     case "boolean":
       return typeof value === "boolean" ? null : `${name} must be true or false`;
+    case "boolean?":
+      return value === undefined || typeof value === "boolean" ? null : `${name} must be true or false`;
     case "string[]":
       return Array.isArray(value) && value.every((v) => typeof v === "string") ? null : `${name} must be a list of strings`;
     case "object":

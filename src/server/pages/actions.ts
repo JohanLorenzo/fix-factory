@@ -407,7 +407,8 @@ export function reorgStack(r: RequestState, key: string): StackView | undefined 
 }
 
 // What a moz-phab button runs (client.js posts it to /api/mozphab), and its ⧉ copying the command: running it or
-// copying it tells the factory to look for the revisions moz-phab creates (and a reorg's answers its land ⚑).
+// copying it tells the factory to look for the revisions moz-phab creates (and a reorg's answers its land ⚑): a run, once it
+// went through.
 // disabled: why it can't run yet, said on the button.
 function mozPhabControl(id: string, label: string, command: string, run: object, disabled?: string): Html {
   const off = disabled ? html` disabled title="${disabled}"` : null;

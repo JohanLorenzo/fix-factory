@@ -24,6 +24,8 @@ export interface RunInfo {
   request: string; // the request whose stack it submits
   stack: string;
   item?: string; // the item of the patch a --single run sends
+  single?: string; // the commit a --single run sends
+  key?: string; // the land ⚑ a reorg answers
   name: string; // what its button says: "moz-phab submit", "moz-phab reorg"…
   command: string;
   cwd: string; // the stack's worktree, where it runs
@@ -83,8 +85,10 @@ export function startRun(stateDir: string, info: Omit<RunInfo, "startedAt">, she
 }
 
 // yes: its answer to moz-phab's question. interrupt: ctrl-c, as in a terminal. False once it ended.
+// An interrupt is your Cancel: moz-phab exits 0 then, the run is recorded as cancelled.
 export function sendInput(dir: string, key: "yes" | "interrupt"): boolean {
   if (runExit(dir) !== undefined) return false;
+  if (key === "interrupt") writeFileSync(join(dir, "cancelled"), "");
   const fd = openSync(join(dir, "in"), constants.O_WRONLY | constants.O_NONBLOCK);
   try {
     writeSync(fd, key === "yes" ? "yes\r" : "\x03");
@@ -130,7 +134,7 @@ export function recordRun(dir: string, endedAt = Date.now()): object {
   const profile = profileOf(info.mozbuild, info.startedAt, endedAt);
   if (profile) copyFileSync(profile, join(job, "mach-profile-1.json"));
   const codeVersion = spawnSync("git", ["rev-parse", "HEAD"], { cwd: import.meta.dirname, encoding: "utf8" }).stdout.trim();
-  const command = { cmd: "mozphab-ran" as const, request: info.request, job: id, stack: info.stack, ...(info.item ? { item: info.item } : {}), name: info.name, command: info.command, cwd: info.cwd, startedAt: new Date(info.startedAt).toISOString(), exitCode, durationMs: endedAt - info.startedAt, profiles: profile ? 1 : 0, codeVersion };
+  const command = { cmd: "mozphab-ran" as const, request: info.request, job: id, stack: info.stack, ...(info.item ? { item: info.item } : {}), ...(info.single ? { single: info.single } : {}), ...(info.key ? { key: info.key } : {}), ...(existsSync(join(dir, "cancelled")) ? { cancelled: true } : {}), name: info.name, command: info.command, cwd: info.cwd, startedAt: new Date(info.startedAt).toISOString(), exitCode, durationMs: endedAt - info.startedAt, profiles: profile ? 1 : 0, codeVersion };
   appendCommand(stateDir, command);
   return command;
 }

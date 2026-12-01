@@ -819,7 +819,8 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
   }
 
   // Runs a stack's moz-phab command, the one its button shows (worked out here again: the page says which, not what
-  // to run). Running it tells the factory what copying it does.
+  // to run). Running it tells the factory what copying it does, once it went through (mozphab-ran): a run you cancel, or
+  // that fails, sent nothing.
   async function postMozPhab(req: IncomingMessage, res: ServerResponse): Promise<void> {
     sameOrigin(req);
     const b = jsonBody<{ request: string; stack?: string; single?: string; key?: string }>(await readBody(req));
@@ -837,7 +838,6 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       name = "moz-phab reorg";
       cwd = stack.worktree;
       stackId = stack.id;
-      appendCommand({ cmd: "copied-reorg", request: r.id, key: b.key });
     } else {
       const stack = b.stack === undefined ? undefined : r.stacks[b.stack];
       if (!stack) throw new HttpError(400, `unknown stack: ${b.stack}`);
@@ -848,9 +848,11 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       name = b.single ? "moz-phab submit --single" : "moz-phab submit";
       cwd = stack.worktree;
       stackId = stack.id;
-      appendCommand({ cmd: "copied-submit", request: r.id, stack: stack.id, ...(single ? { single: single.sha } : {}) });
+      // Until it ends, moz-phab may rewrite the branch: the factory leaves it alone. What it sends is recorded once it
+      // went through (mozphab-ran).
+      appendCommand({ cmd: "copied-submit", request: r.id, stack: stack.id, ...(single ? { single: single.sha } : {}), running: true });
     }
-    const id = startRun(opts.config.stateDir, { request: r.id, stack: stackId, ...(item ? { item } : {}), name, command, cwd, mozbuild }, opts.shell);
+    const id = startRun(opts.config.stateDir, { request: r.id, stack: stackId, ...(item ? { item } : {}), ...(b.single ? { single: b.single } : {}), ...(b.key ? { key: b.key } : {}), name, command, cwd, mozbuild }, opts.shell);
     send(res, 200, "application/json", JSON.stringify({ id, command }));
   }
 
