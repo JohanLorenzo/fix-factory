@@ -546,6 +546,23 @@ export function linkify(text: string, tests: string[] = [], file?: FileLink): Ht
   return join(parts, "");
 }
 
+// A request's text as you wrote it: its URLs, bugs and revisions linked, and its paths in the tree, a folder to its
+// tests' dashboard on tests.firefox.dev, a test to its own. Absolute paths (files on this machine) stay text.
+export function linkRequestText(text: string): Html {
+  const re = /\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)']|\b[Bb]ug (\d{5,8})\b|\bD(\d{5,7})\b|(?<![\w/.:-])((?:[a-z][\w-]*\/)+[\w-]+(?:\/|\.[a-z]+)?)(?![\w/])/g;
+  const parts: Html[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const path = m[3];
+    const href = m[1] ? `${BUGZILLA}/show_bug.cgi?id=${m[1]}` : m[2] ? `${PHABRICATOR}/D${m[2]}` : path === undefined ? m[0] : /\.[a-z]+$/.test(path) ? (/\.(toml|ini)$/.test(path) ? undefined : `https://tests.firefox.dev/test.html?test=${encodeURIComponent(path)}`) : `https://tests.firefox.dev/tests.html?path=${encodeURIComponent(path.replace(/\/$/, ""))}`;
+    if (href === undefined) continue;
+    parts.push(html`${text.slice(last, m.index)}`, html`<a href="${href}" target="_blank" rel="noopener">${m[0]}</a>`);
+    last = m.index + m[0].length;
+  }
+  parts.push(html`${text.slice(last)}`);
+  return join(parts, "");
+}
+
 // The same, each test linked to its dashboard on tests.firefox.dev (manifests aren't tests).
 export function groupLinks(r: RequestState, i: ItemView): Html {
   const tests = i.group.tests;

@@ -29,6 +29,7 @@ import {
   formatDate,
   groupLabel,
   itemShortName,
+  linkRequestText,
   groupLinks,
   hasBug,
   isDraft,
@@ -82,7 +83,7 @@ export function renderRequest(r: RequestState, ctx: RenderContext, open = ctx.op
     <summary>
       <span class="rname">${meta ? html`<a class="bug" href="${bugUrl(meta.bug!)}" target="_blank" rel="noopener">Bug ${meta.bug}</a> ${r.metaBug!.draft?.summary ?? requestName(r)}` : requestName(r)}</span>
       <span class="rsum"><span class="rprog">${progressLine(progress, submittedDetail(r, ctx), true, "", true)}</span>${summary ? ` · ${summary}` : null}</span>
-      <span class="rline">${needsYouLine(progress, needsYouDetail(r, progress))}${r.title && r.text.trim() ? html`<span class="rprompt" title="${r.text}">${r.text.trim().split("\n")[0]}</span>` : null}</span>
+      <span class="rline">${needsYouLine(progress, needsYouDetail(r, progress))}${r.title && r.text.trim() ? html`<span class="rprompt" title="${r.text}">${linkRequestText(r.text.trim().split("\n")[0])}</span>` : null}</span>
       <span class="rright">${cost > 0 ? html`<a class="cost hide-sm" href="${profileUrl(ctx, r.id)}" target="_blank" rel="noopener" title="What the agents of this request cost so far: its profile">${formatCost(cost)}</a>` : null}</span>
       ${one ? html`<span class="rmenu">${stackMenu(r, one, ctx)}</span>` : null}
       ${actionsSummary(r, ctx)}

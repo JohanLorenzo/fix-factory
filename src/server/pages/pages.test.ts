@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { FixtureStateSource } from "../state-source.ts";
 import type { RequestState, StackView } from "../../types.ts";
-import { groupLabel, isLandable, jobLabel, linkify, pushStatus, requestName, type RenderContext } from "./common.ts";
+import { groupLabel, isLandable, jobLabel, linkify, linkRequestText, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
 import { configTable, diff, lineDiff, parseConfig, nextPushLine, notStackedHead, renderRequest, requestSummary } from "./request.ts";
@@ -2136,5 +2136,16 @@ describe("findings and work items that aren't test failures", () => {
     assert.match(h, /<span class="rprompt" title="[^"]*">Fix these harness issues\.<\/span>/, "the text's first line");
     assert.match(h, /<summary>Its text in full<\/summary><div class="testplan">[\s\S]*<b>The kill<\/b>/, "all of it, as markdown");
     assert.doesNotMatch(row, /tests\.firefox\.dev/);
+  });
+});
+
+describe("a request's text", () => {
+  it("links its URLs, bugs, revisions, folders (to their tests' dashboard) and tests, not paths on this machine", () => {
+    const h = linkRequestText("Burn down toolkit/components/extensions/test/: the push https://treeherder.mozilla.org/jobs?repo=try&revision=6a9614 (bug 2096522, D12345) also fails dom/base/test/browser_x.js; notes in /build/x/y.md.").value;
+    assert.ok(h.includes('<a href="https://tests.firefox.dev/tests.html?path=toolkit%2Fcomponents%2Fextensions%2Ftest" target="_blank" rel="noopener">toolkit/components/extensions/test/</a>:'));
+    assert.ok(h.includes('<a href="https://treeherder.mozilla.org/jobs?repo=try&amp;revision=6a9614" target="_blank" rel="noopener">https://treeherder.mozilla.org/jobs?repo=try&amp;revision=6a9614</a> ('));
+    assert.ok(h.includes(">bug 2096522</a>") && h.includes(">D12345</a>"));
+    assert.ok(h.includes('<a href="https://tests.firefox.dev/test.html?test=dom%2Fbase%2Ftest%2Fbrowser_x.js" target="_blank" rel="noopener">dom/base/test/browser_x.js</a>;'));
+    assert.ok(h.includes("notes in /build/x/y.md."), "an absolute path stays text");
   });
 });
