@@ -3908,11 +3908,15 @@ class Planner {
   }
 
   // The tests that failed in each push, as the latest read of its results (its final one once there) found them, for
-  // its row to say where each went, whatever the step.
+  // its row to say where each went, whatever the step. One whose results nothing read (a push an author asked for, or
+  // of DEBUG commits: its author reads them) is read once it finished with failures.
   private recordFailing(): void {
     for (const p of Object.values(this.s.pushes)) {
-      const reads = this.view.jobs.filter((j) => j.purpose.key.startsWith(`try-table:${p.id}:`) && succeeded(j));
-      const read = reads.findLast((j) => j.purpose.key.split(":")[2].startsWith("final")) ?? reads.at(-1);
+      const reads = this.view.jobs.filter((j) => j.purpose.key.startsWith(`try-table:${p.id}:`));
+      const others = [...reads.map((j) => j.purpose.key), ...[...this.startedKeys].filter((k) => k.startsWith(`try-table:${p.id}:`))].filter((k) => k !== `try-table:${p.id}:final`);
+      if (!others.length && p.rev && p.result === "failures") this.want(`try-table:${p.id}:final`, () => this.cli("try-table", "failures.ts", ["try-table", p.rev!], { purpose: { push: p.id } }));
+      const done = reads.filter(succeeded);
+      const read = done.findLast((j) => j.purpose.key.split(":")[2].startsWith("final")) ?? done.at(-1);
       if (read) this.recordTable(p.id, read.purpose.key.split(":")[2], this.out<TryTable>(read));
     }
   }

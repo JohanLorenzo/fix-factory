@@ -1758,14 +1758,23 @@ describe("a made push's row", () => {
 
   it("a push its author asked for: what that author made of it", () => {
     const r = made();
-    r.pushes["idb-quota-ask-0a1b"] = { ...r.pushes.initial, id: "idb-quota-ask-0a1b" };
+    // Named after the run that asked (j-1).
+    r.pushes["idb-quota-ask-b461"] = { ...r.pushes.initial, id: "idb-quota-ask-b461" };
     delete (r.pushes as Record<string, unknown>).initial;
-    const state = () => stateOf(rowOf(renderRequest(r, ctx, true).value, "push-idb-quota-ask-0a1b"));
-    assert.equal(state(), "14 failures, 2 groups · results go to its author");
+    const state = () => stateOf(rowOf(renderRequest(r, ctx, true).value, "push-idb-quota-ask-b461"));
+    // Finished, and no run of its author got its results.
+    assert.equal(state(), "14 failures, 2 groups");
     r.jobs["j-ask"] = job("j-ask", "i-idb-quota", "asked push", "author:i-idb-quota:asked:j-1");
     assert.equal(state(), "14 failures, 2 groups · its author is reading the results");
     r.jobs["j-ask"] = job("j-ask", "i-idb-quota", "asked push", "author:i-idb-quota:asked:j-1", { endedAt: "2026-10-15T08:30:00.000Z", outcome: "fix verified locally: not its patch" });
     assert.equal(state(), "14 failures, 2 groups · its author: fix verified locally: not its patch");
+    // A later push it asked for has its own answer, not this one's.
+    r.jobs["j-later"] = job("j-later", "i-idb-quota", "asked push", "author:i-idb-quota:asked:j-2", { endedAt: "2026-10-16T08:30:00.000Z", outcome: "fix verified locally: green" });
+    assert.equal(state(), "14 failures, 2 groups · its author: fix verified locally: not its patch");
+    // The other tests that failed in it, to their work items.
+    const other = Object.values(r.items).find((i) => i.id !== "i-idb-quota")!;
+    r.pushes["idb-quota-ask-b461"].failing = [{ test: other.group.tests[0], configs: ["test-linux/opt-xpcshell"] }];
+    assert.equal(state(), "14 failures, 2 groups · 1 other test to their work items · its author: fix verified locally: not its patch");
   });
 
   it("a green push says only that", () => {

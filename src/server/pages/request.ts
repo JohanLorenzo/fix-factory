@@ -10,6 +10,7 @@ import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, p
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
+import { shortHash } from "../../orchestrator/plan.ts";
 import { groupJobs, jobLine } from "./activity.ts";
 import { flagAsk, itemBucket, itemSentence, needsYouDetail, needsYouLine, progressLine, requestProgress, submittedDetail, type Bucket } from "./progress.ts";
 import {
@@ -1588,12 +1589,13 @@ function routedTo(r: RequestState, p: PushView): ItemView[] {
   return [...new Set(ids)].flatMap((id) => (id && r.items[id] ? [r.items[id]] : []));
 }
 
-// A push an author asked for (…-ask-<hash>): its results go back to that author, whose answer says what came of them.
+// A push an author asked for (…-ask-<hash of the run that asked>): its results go back to that author, whose answer
+// says what came of them: the run resumed with them (author:<item>:asked:<that run>), not a later push's.
 function askedBy(r: RequestState, p: PushView): { item: ItemView; job?: JobView } | undefined {
-  const prefix = /^(.*)-ask-[0-9a-f]{4}(-\d+)?$/.exec(p.id)?.[1];
-  const item = prefix === undefined ? undefined : Object.values(r.items).find((i) => i.id.replace(/^i-/, "").slice(0, 24) === prefix);
-  if (!item) return undefined;
-  return { item, job: Object.values(r.jobs).findLast((j) => j.item === item.id && j.purpose?.reason === "asked push") };
+  const m = /^(.*)-ask-([0-9a-f]{4})(-\d+)?(-v\d+)?$/.exec(p.id);
+  const item = m ? Object.values(r.items).find((i) => i.id.replace(/^i-/, "").slice(0, 24) === m[1]) : undefined;
+  if (!m || !item) return undefined;
+  return { item, job: Object.values(r.jobs).findLast((j) => j.item === item.id && j.purpose?.reason === "asked push" && shortHash([j.purpose.key.split(":asked:")[1] ?? ""]).startsWith(m[2])) };
 }
 
 // One line: how many jobs failed, and what the factory made of them.
@@ -1621,11 +1623,12 @@ function pushOutcome(r: RequestState, p: PushView, ctx: RenderContext): Html {
   const verdicts = [...tests].sort(([a], [b]) => VERDICT_ORDER.indexOf(a) - VERDICT_ORDER.indexOf(b)).map(([v, t]) => [v, t.size] as const);
   const authors = routedTo(r, p);
   const asker = askedBy(r, p);
+  const toWork = toItems(r, p).filter((x) => x.item && x.item.id !== asker?.item.id).length;
   if (asker) {
     const answer = asker.job?.outcome;
-    return html`${count} · ${asker.job ? (asker.job.endedAt ? html`its author: ${answer ?? "done"}` : "its author is reading the results") : "results go to its author"}`;
+    const said = asker.job ? (asker.job.endedAt ? html`its author: ${answer ?? "done"}` : "its author is reading the results") : p.result === undefined ? "results go to its author" : null;
+    return html`${count}${toWork ? ` · ${plural(toWork, "other test")} to their work items` : null}${said ? html` · ${said}` : null}`;
   }
-  const toWork = toItems(r, p).filter((x) => x.item).length;
   const made = [
     ...(toWork ? [`${plural(toWork, "test")} to their work items`] : []),
     ...(verdicts.length ? [verdicts.map(([v, n]) => `${n} ${shortVerdict(r, p, v)}`).join(", ")] : []),

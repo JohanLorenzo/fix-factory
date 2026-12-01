@@ -1565,7 +1565,13 @@ describe("4. investigate and fix", () => {
     assert.ok(!waiting.some((k) => k.startsWith("author:") || k.startsWith("review:") || k.startsWith("import:")), String(waiting));
     sc.add({ type: "try-finished", request: ID, push, result: "failures", summary: "2 failures" });
     const resumed = `author:i-test-a:asked:${job}`;
-    assert.ok(sc.settle().includes(resumed));
+    const started = sc.settle();
+    assert.ok(started.includes(resumed));
+    // Its results read too, for its row to say where each test that failed went.
+    assert.ok(started.includes(`try-table:${push}:final`), String(started));
+    sc.complete(`try-table:${push}:final`, { output: { rev: "fed", complete: true, pending: 0, configs: [], rows: [{ test: "b/test_b.js", config: "linux/debug", result: "fail", failures: ["x"], taskIds: ["t"] }], unparsed: [] } });
+    sc.settle();
+    assert.deepEqual(sc.state().pushes[push].failing, [{ test: "b/test_b.js", configs: ["linux/debug"] }]);
     const r = sc.plan(resumed);
     assert.equal(r.agent?.resume, true);
     assert.equal(r.agent?.sessionId, sc.plan("author:i-test-a:initial").agent?.sessionId);
