@@ -553,6 +553,7 @@ details.row.b-needs-you, details.row.you { border-left-color: var(--serious); an
 .rbody .sec-head::before { content: "▾"; width: 1.1em; flex: none; color: var(--text-muted); font-weight: normal; }
 .sec.folded > .sec-head::before, details.fold:not([open]) > summary.sec-head::before { content: "▸"; }
 .rbody .sec-head > .sec-cost { margin-left: auto; font-weight: normal; color: var(--text-muted); }
+.rbody .sec-head > .working { margin-left: 8px; font-weight: normal; }
 .rbody .sec-head > .sec-controls { margin-left: 8px; font-weight: normal; cursor: default; }
 /* Its sub-headings (a stack's, Not in a stack yet) under its arrow. */
 .wip-section > .sec-body > h3 { margin-top: 8px; }
@@ -629,10 +630,21 @@ details.metabug[open] > summary::before { content: "▾"; }
 .metabug input { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); }
 .metabug form.joined > .btn.icon { margin-left: 0; margin-right: -1px; border-radius: 6px 0 0 6px; }
 .metabug form.joined > .btn.icon ~ input { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-/* What your request said, an entry a line. */
-details.fold.config > summary { padding: 6px 0 0; }
-.config-entries { font-size: 12px; color: var(--text-secondary); }
+/* Under the prompt, the separator after them: the details of your request, its split, its meta bug, an arrow each as
+   the meta bug's. */
+.rbody:has(> .rtop:first-child) { border-top: 0; }
+.rtop { margin: 0 -12px; padding: 0 12px 6px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); }
+.rtop > * { padding: 2px 0; }
+.rtop > .metabug { margin: 0; padding: 2px 0; background: none; }
+details.fold.config > summary { padding: 0; }
+details.fold.config > summary::before { content: "▸"; display: inline-block; width: 1.1em; }
+details.fold.config[open] > summary::before { content: "▾"; }
+details.fold.config > .config-entries { padding: 0 0 2px 1.1em; }
 .config-entries > div { margin: 2px 0; }
+/* A section heading's buttons and checks (Try pushes', Work in progress'). */
+.rbody .sec-head > .sec-check { margin: 0 0 0 8px; font-weight: normal; }
+.rbody .sec-head > .sec-link { display: flex; gap: 6px; align-items: center; }
+.rbody .sec-head > .sec-link > .checks { margin: 0 6px 0 0; font-weight: normal; }
 /* Work in progress's patches viewer, before its cost. */
 .rbody .sec-head > .sec-link { margin-left: auto; font-weight: normal; cursor: default; }
 .rbody .sec-head > .sec-link + .sec-cost { margin-left: 8px; }

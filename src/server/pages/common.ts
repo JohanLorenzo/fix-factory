@@ -250,6 +250,7 @@ export interface Check {
   ok: boolean;
   text: string;
   blocks?: true; // failing, the moz-phab command isn't offered
+  try?: true; // about try: said on the Try pushes heading when there is one
 }
 
 // The pre-submit checks the page can tell from the state (stack.ts check is the
@@ -268,7 +269,7 @@ export function submitChecks(r: RequestState, s: StackView, ctx: Pick<RenderCont
   return [
     { ok: wip === 0, text: wip === 0 ? "no WIP/DEBUG" : `${wip} WIP/DEBUG patches`, blocks: true },
     { ok: waiting === 0, text: waiting === 0 ? "every patch approved" : `waits for your review of ${waiting === 1 ? "1 patch" : `${waiting} patches`}`, blocks: true },
-    { ok: tryDone, text: tryDone ? "try complete and green" : pushes.length === 0 ? "no try push" : "try not complete and green" },
+    { ok: tryDone, text: tryDone ? "try complete and green" : pushes.length === 0 ? "no try push" : "try not complete and green", try: true },
     { ok: noReviewer === 0, text: noReviewer === 0 ? "r= on every patch" : `${noReviewer} patches without r=` },
     { ok: noBug === 0, text: noBug === 0 ? "every patch has a bug" : `${noBug} ${noBug === 1 ? "patch still says" : "patches still say"} Bug XXXXXXX` },
   ];

@@ -192,7 +192,7 @@ describe("one fixture per step of docs/MVP.md", () => {
 
   it("2. first signal: approve or decline the un-skip push on its row, its jobs, command and try_task_config under it", () => {
     const h = expanded("r-20261014-extensions-xpcshell");
-    assert.match(h, /From your request: .*<b>platforms<\/b>: linux, windows/);
+    assert.match(h, /Details: .*<b>platforms<\/b>: linux, windows/);
     const header = h.slice(0, h.indexOf("</summary>"));
     assert.doesNotMatch(header, /approve-push/, "not in the header: on its row");
     const row = rowOf(h, "push-unskip");
@@ -792,10 +792,10 @@ describe("one fixture per step of docs/MVP.md", () => {
   it("6. verify on try: one row per push, planned ones with Approve and Approve both, finished ones with their result", () => {
     const h = expanded("r-20261010-xpcshell-cwd");
     assert.match(rowOf(h, "push-A"), /<span class="name" title="Same configs[^"]*">planned push: Same configs and paths as the un-skip push/);
-    assert.match(h, /<h3 class="sec-head"><span class="sec-name">Try pushes \(\d+\)<\/span><span class="sec-controls"><form[^]*?>Approve both<\/button><\/form><\/span><\/h3>/);
+    assert.match(h, /<h3 class="sec-head"><span class="sec-name">Try pushes \(\d+\)<\/span>(?:<span class="checks[^]*?<\/span><\/span>)?<span class="sec-controls"><form[^]*?>Approve both<\/button><\/form><\/span><\/h3>/);
     const done = Object.values(get("r-20261010-xpcshell-cwd").pushes).find((p) => p.result === "failures")!;
     assert.match(rowOf(h, `push-${done.id}`), /<span class="state">291 failures, 12 groups<\/span>/);
-    assert.ok(h.indexOf('id="push-A"') < h.indexOf('data-patch="'), "at the top of the body");
+    assert.ok(h.indexOf('id="push-A"') > h.indexOf('data-fold="jobs"'), "after the Tasks");
   });
 
   it("each row's state on its left edge, as in the progress bar; landed rows in their own compact list", () => {
@@ -808,7 +808,7 @@ describe("one fixture per step of docs/MVP.md", () => {
     for (const p of Object.values(r.pushes)) if (!p.result) delete r.pushes[p.id];
     const n = Object.keys(r.pushes).length;
     const h = renderRequest(r, ctx, true).value;
-    assert.match(h, new RegExp(`<span class="sec-name">Try pushes \\(${n}\\)</span></h3><div class="sec-body"><details class="fold pushes" data-fold="finished-pushes"><summary>${n} finished try push`));
+    assert.match(h, new RegExp(`<span class="sec-name">Try pushes \\(${n}\\)</span>(?:(?!</h3>)[^])*</h3><div class="sec-body">(?:<form class="cmd joined ask-push"(?:(?!</form>)[^])*</form>)?<details class="fold pushes" data-fold="finished-pushes"><summary>${n} finished try push`));
   });
 
   it("6. verify on try: a push's row names it by its few-word title, its full purpose in its tooltip", () => {
@@ -885,11 +885,31 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.equal(icon("abandoned"), "abandoned: Abandoned on Phabricator");
   });
 
-  it("one stack: its submit controls come right after the try pushes, so its rows meet what landed below them", () => {
-    const h = expanded("r-20261010-xpcshell-cwd");
-    const submit = h.indexOf('<div class="stack-submit">');
-    assert.ok(submit > h.indexOf('id="push-') && submit < h.indexOf('id="patch-'), "after the pushes, before the patch rows");
-    assert.equal(h.split('<div class="stack-submit">').length, 2, "once");
+  it("one stack: Push to try… and how try stands on the Try pushes heading, moz-phab submit on Work in progress's before Review patches", () => {
+    const r = structuredClone(get("r-20261010-xpcshell-cwd"));
+    for (const [n, p] of Object.values(r.patches).entries()) p.revision = 100 + n;
+    const h = renderRequest(r, ctx, true).value;
+    const heading = (name: string) => {
+      const at = h.indexOf(`<span class="sec-name">${name} (`);
+      return h.slice(at, h.indexOf("</h3>", at));
+    };
+    assert.match(heading("Try pushes"), /<span class="checks sec-check"><span class="bad">(no try push|try not complete and green)<\/span><\/span>[^]*data-ask-push/);
+    assert.match(heading("Work in progress"), />moz-phab submit<[^]*Review patches/);
+    assert.doesNotMatch(heading("Work in progress"), /try/i, "try is said on its own heading");
+    assert.ok(h.indexOf('<form class="cmd joined ask-push"') > h.indexOf('<span class="sec-name">Try pushes ('), "its box in the Try pushes section");
+    assert.doesNotMatch(h, /<div class="stack-submit">/);
+  });
+
+  it("the request's running jobs are said on its Tasks line, a label each with how many run, not at the top of its body", () => {
+    const r = structuredClone(get("r-20261010-xpcshell-cwd"));
+    const base = Object.values(r.jobs).find((j) => j.item === undefined)!;
+    for (const [job, name] of [["j-e1", "estimate-review-effort"], ["j-e2", "estimate-review-effort"], ["j-poll", "phab.ts poll"]]) {
+      r.jobs[job] = { ...base, job, name, kind: "script", startedAt: "2026-10-15T08:59:00.000Z", endedAt: undefined, exitCode: undefined };
+    }
+    const h = renderRequest(r, ctx, true).value;
+    const head = h.slice(h.indexOf('data-fold="jobs"'), h.indexOf("</summary>", h.indexOf('data-fold="jobs"')));
+    assert.match(head, new RegExp(`<span class="sub working">${jobLabel("estimate-review-effort")} \\(2\\), ${jobLabel("phab.ts poll")}</span>`));
+    assert.ok(!h.slice(h.indexOf('<div class="rbody">'), h.indexOf('data-fold="jobs"')).includes("/jobs/j-poll/"), "not above them");
   });
 
   it("closed groups: Phabricator's abandoned icon, saying why, on one line until hovered, with a grey edge", () => {
@@ -1264,11 +1284,11 @@ describe("one fixture per step of docs/MVP.md", () => {
   it("a landed patch leaves its stack; a stack with no patch left isn't shown, its groups are under Landed", () => {
     const r = structuredClone(get("r-20261001-mouse-button"));
     const before = renderRequest(r, ctx, true).value;
-    assert.match(before, /<div class="stack-submit">/);
+    assert.match(before, />moz-phab submit</);
     // i-m2 landed; p-m1 lands on Phabricator while its group still waits for review.
     r.patches["p-m1"].review!.status = "published";
     const h = renderRequest(r, ctx, true).value;
-    assert.doesNotMatch(h, /<div class="stack-submit">/);
+    assert.doesNotMatch(h, />moz-phab submit</);
     const landed = h.indexOf('<h3 class="sec-head"><span class="sec-name">Landed (');
     assert.ok(landed >= 0 && landed < h.indexOf('id="patch-p-m1"') && landed < h.indexOf('id="patch-p-m2"'));
   });
@@ -1369,11 +1389,11 @@ describe("a burndown with closed groups, running agents and a dropped patch", ()
   const section = (from: string, to: string) => h.slice(h.indexOf(from), h.indexOf(to, h.indexOf(from)));
 
   it("shows only the config fields that have a value, in words, and nothing when the title already says it all", () => {
-    assert.doesNotMatch(h, /From your request/, "the folder is already in the title");
+    assert.doesNotMatch(h, /data-fold="config"/, "the folder is already in the title");
     assert.doesNotMatch(h, /<b>tests<\/b>|\[\]/);
     const r = structuredClone(get(ID));
     r.config = { folders: [], tests: [], platforms: [], constraints: [] };
-    assert.doesNotMatch(renderRequest(r, ctx, true).value, /From your request/);
+    assert.doesNotMatch(renderRequest(r, ctx, true).value, /data-fold="config"/);
   });
 
   it("lists the patch of a left-as-is group as dropped on the group's row, without a bug number", () => {

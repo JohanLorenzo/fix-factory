@@ -354,8 +354,9 @@ export function bugBox(request: string, patch: string, back: string, cls = "inli
 
 // The checks say what isn't ready yet; you decide, but a WIP or DEBUG commit is never submitted.
 // Only the checks that fail, before the command: you decide, but a WIP or DEBUG commit is never submitted.
-export function submitControls(r: RequestState, stack: StackView, back: string, ctx: RenderContext): Html {
-  const checks = submitChecks(r, stack, ctx);
+// withTry: false when the Try pushes heading says how try stands.
+export function submitControls(r: RequestState, stack: StackView, back: string, ctx: RenderContext, withTry = true): Html {
+  const checks = submitChecks(r, stack, ctx).filter((c) => withTry || !c.try);
   const failing = checks.filter((c) => !c.ok);
   return html`${failing.length ? html`<span class="checks">${failing.map((c) => html`<span class="bad">${c.text}</span>`)}</span>` : null}${mozPhabButton(r, stack, failing.some((c) => c.blocks) ? failing.filter((c) => c.blocks).map((c) => c.text).join("; ") : undefined, ctx)}`;
 }

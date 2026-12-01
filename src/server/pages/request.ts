@@ -63,6 +63,7 @@ import {
   isLanded,
   itemFileLink,
   firstOf,
+  submitChecks,
 } from "./common.ts";
 
 // One line per request; the body only when expanded, so the overview stays small.
@@ -228,11 +229,16 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
   const finished = rest.filter((p) => p.result);
   const shownPlans = new Set(r.needsUser.map((n) => recoveryPlanFor(r, n)));
   const plans = r.recoveryPlans.filter((p) => !shownPlans.has(p));
-  // A try push's jobs (push, watch) are on its row.
-  const running = Object.values(r.jobs).filter((j) => j.item === undefined && j.endedAt === undefined && !(j.purpose?.push !== undefined && j.purpose.push in r.pushes));
-  // What you told the factory in the box below is worked on right above it.
-  const recovering = running.filter((j) => j.name === "recover");
-  const others = running.filter((j) => j.name !== "recover");
+  // What you told the factory in the box below is worked on right above it; the request's other running jobs are
+  // said on its Tasks line.
+  const recovering = Object.values(r.jobs).filter((j) => j.item === undefined && j.endedAt === undefined && j.name === "recover");
+  // Under the prompt, before the body: what your request said, the request it was split from or into, its meta bug.
+  const top = [configLine(r), splitLine(r), r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : null].filter((x) => x !== null);
+  // One stack: Push to try… and how try stands on the Try pushes heading, its moz-phab button on Work in progress's.
+  const one = stacks.length === 1 ? stacks[0] : undefined;
+  const pushable = one !== undefined && livePatches(r, one).some((p) => p.revision !== undefined) && r.step !== "done";
+  const trySection = pushes.length > 0 || askedPush(r) !== null || pushable;
+  const tryCheck = one && trySection ? submitChecks(r, one, ctx).find((c) => c.try && !c.ok) : undefined;
 
   const repro = items.filter((i) => i.state === "waiting for a try repro");
   const toStack = items.filter((i) => i.state !== "waiting for a try repro");
@@ -240,32 +246,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
   // What's worked on: a row each (a patch of a stack, or a work item not in one), by its work item for its cost.
   const wip = [...stacks.flatMap((s) => livePatches(r, s).filter((p) => !isDropped(r, p))), ...loose].map((p) => p.item).concat([...repro, ...open].map((i) => i.id));
   return html`<div class="rbody">
-    ${others.length ? html`<div class="jobs">${others.map((j) => jobLine(r, j, ctx))}</div>` : null}
-    ${configLine(r)}
-    ${splitLine(r)}
-    ${pushes.length || askedPush(r)
-      ? foldSection(
-          r,
-          ctx,
-          "pushes",
-          "pushes-section",
-          sectionHead("Try pushes", pushes.length, undefined, planned.length > 1 ? html`<span class="sec-controls">${approvePushControls(r, planned, back)}</span>` : null),
-          html`${askedPush(r)}${active.length ? html`<div class="rows">${active.map((p) => pushRowOf(r, p, ctx))}</div>` : null}${
-            finished.length || declined.length
-              ? html`<details class="fold pushes" data-fold="finished-pushes"><summary>${plural(finished.length, "finished try push")}${declined.length ? `, ${declined.length} declined or withdrawn` : ""}</summary>${foldContent(
-                  r,
-                  ctx,
-                  "finished-pushes",
-                  () =>
-                    html`<div class="rows">${finished.map((p) => pushRowOf(r, p, ctx))}${
-                      declined.length ? html`<details class="fold" data-fold="declined-pushes"><summary>${declined.length} declined or withdrawn</summary>${foldContent(r, ctx, "declined-pushes", () => html`<div class="rows">${declined.map((p) => pushRowOf(r, p, ctx))}</div>`)}</details>` : null
-                    }</div>`,
-                )}</details>`
-              : null
-          }${active.length ? null : nextPushLine(r)}`,
-        )
-      : null}${stacks.length === 1 ? stackSubmit(r, stacks[0], ctx) : null}${pushes.length || stacks.length === 1 ? html`<hr class="part">` : null}
-    ${r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : null}
+    ${top.length ? html`<div class="rtop">${top}</div>` : null}
     ${wip.length
       ? foldSection(
           r,
@@ -273,7 +254,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
           "wip",
           "wip-section",
           // One stack: its patches' viewer is for what's in progress (landed ones aren't in it).
-          sectionHead("Work in progress", wip.length, costOf(r, [...new Set(wip.flatMap((x) => (x === undefined ? [] : r.items[x]?.jobs ?? [])))].map((j) => r.jobs[j]), ctx), null, stacks.length === 1 ? html`<span class="sec-link">${stackViewerLink(r, stacks[0])}</span>` : null),
+          sectionHead("Work in progress", wip.length, costOf(r, [...new Set(wip.flatMap((x) => (x === undefined ? [] : r.items[x]?.jobs ?? [])))].map((j) => r.jobs[j]), ctx), null, one ? html`<span class="sec-link">${submitControls(r, one, back, ctx, !trySection)}${stackViewerLink(r, one)}</span>` : null),
           html`${stacks.map((s) => stackSection(r, s, ctx, stacks.length > 1))}
     ${loose.length ? html`<h3>Patches</h3><div class="rows">${loose.map((p) => patchRow(r, p, ctx))}</div>` : null}
     ${
@@ -287,6 +268,34 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
     ${closedSection(handOffs(r, ctx), closedFold(r, items.filter((i) => (itemBucket(r, i, ctx) === "closed" && i.state !== "taken over") || r.movedTo?.[i.id] !== undefined), ctx))}
     ${stacks.length || loose.length || items.length || landed.length ? html`<hr class="part">` : null}
     ${requestJobs(r, ctx)}
+    ${trySection
+      ? foldSection(
+          r,
+          ctx,
+          "pushes",
+          "pushes-section",
+          sectionHead(
+            "Try pushes",
+            pushes.length,
+            undefined,
+            html`${tryCheck ? html`<span class="checks sec-check"><span class="bad">${tryCheck.text}</span></span>` : null}${planned.length > 1 ? html`<span class="sec-controls">${approvePushControls(r, planned, back)}</span>` : null}`,
+            pushable ? html`<span class="sec-link">${verifyStackButton()}</span>` : null,
+          ),
+          html`${pushable ? verifyStackBox(r.id, back) : null}${askedPush(r)}${active.length ? html`<div class="rows">${active.map((p) => pushRowOf(r, p, ctx))}</div>` : null}${
+            finished.length || declined.length
+              ? html`<details class="fold pushes" data-fold="finished-pushes"><summary>${plural(finished.length, "finished try push")}${declined.length ? `, ${declined.length} declined or withdrawn` : ""}</summary>${foldContent(
+                  r,
+                  ctx,
+                  "finished-pushes",
+                  () =>
+                    html`<div class="rows">${finished.map((p) => pushRowOf(r, p, ctx))}${
+                      declined.length ? html`<details class="fold" data-fold="declined-pushes"><summary>${declined.length} declined or withdrawn</summary>${foldContent(r, ctx, "declined-pushes", () => html`<div class="rows">${declined.map((p) => pushRowOf(r, p, ctx))}</div>`)}</details>` : null
+                    }</div>`,
+                )}</details>`
+              : null
+          }${active.length ? null : nextPushLine(r)}`,
+        )
+      : null}
     ${notesFold(r, plans)}
     ${recoveryAnswers(r, ctx)}
     ${recovering.length ? html`<div class="jobs">${recovering.map((j) => jobLine(r, j, ctx))}</div>` : null}
@@ -323,9 +332,9 @@ function inWords(v: unknown): string {
 function splitLine(r: RequestState): Html | null {
   const link = (id: string) => html`<a href="${requestUrl(id)}">${id}</a>`;
   if (r.splitInto) {
-    return html`<div class="sub" style="margin-top:6px">Split into ${join(r.splitInto.map(link), ", ")}: its work items, patches and pushes went there.</div>`;
+    return html`<div class="sub">Split into ${join(r.splitInto.map(link), ", ")}: its work items, patches and pushes went there.</div>`;
   }
-  return r.splitFrom ? html`<div class="sub" style="margin-top:6px">Split from ${link(r.splitFrom)}, whose try pushes it keeps.</div>` : null;
+  return r.splitFrom ? html`<div class="sub">Split from ${link(r.splitFrom)}, whose try pushes it keeps.</div>` : null;
 }
 
 function configLine(r: RequestState): Html | null {
@@ -334,7 +343,7 @@ function configLine(r: RequestState): Html | null {
     return null;
   }
   // Mostly your request said back, or what the title says: folded, an entry a line.
-  return html`<details class="fold config" data-fold="config"><summary>From your request: ${entries.map(([k]) => k).join(", ")}</summary><div class="config-entries">${entries.map(([k, v]) => html`<div><b>${k}</b>: ${v}</div>`)}</div></details>`;
+  return html`<details class="fold config" data-fold="config"><summary>Details: ${entries.map(([k]) => k).join(", ")}</summary><div class="config-entries">${entries.map(([k, v]) => html`<div><b>${k}</b>: ${v}</div>`)}</div></details>`;
 }
 
 function metaBugLine(r: RequestState, back: string, ctx: RenderContext): Html {
@@ -390,8 +399,7 @@ function stackSection(r: RequestState, s: StackView, ctx: RenderContext, header:
     ${header ? stackSubmit(r, s, ctx, submitted) : null}`;
 }
 
-// Verifying and submitting the stack: with one stack, right under the try pushes (so its rows meet what landed below
-// them); with several, under each.
+// Verifying and submitting a stack, under it when there are several (one stack's are on the section headings).
 function stackSubmit(r: RequestState, s: StackView, ctx: RenderContext, submitted = livePatches(r, s).some((p) => p.revision !== undefined) && r.step !== "done"): Html {
   return html`<div class="stack-submit">${submitted ? verifyStackButton() : null}${submitControls(r, s, requestUrl(r.id), ctx)}</div>${submitted ? verifyStackBox(r.id, requestUrl(r.id)) : null}`;
 }
@@ -1158,12 +1166,17 @@ function itemJobs(r: RequestState, i: ItemView, ctx: RenderContext): Html | null
   return groupJobs(r, i, jobs, ctx);
 }
 
-// The request's own jobs (route-request, recover, plan-try-pushes, try watch…), the running ones at the top of the body.
+// The request's own jobs (route-request, plan-try-pushes, phab polls…), newest first; what runs is said on its heading,
+// a label each with how many run, so the page doesn't shift as they start and end. A try push's jobs (push, watch) are
+// on its row, an answer to you above the box you typed in.
 function requestJobs(r: RequestState, ctx: RenderContext): Html | null {
   const jobs = Object.values(r.jobs)
-    .filter((j) => j.item === undefined && j.endedAt !== undefined)
+    .filter((j) => j.item === undefined && (j.endedAt !== undefined || !(j.name === "recover" || (j.purpose?.push !== undefined && j.purpose.push in r.pushes))))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  return jobs.length ? html`<details class="fold" data-fold="jobs"><summary class="sec-head">${sectionHead("Tasks", jobs.length, costOf(r, jobs, ctx))}</summary>${foldContent(r, ctx, "jobs", () => html`<div class="jobs">${jobs.map((j) => jobLine(r, j, ctx))}</div>`)}</details>` : null;
+  const running = new Map<string, number>();
+  for (const j of jobs.filter((j) => j.endedAt === undefined)) running.set(jobLabel(j.name), (running.get(jobLabel(j.name)) ?? 0) + 1);
+  const now = running.size ? html`<span class="sub working">${[...running].map(([label, n]) => (n > 1 ? `${label} (${n})` : label)).join(", ")}</span>` : null;
+  return jobs.length ? html`<details class="fold" data-fold="jobs"><summary class="sec-head">${sectionHead("Tasks", jobs.length, costOf(r, jobs, ctx), now)}</summary>${foldContent(r, ctx, "jobs", () => html`<div class="jobs">${jobs.map((j) => jobLine(r, j, ctx))}</div>`)}</details>` : null;
 }
 
 // A bug draft's description, its markdown to copy: to paste in the form when it's too long for the form's URL. Its id

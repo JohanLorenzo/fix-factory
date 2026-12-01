@@ -455,7 +455,14 @@
     // Push to try… opens its box under its line, focused; again, closes it.
     var ask = t.closest("[data-ask-push]");
     if (ask) {
-      var box = ask.closest(".stack-submit").nextElementSibling;
+      // With one stack, on the Try pushes heading, which it unfolds; with several, under each.
+      var section = ask.closest(".sec");
+      if (section && section.classList.contains("folded")) {
+        section.classList.remove("folded");
+        opened.delete(keyOf(section));
+        saveOpened();
+      }
+      var box = section ? section.querySelector("form.ask-push") : ask.closest(".stack-submit").nextElementSibling;
       box.hidden = !box.hidden;
       if (!box.hidden) box.querySelector("textarea").focus();
     }
