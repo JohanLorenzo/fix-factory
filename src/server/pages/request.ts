@@ -11,7 +11,7 @@ import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
 import { groupJobs, jobLine } from "./activity.ts";
-import { flagAsk, itemBucket, itemSentence, needsYouDetail, progressLine, requestProgress, submittedDetail, type Bucket } from "./progress.ts";
+import { flagAsk, itemBucket, itemSentence, needsYouDetail, needsYouLine, progressLine, requestProgress, submittedDetail, type Bucket } from "./progress.ts";
 import {
   actionKind,
   bugUrl,
@@ -77,8 +77,8 @@ export function renderRequest(r: RequestState, ctx: RenderContext, open = ctx.op
   return html`<details class="req${needs ? " needs" : ""}" id="req-${r.id}" data-request="${r.id}" data-section="${sectionOf(r)}"${open ? html` open` : null}>
     <summary>
       <span class="rname">${meta ? html`<a class="bug" href="${bugUrl(meta.bug!)}" target="_blank" rel="noopener">Bug ${meta.bug}</a> ${r.metaBug!.draft?.summary ?? requestName(r)}` : requestName(r)}</span>
-      <span class="rsum"><span class="rprog">${progressLine(progress, submittedDetail(r, ctx), true, needsYouDetail(r, progress))}</span>${summary ? ` · ${summary}` : null}</span>
-      ${r.title && r.text.trim() ? html`<span class="rprompt" title="${r.text}">${r.text}</span>` : null}
+      <span class="rsum"><span class="rprog">${progressLine(progress, submittedDetail(r, ctx), true, "", true)}</span>${summary ? ` · ${summary}` : null}</span>
+      <span class="rline">${needsYouLine(progress, needsYouDetail(r, progress))}${r.title && r.text.trim() ? html`<span class="rprompt" title="${r.text}">${r.text}</span>` : null}</span>
       <span class="rright">${cost > 0 ? html`<a class="cost hide-sm" href="${profileUrl(ctx, r.id)}" target="_blank" rel="noopener" title="What the agents of this request cost so far: its profile">${formatCost(cost)}</a>` : null}${
         one ? html`${stackViewerLink(r, one)}${stackMenu(r, one, ctx)}` : null
       }</span>

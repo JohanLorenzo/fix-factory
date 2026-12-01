@@ -118,7 +118,7 @@ describe("overview", () => {
     assert.match(page, /<span title="What the agents of every request cost; \$[\d.]+ of it for those not finished">spent <b>\$[\d.]+<\/b><\/span>/);
     // Hovering the count lists what runs, each linked to its row.
     assert.match(page, /<span class="running" tabindex="0">agents <b>10\/10<\/b><span class="running-list"><a href="#(patch|item|req)-[^"]+"><b>[^<]+<\/b> /);
-    assert.match(page, /<span class="progress"><span class="pbar">(<span class="[a-z-]+" style="flex-grow:\d+"><\/span>){7}<\/span><span class="needs-you">18 need you<\/span> · <span class="working">8 working<\/span> · <span class="landable">2 landable<\/span> · <span class="submitted">2 submitted<\/span> · <span class="to-review">9 to review<\/span> · <span class="pending">3 pending<\/span> · <span class="landed">3 landed<\/span><\/span>/, "landed: the finished requests' too; closed ones aren't progress");
+    assert.match(page, /<span class="progress"><span class="pbar">(<span class="[a-z-]+" style="flex-grow:\d+" title="\d+ [a-z ]+"><\/span>){7}<\/span><span class="needs-you">18 need you<\/span> · <span class="working">8 working<\/span> · <span class="landable">2 landable<\/span> · <span class="submitted">2 submitted<\/span> · <span class="to-review">9 to review<\/span> · <span class="pending">3 pending<\/span> · <span class="landed">3 landed<\/span><\/span>/, "landed: the finished requests' too; closed ones aren't progress");
     assert.ok(page.includes(cmd({ cmd: "tell-factory" })));
     assert.match(page, /placeholder="New request, or more for an active one: tell the factory…/, "what it's for: a new request, or more for an active one");
     assert.match(page, /<link rel="icon" href="data:image\/svg\+xml,[^"]*🏭/);
@@ -145,7 +145,7 @@ describe("overview", () => {
     const r = get("r-20260930-errorsummary");
     assert.equal(requestSummary(r), "");
     const head = page.slice(page.indexOf('id="req-r-20260930-errorsummary"'));
-    assert.match(head.slice(0, head.indexOf("</summary>")), /<span class="rsum"><span class="rprog"><span class="pbar"><span class="landed" style="flex-grow:1"><\/span><\/span><span class="landed">1 landed<\/span><\/span><\/span>/);
+    assert.match(head.slice(0, head.indexOf("</summary>")), /<span class="rsum"><span class="rprog"><span class="pbar"><span class="landed" style="flex-grow:1" title="1 landed"><\/span><\/span><span class="landed">1 landed<\/span><\/span><\/span>/);
   });
 
   it("lists the try pushes still running across requests, each linked to its row in its request", () => {
@@ -368,7 +368,8 @@ describe("one fixture per step of docs/MVP.md", () => {
     const h = expanded("r-20261013-tab-failures");
     const said = "restart the browser_pinnedTabs.js item, it has been waiting for a build slot since this morning";
     const summary = h.slice(0, h.indexOf("</summary>"));
-    assert.match(summary, /<span class="needs-you">2 need you<\/span> · <span class="working">1 working<\/span> · <span class="to-review">1 to review<\/span> · <span class="pending">1 pending<\/span><\/span> · answering you<\/span>/);
+    assert.match(summary, /<span class="rline"><span class="needs-you">2 need you/, "what needs you on its own line");
+    assert.match(summary, /<span class="rprog"><span class="pbar">[^]*?<\/span><span class="working">1 working<\/span> · <span class="to-review">1 to review<\/span> · <span class="pending">1 pending<\/span><\/span> · answering you<\/span>/);
     assert.ok(!summary.includes('data-key="recovery:j-recover"'), "its answer isn't in the summary");
     const body = h.slice(h.indexOf('<div class="rbody">'));
     const answer = body.indexOf('<div class="action reply" data-key="recovery:j-recover">');
@@ -480,7 +481,8 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(rowOf(h, "item-i-review"), /<span class="state"><span class="working">being reviewed by Opus · <span data-since="2026-10-15T08:59:00.000Z">1 min<\/span><\/span><\/span>/);
     assert.equal(state("i-wait"), "waiting for a build slot (0 builds running)");
     assert.equal(state("i-done"), "closed: already fixed by bug 2078564");
-    assert.match(h, /<span class="rprog"><span class="pbar">.*?<\/span><span class="needs-you">6 need you<\/span> · <span class="working">2 working<\/span>/);
+    assert.match(h, /<span class="rprog"><span class="pbar">.*?<\/span><span class="working">2 working<\/span>/);
+    assert.match(h, /<span class="rline"><span class="needs-you">6 need you/);
   });
   it("asks to retry a crashed reviewer, not to resume its author; and shows every ⚑ of a group, each with its answers", () => {
     const D = "r-20261015-downloads-stuck";
@@ -1373,7 +1375,7 @@ describe("a burndown with closed groups, running agents and a dropped patch", ()
     const r = structuredClone(get(ID));
     r.items["i-annotations"].state = "taken over";
     const head = renderRequest(r, ctx, false).value;
-    assert.match(head.slice(0, head.indexOf("</summary>")), /<span class="handed-over" style="flex-grow:1"><\/span><\/span>[^]*<span class="handed-over">1 handed over<\/span>/, "grey, last in its bar");
+    assert.match(head.slice(0, head.indexOf("</summary>")), /<span class="handed-over" style="flex-grow:1" title="1 handed over"><\/span><\/span>[^]*<span class="handed-over">1 handed over<\/span>/, "grey, last in its bar");
     assert.doesNotMatch(String(renderStrip([r], ctx)), /handed over/);
     assert.doesNotMatch(h, /<h3>Patches<\/h3>/, "no heading over dropped patches alone");
   });

@@ -311,17 +311,28 @@ const BAR: Bucket[] = ["landed", "landable", "submitted", "ready", "to review", 
 
 // A bar with one segment per bucket, then "2 need you · 1 working · 3 ready · 4 pending · 5 closed".
 // Closed groups aren't progress: never counted. Handed over ones only on a request's line (withHandedOver).
-export function progressLine(p: Progress, submitted = "", withHandedOver = true, needsYou = ""): Html {
+// needsYouApart: its "needs you" said by needsYouLine, elsewhere (a folded request's second line), not with the others.
+export function progressLine(p: Progress, submitted = "", withHandedOver = true, needsYou = "", needsYouApart = false): Html {
   const shown = BUCKETS.filter((b) => p[b] > 0 && b !== "closed" && (withHandedOver || b !== "handed over"));
   if (!shown.length) {
     return html`<span class="sub">nothing to work on yet</span>`;
   }
-  const cls = (b: Bucket) => b.replaceAll(" ", "-");
-  return html`<span class="pbar">${BAR.filter((b) => p[b] > 0 && (withHandedOver || b !== "handed over")).map((b) => html`<span class="${cls(b)}" style="flex-grow:${p[b]}"></span>`)}</span>${join(
-    // Submitted patches all in one state on Phabricator are named by it: "2 waiting for review".
-    shown.map((b) => html`<span class="${cls(b)}">${p[b]} ${b === "needs you" && p[b] === 1 ? "needs you" : b === "needs you" ? "need you" : b === "submitted" && submitted && !submitted.includes(",") ? submitted : b}${b === "submitted" && submitted && submitted.includes(",") ? `: ${submitted}` : b === "needs you" && needsYou ? `: ${needsYou}` : ""}</span>`),
+  // Each part of the bar says what it is when pointed at: as a request's top edge, it has no words next to it.
+  return html`<span class="pbar">${BAR.filter((b) => p[b] > 0 && (withHandedOver || b !== "handed over")).map((b) => html`<span class="${bucketClass(b)}" style="flex-grow:${p[b]}" title="${bucketWords(p, b, submitted)}"></span>`)}</span>${join(
+    shown.filter((b) => !(needsYouApart && b === "needs you")).map((b) => html`<span class="${bucketClass(b)}">${bucketWords(p, b, submitted, needsYou)}</span>`),
     " · ",
   )}`;
+}
+
+export function needsYouLine(p: Progress, needsYou = ""): Html | null {
+  return p["needs you"] > 0 ? html`<span class="needs-you">${bucketWords(p, "needs you", "", needsYou)}</span>` : null;
+}
+
+const bucketClass = (b: Bucket) => b.replaceAll(" ", "-");
+
+// Submitted patches all in one state on Phabricator are named by it: "2 waiting for review".
+function bucketWords(p: Progress, b: Bucket, submitted: string, needsYou = ""): string {
+  return `${p[b]} ${b === "needs you" && p[b] === 1 ? "needs you" : b === "needs you" ? "need you" : b === "submitted" && submitted && !submitted.includes(",") ? submitted : b}${b === "submitted" && submitted && submitted.includes(",") ? `: ${submitted}` : b === "needs you" && needsYou ? `: ${needsYou}` : ""}`;
 }
 
 export function sumProgress(list: Progress[]): Progress {
