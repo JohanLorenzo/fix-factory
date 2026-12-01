@@ -149,7 +149,7 @@ export function flagControlsOf(r: RequestState, n: NeedsUser, ctx: RenderContext
     case "submit": {
       const stack = findStack(r, n);
       const blocking = stack ? submitChecks(r, stack, ctx).filter((c) => c.blocks && !c.ok) : [];
-      controls = stack ? html`${stackViewerLink(r, stack)}${mozPhabButton(r.id, stack, blocking.length ? blocking.map((c) => c.text).join("; ") : undefined, ctx)}${blocking.map((c) => html`<span class="sub">${c.text}</span>`)}` : null;
+      controls = stack ? html`${stackViewerLink(r, stack)}${mozPhabButton(r, stack, blocking.length ? blocking.map((c) => c.text).join("; ") : undefined, ctx)}${blocking.map((c) => html`<span class="sub">${c.text}</span>`)}` : null;
       break;
     }
     case "resubmit": {
@@ -159,7 +159,7 @@ export function flagControlsOf(r: RequestState, n: NeedsUser, ctx: RenderContext
       // approved this version of it.
       const waiting = p !== undefined && unapproved([p], ctx.fingerprint).length > 0;
       controls = stack
-        ? html`${waiting ? html`<a class="btn small" href="${patchViewUrl(r, p!)}" target="_blank" rel="noopener">Review it ↗</a>` : null}${mozPhabButton(r.id, stack, waiting ? "This version needs your review: Review it, then Approve it in stack-viewer" : undefined, ctx, p?.sha)}${dismissButton(r.id, n.key, back)}`
+        ? html`${waiting ? html`<a class="btn small" href="${patchViewUrl(r, p!)}" target="_blank" rel="noopener">Review it ↗</a>` : null}${mozPhabButton(r, stack, waiting ? "This version needs your review: Review it, then Approve it in stack-viewer" : undefined, ctx, p?.sha)}${dismissButton(r.id, n.key, back)}`
         : null;
       break;
     }
@@ -357,7 +357,7 @@ export function bugBox(request: string, patch: string, back: string, cls = "inli
 export function submitControls(r: RequestState, stack: StackView, back: string, ctx: RenderContext): Html {
   const checks = submitChecks(r, stack, ctx);
   const failing = checks.filter((c) => !c.ok);
-  return html`${failing.length ? html`<span class="checks">${failing.map((c) => html`<span class="bad">${c.text}</span>`)}</span>` : null}${mozPhabButton(r.id, stack, failing.some((c) => c.blocks) ? failing.filter((c) => c.blocks).map((c) => c.text).join("; ") : undefined, ctx)}`;
+  return html`${failing.length ? html`<span class="checks">${failing.map((c) => html`<span class="bad">${c.text}</span>`)}</span>` : null}${mozPhabButton(r, stack, failing.some((c) => c.blocks) ? failing.filter((c) => c.blocks).map((c) => c.text).join("; ") : undefined, ctx)}`;
 }
 
 export function summaryId(request: string, stack: string): string {
@@ -382,9 +382,11 @@ export function patchViewUrl(r: RequestState, p: PatchView): string {
 // On the stack's branch: its worktree may have its try branch checked out.
 // One patch (single): moz-phab submits only that commit, the stack's others stay as they are on Phabricator.
 // From the stack's base on when it's a branch of the request.s own (<request>-base: central with commits autoland has, baseCommits):
-// moz-phab would take those for the stack's (its start is exclusive, as git's start..end).
-export function mozPhabCommand(stack: StackView, mozPhab = "moz-phab", single?: string): string {
-  const from = !single && stack.base?.endsWith("-base") ? ` ${stack.base}` : "";
+// moz-phab would take those for the stack's (its start is exclusive, as git's start..end). Landed patches still at the
+// bottom of its branch (autoland has them, central not yet) are left out too: moz-phab would reopen their revisions.
+export function mozPhabCommand(r: RequestState, stack: StackView, mozPhab = "moz-phab", single?: string): string {
+  const first = stack.order.findIndex((pid) => !isLanded(r, r.patches[pid]));
+  const from = single ? "" : first > 0 ? ` ${r.patches[stack.order[first]].sha.slice(0, 12)}^` : stack.base?.endsWith("-base") ? ` ${stack.base}` : "";
   return `cd ${stack.worktree} && git switch ${stack.branch} && ${mozPhab} submit${single ? ` --single ${single.slice(0, 12)}` : from}`;
 }
 
@@ -416,9 +418,10 @@ function reorgButton(r: RequestState, stack: StackView, key: string, ctx: Render
   return mozPhabControl(`mozphab-reorg-${r.id}-${stack.id}`, "moz-phab reorg", mozPhabReorgCommand(r, stack, ctx.mozPhab), { request: r.id, key });
 }
 
-function mozPhabButton(request: string, stack: StackView, disabled: string | undefined, ctx: RenderContext, single?: string): Html {
+function mozPhabButton(r: RequestState, stack: StackView, disabled: string | undefined, ctx: RenderContext, single?: string): Html {
+  const request = r.id;
   const id = `mozphab-${request}-${stack.id}${single ? `-${single.slice(0, 12)}` : ""}`;
-  return mozPhabControl(id, single ? "moz-phab --single" : "moz-phab submit", mozPhabCommand(stack, ctx.mozPhab, single), { request, stack: stack.id, ...(single ? { single } : {}) }, disabled);
+  return mozPhabControl(id, single ? "moz-phab --single" : "moz-phab submit", mozPhabCommand(r, stack, ctx.mozPhab, single), { request, stack: stack.id, ...(single ? { single } : {}) }, disabled);
 }
 
 // A planned command in plain words.

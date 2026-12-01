@@ -844,7 +844,7 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       const single = b.single === undefined ? undefined : stack.order.map((p) => r.patches[p]).find((p) => p?.sha === b.single);
       if (b.single !== undefined && !single) throw new HttpError(400, `${b.single} isn't a patch of ${stack.id}`);
       item = single?.item;
-      command = mozPhabCommand(stack, mozPhab, b.single);
+      command = mozPhabCommand(r, stack, mozPhab, b.single);
       name = b.single ? "moz-phab submit --single" : "moz-phab submit";
       cwd = stack.worktree;
       stackId = stack.id;

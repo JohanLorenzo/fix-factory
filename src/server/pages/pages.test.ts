@@ -2015,9 +2015,17 @@ describe("interdiff", () => {
 describe("moz-phab", () => {
   it("the moz-phab submit command starts after a stack's base of the request's own (central with commits autoland has)", () => {
   const st = { id: "root", folder: "a", branch: "r-root", worktree: "/wt/r-root", order: [] } as unknown as StackView;
-  assert.equal(mozPhabCommand({ ...st, base: "origin/main" }), "cd /wt/r-root && git switch r-root && moz-phab submit");
-  assert.equal(mozPhabCommand({ ...st, base: "r-base" }), "cd /wt/r-root && git switch r-root && moz-phab submit r-base");
+  const r = { patches: {}, items: {} } as unknown as RequestState;
+  assert.equal(mozPhabCommand(r, { ...st, base: "origin/main" }), "cd /wt/r-root && git switch r-root && moz-phab submit");
+  assert.equal(mozPhabCommand(r, { ...st, base: "r-base" }), "cd /wt/r-root && git switch r-root && moz-phab submit r-base");
 });
+  it("the moz-phab submit command starts above the landed patches still at the bottom of the stack's branch", () => {
+    const st = { id: "root", folder: "a", branch: "r-root", worktree: "/wt/r-root", base: "r-base", order: ["p-landed", "p-open", "p-top"] } as unknown as StackView;
+    const patch = (id: string, sha: string, status?: string) => ({ id, sha, ...(status ? { review: { status, reviewers: [] } } : {}) });
+    const r = { patches: { "p-landed": patch("p-landed", "a".repeat(40), "published"), "p-open": patch("p-open", "b".repeat(40), "accepted"), "p-top": patch("p-top", "c".repeat(40)) }, items: {} } as unknown as RequestState;
+    assert.equal(mozPhabCommand(r, st), `cd /wt/r-root && git switch r-root && moz-phab submit ${"b".repeat(12)}^`);
+    assert.equal(mozPhabCommand(r, st, "moz-phab", "c".repeat(40)), `cd /wt/r-root && git switch r-root && moz-phab submit --single ${"c".repeat(12)}`);
+  });
 });
 
 describe("not in the stack yet", () => {
