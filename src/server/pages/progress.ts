@@ -131,7 +131,7 @@ export function itemSentence(r: RequestState, i: ItemView, ctx: RenderContext): 
   if (i.state === "not started") {
     // next(): a test's later group waits for its first one's fix; the others for one of the groups investigating.
     const all = Object.values(r.items);
-    const first = all.slice(0, all.indexOf(i)).find((x) => x.group.tests[0] === i.group.tests[0] && UNSETTLED.includes(x.state));
+    const first = i.group.task !== undefined ? undefined : all.slice(0, all.indexOf(i)).find((x) => x.group.task === undefined && x.group.tests[0] === i.group.tests[0] && UNSETTLED.includes(x.state));
     // Each fix in progress has a worktree of its own: as many as the disk has room for (next()), or maxWorktrees.
     const text = first
       ? `not started yet: ${basename(i.group.tests[0])} has another item, started first: this one waits for its fix, which may also fix these test failures`

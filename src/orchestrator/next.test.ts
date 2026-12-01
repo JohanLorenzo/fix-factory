@@ -178,6 +178,13 @@ describe("1. request", () => {
     assert.equal((sc.commands[0] as { routed: { config: { tryWith?: string } } }).routed.config.tryWith, "abcdef123456");
   });
 
+  it("routes anything else to a plan, with neither folder nor revision", () => {
+    const sc = new Scenario("unrouted", { text: "Fix the harness issues listed in /home/me/issues.md" });
+    sc.step();
+    sc.complete("route", { report: routed({ kind: "plan", title: "xpcshell harness issues" }) });
+    assert.deepEqual((sc.commands[0] as { routed: object }).routed, { from: ID, title: "xpcshell harness issues", kind: "plan", config: { folders: [], tests: [], platforms: [], constraints: [] } });
+  });
+
   it("a routed try push goes to the work list with its push", () => {
     const sc = new Scenario("try-push", { rev: "abcdef123456", text: "fix the failures of try push abcdef123456" });
     assert.deepEqual(sc.settle(), ["watch:initial"]);
@@ -7238,5 +7245,55 @@ describe("folding as events come", () => {
       assert.deepEqual(f.state(), foldEvents(sc.events.slice(0, i + 1)), `after ${e.type}`);
     });
     assert.deepEqual(v.view, buildView(sc.events));
+  });
+});
+
+describe("a plan request", () => {
+  const title = "xpcshell: the Android kill timer starts before the launch";
+  const task = "remotexpcshelltests.py starts each test's kill timer before launchProcess, which waits behind _launchLock: start it once the launch returns. Evidence: /state/requests/r-1/items/i-x/notes/evidence.md.";
+  const planned = () => {
+    const sc = new Scenario("plan", { text: "Make work items of /home/me/harness-issues.md" });
+    assert.deepEqual(sc.settle(), ["recover:plan"]);
+    return sc;
+  };
+
+  it("starts with the agent that answers your messages, on its text, and stays open while that plan waits for you", () => {
+    const sc = planned();
+    const plan = sc.plan("recover:plan");
+    assert.equal(plan.name, "recover");
+    assert.equal(plan.agent?.vars?.text, "Make work items of /home/me/harness-issues.md");
+    sc.complete("recover:plan", { report: { answer: "One item: the other is bug 2096522.", plan: [{ cmd: "add-item", title, task, reason: "not filed anywhere" }], cannotDo: [], questions: [], feedback: [] } });
+    sc.settle();
+    assert.equal(sc.state().step, "investigate and fix");
+    assert.ok(sc.state().needsUser.some((n) => n.key.startsWith("recovery:")), "its plan asks you");
+    sc.now += HOUR;
+    sc.settle();
+    assert.equal(sc.state().step, "investigate and fix", "no item yet is no reason to end");
+  });
+
+  it("makes each work item you accept once, and its author gets the task instead of a test failure", () => {
+    const sc = planned();
+    sc.complete("recover:plan", { report: { answer: "", plan: [], cannotDo: [], questions: [], feedback: [] } });
+    sc.settle();
+    sc.add({ type: "item-asked", request: ID, title, task, tests: [], reason: "not filed anywhere" });
+    const started = sc.settle();
+    const items = Object.values(sc.state().items);
+    assert.deepEqual(items.map((i) => [i.id, i.group.message, i.group.task]), [["i-xpcshell-the-Android-kill-timer-starts-b", title, task]]);
+    const id = items[0].id;
+    assert.ok(started.includes(`wt:${id}`), started.join(", "));
+    assert.ok(!started.some((k) => k.startsWith("prior-art")), "no test to look up bugs of");
+    sc.complete(`wt:${id}`, { output: { name: `${ID}-${id}`, path: `/wt/${ID}-${id}`, branch: `${ID}-${id}` } });
+    sc.settle();
+    const author = sc.plan(`author:${id}:initial`);
+    assert.equal(author.name, "investigate-and-fix");
+    assert.match(String(author.agent?.vars?.test), /^the work item “xpcshell: the Android kill timer/);
+    assert.match(String(author.agent?.vars?.failureSummary), /isn't a test failure[\s\S]*What to do: remotexpcshelltests\.py starts/);
+    // What its author found outside its scope is the request's, its latest report's replacing an earlier one's.
+    sc.complete(`author:${id}:initial`, { report: { state: "left as-is", summary: "s", cause: "c", verification: "v", commits: [], landsAfter: [], feedback: [], findings: [{ title: "mozdevice's pidof misses renamed processes", text: "In task abc." }] } });
+    assert.deepEqual(sc.state().findings?.[id]?.list.map((f) => f.title), ["mozdevice's pidof misses renamed processes"]);
+    // Accepted again (the same plan twice): no second item.
+    sc.add({ type: "item-asked", request: ID, title, task, tests: [], reason: "not filed anywhere" });
+    sc.settle();
+    assert.equal(Object.keys(sc.state().items).length, 1);
   });
 });

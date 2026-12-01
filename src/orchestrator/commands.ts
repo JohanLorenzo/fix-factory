@@ -16,6 +16,7 @@ import { dataPath, requestDir, sessionIdFor, slug, type JobPlan } from "./plan.t
 import type { View } from "./view.ts";
 import type { Fingerprint } from "../state/approval.ts";
 import { patchFindings } from "../state/findings.ts";
+import { findingsOf, findingsRequestText } from "../state/issue-findings.ts";
 
 // An event of this command's request, without repeating the request.
 type RequestEvent = EventInput extends infer E ? (E extends unknown ? Omit<E, "request"> : never) : never;
@@ -506,6 +507,24 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       ev({ type: "tests-asked", tests: c.tests, reason: c.reason });
       done(true, c.reason);
       break;
+    case "add-item":
+      ev({ type: "item-asked", title: c.title.trim().slice(0, 200), task: c.task, tests: c.tests ?? [], reason: c.reason });
+      done(true, c.reason);
+      break;
+    case "plan-findings": {
+      // Those not sent yet: a request of their own, whose agent proposes their work items for you to accept.
+      const unsent = findingsOf(s).filter((f) => !f.sentTo);
+      if (!unsent.length) {
+        done(false, "its findings already went to a request, or it has none");
+        break;
+      }
+      const title = `Findings of ${s.title ?? s.id}`.slice(0, 80);
+      const request = newRequestId({ t: c.t, text: title }, ctx.exists);
+      effects.push({ type: "event", event: { type: "request-created", request, kind: "plan", title, text: findingsRequestText(s, ctx.config.stateDir, unsent), command: c.id } });
+      ev({ type: "findings-sent", to: request, keys: unsent.map((f) => f.key) });
+      done(true, `request ${request}`);
+      break;
+    }
     case "draft-meta-bug":
       ev({ type: "meta-draft-asked" });
       done(true);
@@ -550,8 +569,8 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       ev({ type: "user-done", key: `take-it:${c.item}` });
       // Leaving a test to whoever is on it leaves all its groups.
       if (takeIt) {
-        const test = s.items[c.item]?.group.tests[0];
-        for (const i of Object.values(s.items)) if (i.id !== c.item && i.group.tests[0] === test && !TERMINAL.includes(i.state)) ev({ type: "item-state", item: i.id, state: "handed back", ...detail });
+        const test = s.items[c.item]?.group.task === undefined ? s.items[c.item]?.group.tests[0] : undefined;
+        for (const i of Object.values(s.items)) if (test !== undefined && i.id !== c.item && i.group.tests[0] === test && !TERMINAL.includes(i.state)) ev({ type: "item-state", item: i.id, state: "handed back", ...detail });
       }
       // A stuck group handed back asks nothing more.
       for (const n of s.needsUser.filter((x) => x.item === c.item || (x.job !== undefined && s.jobs[x.job]?.item === c.item))) ev({ type: "user-done", key: n.key });
@@ -926,7 +945,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
   return effects;
 }
 
-const PLANNED = new Set<string>(["retry-job", "cancel-job", "resume-agent", "start-agent", "set-state", "redo-step", "edit-config", "shell", "hand-off", "split-request", "split-off", "move-groups", "fix-tests", "verify-stack"] satisfies PlannedCommand["cmd"][]);
+const PLANNED = new Set<string>(["retry-job", "cancel-job", "resume-agent", "start-agent", "set-state", "redo-step", "edit-config", "shell", "hand-off", "split-request", "split-off", "move-groups", "fix-tests", "verify-stack", "add-item"] satisfies PlannedCommand["cmd"][]);
 
 export const STOPPED = "stopped by you";
 

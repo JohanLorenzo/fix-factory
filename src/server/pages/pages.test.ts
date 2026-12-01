@@ -2108,3 +2108,33 @@ describe("not in the stack yet", () => {
     assert.match(String(nextPushLine(r)), /once the stack is ready: waiting for critical review of test_x\.js, test_y\.js \(investigating\)\./);
   });
 });
+
+describe("findings and work items that aren't test failures", () => {
+  it("lists what its authors found outside its scope, with a button making a request of those not sent yet", () => {
+    const r = structuredClone(get("r-20261015-downloads-stuck"));
+    const [item] = Object.keys(r.items);
+    r.findings = { [item]: { job: "j-x", list: [{ title: "The harness kills the next test", text: "See `remotexpcshelltests.py`." }, { title: "pidof misses renamed processes", text: "Task abc." }] } };
+    r.findingsSent = { "j-x:1": "r-20261201-findings" };
+    const h = renderRequest(r, ctx, true).value;
+    const section = h.slice(h.indexOf('data-fold="findings-folded"'));
+    assert.match(section, /Found outside its scope/);
+    assert.match(section, /<b>The harness kills the next test<\/b>/);
+    assert.match(section, /sent to <a href="\/requests\/r-20261201-findings">r-20261201-findings<\/a>/);
+    assert.ok(section.includes(cmd({ cmd: "plan-findings", request: r.id })));
+    assert.match(section, />Make a request of it</, "one not sent yet");
+  });
+
+  it("shows a work item's task where a test failure's message would be", () => {
+    const r = structuredClone(get("r-20261015-downloads-stuck"));
+    const id = "i-fetch";
+    r.items[id].group = { message: "xpcshell: kill the right process", tests: [], configs: [], task: "Kill the timed-out test's own process." };
+    r.title = "xpcshell fixes";
+    r.text = "Fix these harness issues.\n\n## The kill\n\nKill the right process.";
+    const h = renderRequest(r, ctx, true).value;
+    const row = rowOf(h, `item-${id}`);
+    assert.match(row, /<span class="name"[^>]*>xpcshell: kill the right process</, "named by its title");
+    assert.match(h, /<span class="rprompt" title="[^"]*">Fix these harness issues\.<\/span>/, "the text's first line");
+    assert.match(h, /<summary>Its text in full<\/summary><div class="testplan">[\s\S]*<b>The kill<\/b>/, "all of it, as markdown");
+    assert.doesNotMatch(row, /tests\.firefox\.dev/);
+  });
+});

@@ -24,10 +24,19 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
   comes to you.
 - **Authors** are resumed in their own session. They never push: a hook refuses any push from an agent.
 - **Follow-up bugs:** an author drafts one in `followUpBugs`: in address-review only for a reviewer comment that asks
-  for it (by its id), in investigate-and-fix only with its fix and for an issue unrelated to the failure (else the
-  report goes back). Each is a `follow-up-bug:<job>:<n>` ⚑ with the prefilled form, not assigned to you; the number you
+  for it (by its id), in investigate-and-fix only with its fix, for an issue unrelated to the failure that its patch
+  references by number (else the report goes back). Each is a `follow-up-bug:<job>:<n>` ⚑ with the prefilled form, not assigned to you; the number you
   paste goes to the author, to reference where it said it would. A later investigate-and-fix report of the same item
   replaces an earlier one's drafts.
+- **Findings:** an issue an author finds outside its request's scope (a harness bug other tests hit too) goes in its
+  report's `findings`, not in a question or a bug to file: the request lists its items' latest findings, and
+  "Make a request of these" (`plan-findings`) sends those not sent yet to a new plan request.
+- **Plan requests** (kind `plan`: text route-request finds neither a burndown nor a try push, or a request of
+  findings) start with the recover agent on their text, or the document it names; its plan proposes work items
+  (`add-item`: a title and a task, maybe tests) that you accept as any recovery plan. An item that isn't a test
+  failure skips the prior-art check and its test's ordering, and its author (investigate-and-fix) gets its task as
+  the failure; the rest (review, stack, try, submit) is as for any item. `add-item` works in any request; a done
+  request reopens for one. A plan request doesn't end while its plan waits for you.
 - **Try pushes** wait for your approval. A push you decline, with a reason, isn't made; the plan's others still
   wait for you. A stack's reviews and verification pushes are keyed
   by its code (git patch-id), not its commit ids: rewording a commit plans no new push. Pushes planned for code

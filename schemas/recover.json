@@ -466,6 +466,42 @@
               "reason"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "add-item"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "description": "The item's name on the page, under 80 characters: what's wrong and where (\"xpcshell: the Android kill timer starts before the launch\")."
+              },
+              "task": {
+                "type": "string",
+                "description": "What its author does, for an agent that knows nothing of this conversation: the problem, its evidence (the paths and links you were given: notes, task logs, other items), where the fix likely goes, and how a try push would show it fixed."
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Full paths of tests that fail because of it, if any are known: the try push that verifies the fix runs them."
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cmd",
+              "title",
+              "task",
+              "reason"
+            ],
+            "additionalProperties": false
           }
         ]
       }

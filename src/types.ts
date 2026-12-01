@@ -88,7 +88,7 @@ interface EventBase {
 }
 
 // "unrouted": typed in the main box, and route-request hasn't said what it is yet.
-export type RequestKind = "burndown" | "try-push" | "unrouted";
+export type RequestKind = "burndown" | "try-push" | "plan" | "unrouted"; // plan: a list of things to do, its items proposed by an agent for you to accept
 
 export interface FailureGroup {
   message: string; // the shared specific failure message, or the generic one for a single test
@@ -97,6 +97,7 @@ export interface FailureGroup {
   ratePerWeek?: number; // value, for stack ordering
   taskIds?: string[];
   late?: string[]; // messages of groups merged in after its author started: it's told about them
+  task?: string; // an item that isn't a test failure (add-item): what to do, message its title; tests, those it names
 }
 
 export interface BugDraft {
@@ -149,6 +150,9 @@ export type Event =
   | (EventBase & { type: "split-from"; from: RequestId }) // made by splitting that request
   | (EventBase & { type: "groups-moved"; to: RequestId; items: ItemId[] }) // they go on in that request
   | (EventBase & { type: "meta-draft-asked" }) // you want a meta bug for a stack that doesn't need one
+  | (EventBase & { type: "item-asked"; title: string; task: string; tests: string[]; reason: string }) // add-item: a work item made of it
+  | (EventBase & { type: "findings"; item: ItemId; job: JobId; findings: Finding[] }) // its author's latest findings
+  | (EventBase & { type: "findings-sent"; to: RequestId; keys: string[] }) // its findings (<job>:<n>) went to that plan request
   | (EventBase & { type: "tests-asked"; tests: string[]; reason?: string }) // failures already on central, or a push of yours showed, you want fixed too; why (older events have none)
   | (EventBase & { type: "author-queued"; item: ItemId; key: string; reason: string; message: string; plan?: JobPlan }) // your message to an author whose worktree is restored first; or a run you retried, as it is (plan)
   | (EventBase & { type: "verify-asked"; text: string })
@@ -278,6 +282,7 @@ export type Command =
   | (CommandBase & { cmd: "revise-test-plan"; patch: PatchId; text: string }) // what its agent should change
   | (CommandBase & { cmd: "set-reviewer"; patch: PatchId; reviewer: string }) // its r=, e.g. "#ai-frontend-reviewers-rotation"
   | (CommandBase & { cmd: "draft-meta-bug" }) // its agent drafts the optional meta bug
+  | (CommandBase & { cmd: "plan-findings" }) // its findings not sent yet become a plan request of their own
   | (CommandBase & { cmd: "tell-factory"; text: string; routed?: { from: RequestId; title: string; kind: Exclude<RequestKind, "unrouted">; folder?: string; rev?: string; config: Record<string, unknown> } }) // routed: route-request's answer, a request of its own named by its title
   | (CommandBase & { cmd: "reply-recovery"; job: JobId; text: string })
   | (CommandBase & { cmd: "start-now" })
@@ -312,6 +317,7 @@ export type PlannedCommand =
   | { cmd: "split-off"; title: string; groups: { item: ItemId; why: string }[]; reason: string } // those groups to a new request of their own, this one going on
   | { cmd: "move-groups"; to: RequestId; groups: { item: ItemId; why: string }[]; reason: string } // to another request of the same split, with their history
   | { cmd: "fix-tests"; tests: string[]; reason: string }
+  | { cmd: "add-item"; title: string; task: string; tests?: string[]; reason: string } // a work item that isn't a test failure: task, what its author does
   | { cmd: "verify-stack"; reason: string }; // a try push of the stack as it stands, without going back a step // a group for each, from the try pushes' failures, even ones already on central // new requests taking these groups, with their history; this one archived // you take them over in a session of your own: the factory writes its prompt
 
 // ---------------------------------------------------------------------------
@@ -331,13 +337,21 @@ export interface FollowUpBug {
   description: string;
 }
 
+// An issue an author found outside its request's scope (a harness or product bug other tests hit too): the request's
+// findings, from its items' latest reports, become a plan request when you ask.
+export interface Finding {
+  title: string;
+  text: string; // what's wrong, the evidence (paths, task links), where a fix would go
+}
+
 export interface InvestigateReport {
   state: "fix verified locally" | "left as-is" | "handed back" | "blocked" | "not reproduced" | "needs a try repro" | "needs a build"; // needs a try repro: commits are DEBUG commits widening the race; needs a build: build says which
   build?: "opt" | "debug"; // the build compiled locally it needs (native code): its worktree moves onto one, at the same path
   summary: string; // one line, shown on the status page
   disagreement?: string; // why it didn't follow your message: the factory stops and asks you
   question?: string; // a decision it leaves to you: a ⚑ on its group
-  followUpBugs?: (FollowUpBug & { unrelatedBecause: string })[]; // issues found on the way, unrelated to this failure: only with its fix
+  followUpBugs?: (FollowUpBug & { unrelatedBecause: string })[]; // issues found on the way, unrelated to this failure, that its patch references: only with its fix
+  findings?: Finding[]; // issues outside the request's scope, not fixed here: gathered for a request of their own
   otherFailures?: { test: string; message: string; configs: string[] }[]; // other tests' failures the request covers: work items of their own
   cause: string;
   evidence?: { source: "profile" | "log" | "local run" | "code reading"; ref?: string; finding: string }[]; // absent from reports older than it; ref: in the first ones
@@ -574,6 +588,9 @@ export interface RequestState {
   splitInto?: RequestId[]; // split into these, and archived
   movedTo?: Record<ItemId, RequestId>; // its groups the split moved, and where
   metaDraftAsked?: boolean; // you asked for a meta bug draft
+  askedItems?: { title: string; task: string; tests: string[]; reason: string; t: Iso }[]; // add-item's, each an item once made
+  findings?: Record<ItemId, { job: JobId; list: Finding[] }>; // each item's author's latest findings
+  findingsSent?: Record<string, RequestId>; // a finding (<job>:<n>) sent to that plan request
   askedTests?: string[]; // failures already on central, or a push of yours showed, you asked to fix too, by test path
   askedTestsWhy?: Record<string, string>; // why you asked, by test path
   askedTestsWhen?: Record<string, Iso>; // when you last asked, by test path

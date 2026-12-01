@@ -342,6 +342,8 @@ export const COMMAND_LABELS: Record<Command["cmd"], string> = {
   "split-off": "work items split off to a new request",
   "move-groups": "move of work items to another request",
   "fix-tests": "tests to fix too",
+  "add-item": "new work item",
+  "plan-findings": "request made of its findings",
   "verify-stack": "try push of the stack",
   "follow-up": "leave as a follow-up",
   "accept-review": "accept as reviewed",
@@ -504,11 +506,17 @@ function relativePath(path: string, folder: string | undefined): string {
 // "browser_foo.js", "sub/browser_foo.js, browser_bar.js", or the subfolder and test count of a larger group.
 export function groupLabel(r: RequestState, i: ItemView): string {
   const tests = i.group.tests;
+  if (i.group.task !== undefined) return i.group.message;
   if (tests.length <= 3) {
     return tests.map((t) => relativePath(t, r.folder)).join(", ");
   }
   const folder = i.folder === r.folder ? "" : relativePath(i.folder, r.folder);
   return `${folder ? `${folder}, ` : ""}${tests.length} tests`;
+}
+
+// An item in a few words: its test's file name, or the title of one that isn't a test failure.
+export function itemShortName(i: ItemView): string {
+  return i.group.task !== undefined || !i.group.tests.length ? i.group.message : (i.group.tests[0].split("/").pop() ?? i.id);
 }
 
 // Bug numbers, revisions and the given tests (by full path or file name) of a text, as links.
@@ -541,6 +549,7 @@ export function linkify(text: string, tests: string[] = [], file?: FileLink): Ht
 // The same, each test linked to its dashboard on tests.firefox.dev (manifests aren't tests).
 export function groupLinks(r: RequestState, i: ItemView): Html {
   const tests = i.group.tests;
+  if (i.group.task !== undefined) return html`${i.group.message}`;
   if (tests.length > 3) {
     return html`${groupLabel(r, i)}`;
   }

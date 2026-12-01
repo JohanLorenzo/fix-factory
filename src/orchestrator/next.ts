@@ -181,7 +181,7 @@ export function itemWorktrees(s: RequestState, view: View, worktreesDir: string)
 
 // One line for route-request's list of active requests.
 export function requestSummary(s: RequestState): string {
-  const what = s.kind === "burndown" ? `Flakiness burndown of ${s.folder}` : `Fix the failures of try push ${s.rev}`;
+  const what = s.kind === "burndown" ? `Flakiness burndown of ${s.folder}` : s.kind === "plan" ? `Plan: ${s.title ?? "work items from a list"}` : `Fix the failures of try push ${s.rev}`;
   const text = s.text.split("\n")[0].trim();
   return `${what} (step: ${s.step})${text ? `: ${text.slice(0, 200)}` : ""}`;
 }
@@ -379,12 +379,25 @@ export function removedWorktree(view: View, cwd: string): string | undefined {
   return restored && restored.startedAt > removed.startedAt ? undefined : name;
 }
 
+// What an item's author fixes, its prompt's {test} and {failureSummary}: its test's failure, or, for an item that isn't
+// one (add-item), the problem its task describes.
+export function authorAssignment(group: FailureGroup, summary: string): { test: string; failureSummary: string } {
+  const tests = group.tests;
+  if (group.task !== undefined) {
+    const named = tests.length ? ` Tests that fail because of it: ${tests.join(", ")}.` : "";
+    return {
+      test: `the work item “${group.message}”`,
+      failureSummary: `it isn't a test failure: the guide's "failure" is the problem it describes, its reproduction a run that shows that problem, and its fix what it asks for. What to do: ${group.task}${named}${summary ? ` ${summary}` : ""}`,
+    };
+  }
+  return { test: tests.length > 1 ? `${tests[0]} (and ${tests.length - 1} other tests)` : tests[0], failureSummary: summary };
+}
+
 // A fresh session of an item's author in its worktree, with its first run's inputs plus your instructions (start-agent).
 export function freshAuthorPlan(s: RequestState, view: View, stateDir: string, item: ItemId, key: string, prompt: string): JobPlan | undefined {
   const session = authorJobsOf(view, item).find((j) => j.purpose.reason === "initial");
   const i = s.items[item];
   if (!session || !i) return undefined;
-  const tests = i.group.tests;
   return {
     purpose: { key, what: "author", item, reason: "start" },
     kind: "agent",
@@ -395,10 +408,9 @@ export function freshAuthorPlan(s: RequestState, view: View, stateDir: string, i
       sessionId: sessionIdFor(s.id, key),
       resume: false,
       vars: {
-        test: tests.length > 1 ? `${tests[0]} (and ${tests.length - 1} other tests)` : tests[0],
+        ...authorAssignment(i.group, i.group.task !== undefined ? `\n\nInstructions for this run: ${prompt}` : `"${i.group.message}" on ${i.group.configs.length} configs.\n\nInstructions for this run: ${prompt}`),
         worktree: session.cwd,
         notes: join(itemDir(stateDir, s.id, item), "notes"),
-        failureSummary: `"${i.group.message}" on ${i.group.configs.length} configs.\n\nInstructions for this run: ${prompt}`,
         request: s.text.trim(),
       },
     },
@@ -516,6 +528,11 @@ class Planner {
 
   run(): void {
     this.reopenForAskedTests();
+    // Work items added once it was done reopen it, as tests you ask to fix do.
+    if (this.s.step === "done" && this.unmadeItems().length) {
+      this.setStep(Object.values(this.s.patches).some((p) => p.revision !== undefined) ? "landing" : "investigate and fix");
+      return;
+    }
     // An author's question or disagreement still waiting for you keeps the request open.
     if (this.s.step === "done" && this.asksYou()) {
       this.setStep(Object.keys(this.s.patches).length ? "landing" : "investigate and fix");
@@ -560,6 +577,7 @@ class Planner {
     this.verify();
     this.debugPushes();
     this.askedTests();
+    this.askedItems();
     this.reportedFailures();
     this.recordFailing();
     // Your messages to authors whose worktree is being restored, and your restarts of them.
@@ -1007,6 +1025,14 @@ class Planner {
     }
     if (this.s.kind === "burndown") {
       this.setStep("first signal");
+      return;
+    }
+    if (this.s.kind === "plan") {
+      // Its text (or the document it names) read by the agent that answers your messages: the work items it proposes
+      // are a plan you accept (add-item), as for a message.
+      const key = `recover:plan${this.stepEpoch("request")}`;
+      const job = this.want(key, () => this.agent("recover", "recover", { text: this.s.text, id: this.s.id, stateDir: requestDir(this.config, this.s.id) }, { key, cwd: this.config.stateDir, purpose: { reason: this.s.text.slice(0, 1000) } }));
+      if (job) this.setStep("investigate and fix");
       return;
     }
     if (this.s.rev && !this.s.pushes.initial) {
@@ -1599,12 +1625,32 @@ class Planner {
     }
   }
 
+  // Named by its test, or by its title for one that isn't a test failure.
   private createItem(group: FailureGroup): void {
-    const base = `i-${slug(basename(group.tests[0]).replace(/\.[^.]*$/, "")) || "failure"}`;
+    const name = group.tests.length ? basename(group.tests[0]).replace(/\.[^.]*$/, "") : group.message;
+    const base = `i-${slug(name) || "failure"}`;
     let id = base;
     for (let n = 2; this.s.items[id] || this.newItems.has(id); n++) id = `${base}-${n}`;
     this.newItems.set(id, group);
-    this.event(this.ev("item-created", { item: id, folder: folderOf(group.tests[0]), group }));
+    this.event(this.ev("item-created", { item: id, folder: group.tests.length ? folderOf(group.tests[0]) : (this.s.folder ?? ""), group }));
+  }
+
+  // Work items you added from a plan (add-item), each made once.
+  private unmadeItems(): NonNullable<RequestState["askedItems"]> {
+    const made = [...Object.values(this.s.items).map((i) => i.group), ...this.newItems.values()];
+    return (this.s.askedItems ?? []).filter((a) => !made.some((g) => g.task === a.task && g.message === a.title));
+  }
+
+  private askedItems(): void {
+    let created = false;
+    for (const a of this.unmadeItems()) {
+      const group: FailureGroup = { message: a.title, tests: a.tests, configs: [], task: a.task };
+      this.createItem(group);
+      created = true;
+    }
+    // Once on Phabricator, the request stays where it is: their patches go on top of the stack (newPatches).
+    const submitted = Object.values(this.s.patches).some((p) => p.revision !== undefined);
+    if (created && !submitted && at(this.s.step) > at("investigate and fix")) this.setStep("investigate and fix");
   }
 
   // New and unexplained failures become work items; the rest is noted by the triage handler.
@@ -1843,8 +1889,9 @@ class Planner {
     const paths = new Map(Object.values(this.s.items).flatMap((i) => i.group.tests.filter((t) => t.includes("/")).map((t) => [basename(t), t] as const)));
     const testOf = (i: ItemView) => (i.group.tests[0].includes("/") ? i.group.tests[0] : (paths.get(i.group.tests[0]) ?? i.group.tests[0]));
     const into = new Map<string, ItemView>();
+    // A work item that isn't a test failure is one of its own, whatever tests it names.
     for (const i of Object.values(this.s.items)) {
-      if (TERMINAL.includes(i.state)) continue;
+      if (TERMINAL.includes(i.state) || i.group.task !== undefined) continue;
       const test = testOf(i);
       const first = into.get(test);
       if (!first) {
@@ -1857,8 +1904,8 @@ class Planner {
     // A group only waiting for its DEBUG commits to go to try, when another group of its test has a fix: that fix may
     // well cover it, and its author checks.
     for (const i of Object.values(this.s.items)) {
-      if (i.state !== "waiting for a try repro" || i.id === ANNOTATIONS_ITEM) continue;
-      const fixed = Object.values(this.s.items).find((x) => x.id !== i.id && testOf(x) === testOf(i) && FIXING.includes(x.state));
+      if (i.state !== "waiting for a try repro" || i.id === ANNOTATIONS_ITEM || i.group.task !== undefined) continue;
+      const fixed = Object.values(this.s.items).find((x) => x.id !== i.id && x.group.task === undefined && testOf(x) === testOf(i) && FIXING.includes(x.state));
       if (fixed) this.merge(i, fixed, true, `another group of ${basename(i.group.tests[0])} has a fix: its author checks whether it covers this failure`);
     }
   }
@@ -1910,14 +1957,16 @@ class Planner {
         }),
       );
     } else {
+      // An item that isn't a test failure (add-item) has no test's bugs to look for, nor other groups of its test.
+      const task = item.group.task !== undefined;
       const test = item.group.tests[0];
-      const prior = this.want(`prior-art:${item.id}${e}`, () => this.cli("prior-art", "bugzilla.ts", ["prior-art", test], { item: item.id, purpose: { item: item.id } }));
+      const prior = task ? undefined : this.want(`prior-art:${item.id}${e}`, () => this.cli("prior-art", "bugzilla.ts", ["prior-art", test], { item: item.id, purpose: { item: item.id } }));
       const verdict =
         prior &&
         this.wantAgent(`prior-art-verdict:${item.id}${e}`, "prior-art-verdict", "prior-art-verdict", { test, facts: `in ${outPath(this.config, prior.job)}` }, { item: item.id, purpose: { item: item.id } });
-      if (!verdict) return;
-      const v = this.rep<PriorArtVerdictReport>(verdict);
-      if (v.verdict === "active") {
+      if (!task && !verdict) return;
+      const v = verdict ? this.rep<PriorArtVerdictReport>(verdict) : undefined;
+      if (prior && v?.verdict === "active") {
         // Groups failing the same test ask once, as the first of them, whichever's verdict found someone.
         const first = Object.values(this.s.items).find((i) => i.group.tests[0] === test)!;
         const key = `take-it:${first.id}`;
@@ -1929,7 +1978,7 @@ class Planner {
       }
       // Groups failing the same test go one at a time: the first one's fix often fixes the others' failures too.
       const all = Object.values(this.s.items);
-      const earlier = all.slice(0, all.indexOf(item)).filter((i) => i.group.tests[0] === test);
+      const earlier = task ? [] : all.slice(0, all.indexOf(item)).filter((i) => i.group.tests[0] === test);
       // Each worktree is ~6 GB: as many as the disk has room for, those being made counted (worktree.ts refuses under
       // MIN_FREE_GB), or maxWorktrees; the others wait for room.
       if (!this.view.byKey.has(`wt:${item.id}${e}`) && this.ctx.claimWorktree) {
@@ -1950,8 +1999,7 @@ class Planner {
       const path = this.out<{ path: string }>(wt).path;
       const groupFile = dataPath(this.config, this.s.id, `items/${item.id}${e}.json`);
       const rate = item.group.ratePerWeek === undefined ? "" : `, ${item.group.ratePerWeek} failures/week`;
-      const reuse = v.verdict === "reuse" && v.bug ? ` Bug ${v.bug} is already open for it: use it in the commit message.` : "";
-      const tests = item.group.tests.length > 1 ? `${test} (and ${item.group.tests.length - 1} other tests)` : test;
+      const reuse = v?.verdict === "reuse" && v.bug ? ` Bug ${v.bug} is already open for it: use it in the commit message.` : "";
       const fixed = earlier.filter((i) => WITH_PATCHES.includes(i.state)).map((i) => this.authorReport(i.id)?.job);
       const before = fixed.length
         ? ` This test already has a fix for another failure (${fixed.map((j) => `"${this.s.items[j!.item!].group.message}": the commits beyond origin/main in ${j!.cwd}`).join("; ")}). First check whether it fixes this failure too; if it does, change nothing and report "left as-is", saying so.`
@@ -1976,15 +2024,16 @@ class Planner {
         ? ` The factory's un-skip push ran your tests without these skip-ifs: ${lifted.join("; ")}. Unless the try results show one still needed for a failure your fix doesn't address, your commit removes them, as the skip-ifs your fix makes pointless.`
         : "";
       // Someone else may be fixing it, and you said what to do about it.
-      const first = Object.values(this.s.items).find((i) => i.group.tests[0] === test)!;
+      const first = task ? item : Object.values(this.s.items).find((i) => i.group.tests[0] === test)!;
       const told = this.s.answers[`take-it:${first.id}`];
-      const priorBug = v.verdict === "active" ? this.out<{ bugs: PriorArtBug[] }>(prior).bugs.find((b) => b.id === v.bug) : undefined;
-      const others = told ? ` Someone else may be fixing this test (${priorBug ? describePriorArt(priorBug) : v.quote.slice(0, 500)}). The user asked you to work on it anyway, saying: “${told}”.` : "";
+      const priorBug = prior && v?.verdict === "active" ? this.out<{ bugs: PriorArtBug[] }>(prior).bugs.find((b) => b.id === v.bug) : undefined;
+      const others = told && v ? ` Someone else may be fixing this test (${priorBug ? describePriorArt(priorBug) : v.quote.slice(0, 500)}). The user asked you to work on it anyway, saying: “${told}”.` : "";
+      const extras = `${reuse}${before}${sharedNote}${withPush}${others}${unskipped}`;
       this.want(`${prefix}:initial`, () =>
         this.agent(
           "author",
           "investigate-and-fix",
-          { test: tests, worktree: path, notes: join(itemDir(this.config.stateDir, this.s.id, item.id), "notes"), failureSummary: `"${item.group.message}" on ${item.group.configs.length} configs${rate}; the full group, with its configs and task ids, is in ${groupFile}.${reuse}${before}${sharedNote}${withPush}${others}${unskipped}`, request: this.requestForAuthors() },
+          { ...authorAssignment(item.group, task ? extras.trim() : `"${item.group.message}" on ${item.group.configs.length} configs${rate}; the full group, with its configs and task ids, is in ${groupFile}.${extras}`), worktree: path, notes: join(itemDir(this.config.stateDir, this.s.id, item.id), "notes"), request: this.requestForAuthors() },
           {
             key: `${prefix}:initial`,
             item: item.id,
@@ -2605,6 +2654,12 @@ class Planner {
     return before === 0 ? hash : `${hash}-${before + 1}`;
   }
 
+  // A plan request whose items are still to come: its plan waits for you, or its agent is writing it.
+  private planPending(): boolean {
+    if (this.s.kind !== "plan") return false;
+    return this.s.needsUser.some((n) => n.key.startsWith("recovery:")) || this.view.jobs.some((j) => j.name === "recover" && !j.end);
+  }
+
   private stacks(): void {
     const step = at(this.s.step);
     // At the meta bug, a burndown's stack may still get its skip-if removal; until it's submitted, its order may change.
@@ -2621,7 +2676,7 @@ class Planner {
         // DEBUG commits go to try on top of the stack: without one, nothing carries them but a push of their own.
         if (unpushed.length) this.raise("repro-only", { action: "Only DEBUG commits are left, and no stack to push them with", detail: `${unpushed.map((g) => basename(g.item.group.tests[0])).join(", ")}: Push now on their rows pushes them on their own, or close these items.` });
       } else if (items.every((i) => !WITH_PATCHES.includes(i.state))) {
-        if (this.workListPending || this.asksYou()) return;
+        if (this.workListPending || this.asksYou() || this.planPending()) return;
         this.note("Every item ended without a patch.");
         this.setStep("done");
       } else {

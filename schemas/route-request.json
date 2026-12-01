@@ -9,9 +9,10 @@
       "type": "string",
       "enum": [
         "burndown",
-        "try-push"
+        "try-push",
+        "plan"
       ],
-      "description": "For a new request: burning down a folder's flakiness, or fixing a try push's failures."
+      "description": "For a new request: burning down a folder's flakiness, fixing a try push's failures, or a plan: anything else to do, a list of things written in the text or in a document it names (a path), whose work items an agent proposes."
     },
     "folder": {
       "type": "string",

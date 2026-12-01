@@ -1,12 +1,13 @@
 import { basename } from "node:path";
 import { ANNOTATIONS_ITEM, needsMetaBug as stackNeedsMetaBug, sameBugDraft } from "../../state/meta-bug.ts";
 import { md } from "./md.ts";
+import { findingsOf, type FindingEntry } from "../../state/issue-findings.ts";
 import { REQUEST_STEPS } from "../commands.ts";
 import type { BugDraft, ItemId, ItemView, PatchId, JobView, NeedsUser, PatchView, PushView, Regression, RequestState, ReviewPatchReport, ReviewerStatus, StackView } from "../../types.ts";
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
-import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
+import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
@@ -27,6 +28,7 @@ import {
   formatCost,
   formatDate,
   groupLabel,
+  itemShortName,
   groupLinks,
   hasBug,
   isDraft,
@@ -80,7 +82,7 @@ export function renderRequest(r: RequestState, ctx: RenderContext, open = ctx.op
     <summary>
       <span class="rname">${meta ? html`<a class="bug" href="${bugUrl(meta.bug!)}" target="_blank" rel="noopener">Bug ${meta.bug}</a> ${r.metaBug!.draft?.summary ?? requestName(r)}` : requestName(r)}</span>
       <span class="rsum"><span class="rprog">${progressLine(progress, submittedDetail(r, ctx), true, "", true)}</span>${summary ? ` · ${summary}` : null}</span>
-      <span class="rline">${needsYouLine(progress, needsYouDetail(r, progress))}${r.title && r.text.trim() ? html`<span class="rprompt" title="${r.text}">${r.text}</span>` : null}</span>
+      <span class="rline">${needsYouLine(progress, needsYouDetail(r, progress))}${r.title && r.text.trim() ? html`<span class="rprompt" title="${r.text}">${r.text.trim().split("\n")[0]}</span>` : null}</span>
       <span class="rright">${cost > 0 ? html`<a class="cost hide-sm" href="${profileUrl(ctx, r.id)}" target="_blank" rel="noopener" title="What the agents of this request cost so far: its profile">${formatCost(cost)}</a>` : null}</span>
       ${one ? html`<span class="rmenu">${stackMenu(r, one, ctx)}</span>` : null}
       ${actionsSummary(r, ctx)}
@@ -233,7 +235,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
   // said on its Tasks line.
   const recovering = Object.values(r.jobs).filter((j) => j.item === undefined && j.endedAt === undefined && j.name === "recover");
   // Under the prompt, before the body: what your request said, the request it was split from or into, its meta bug.
-  const top = [configLine(r), splitLine(r), r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : null].filter((x) => x !== null);
+  const top = [textLine(r), configLine(r), splitLine(r), r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : null].filter((x) => x !== null);
   // One stack: Push to try… and how try stands on the Try pushes heading, its moz-phab button on Work in progress's.
   const one = stacks.length === 1 ? stacks[0] : undefined;
   const pushable = one !== undefined && livePatches(r, one).some((p) => p.revision !== undefined) && r.step !== "done";
@@ -266,6 +268,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
       : null}
     ${landedRows.length ? landedSection(r, ctx, landedRows.map((x) => x.row), costOf(r, [...new Set([...landed.map((i) => i.id), ...partly.map((p) => p.item!)])].flatMap((i) => r.items[i].jobs.map((j) => r.jobs[j])), ctx)) : null}
     ${closedSection(handOffs(r, ctx), closedFold(r, items.filter((i) => (itemBucket(r, i, ctx) === "closed" && i.state !== "taken over") || r.movedTo?.[i.id] !== undefined), ctx))}
+    ${findingsSection(r, ctx)}
     ${stacks.length || loose.length || items.length || landed.length ? html`<hr class="part">` : null}
     ${requestJobs(r, ctx)}
     ${trySection
@@ -335,6 +338,14 @@ function splitLine(r: RequestState): Html | null {
     return html`<div class="sub">Split into ${join(r.splitInto.map(link), ", ")}: its work items, patches and pushes went there.</div>`;
   }
   return r.splitFrom ? html`<div class="sub">Split from ${link(r.splitFrom)}, whose try pushes it keeps.</div>` : null;
+}
+
+// A text of several lines (a list of things to do, a plan request's findings): its first line on the request's line,
+// all of it here, as the markdown it is.
+function textLine(r: RequestState): Html | null {
+  const text = r.text.trim();
+  if (!r.title || !text.includes("\n")) return null;
+  return html`<details class="fold config" data-fold="text"><summary>Its text in full</summary><div class="testplan">${md(text)}</div></details>`;
 }
 
 function configLine(r: RequestState): Html | null {
@@ -434,7 +445,7 @@ function optionalMetaBug(r: RequestState, s: StackView, ctx: RenderContext): Htm
   const drafting = Object.values(r.jobs).some((j) => j.name === "write-meta-bug" && j.endedAt === undefined);
   // Asked, it's drafted from the stack once its items are done: until then, what it waits for.
   const unsettled = Object.values(r.items).filter((i) => !SETTLED.includes(i.state));
-  const names = unsettled.map((i) => i.group.tests[0].split("/").pop()).join(", ");
+  const names = unsettled.map(itemShortName).join(", ");
   return html`<div class="metabug sub">${lead}: ${
     drafting
       ? "its draft is being written"
@@ -661,7 +672,7 @@ function groupRow(r: RequestState, i: ItemView, ctx: RenderContext): Html {
     // Named by the DEBUG commits it waits with, a line each as a fix's patches, the tests in its state; otherwise by its
     // tests. Tests are linked to their failures on tests.firefox.dev.
     name: named.length ? html`<span class="patchlines">${named.map((t) => html`<span class="patchline"><span class="pphab"></span><span class="pbug"></span><span class="pname" title="${t}">${t}</span><span class="end"></span></span>`)}</span>` : groupLinks(r, i),
-    title: [...i.group.tests, i.group.configs.join(", ")].join("\n"),
+    title: i.group.task !== undefined ? i.group.message : [...i.group.tests, i.group.configs.join(", ")].join("\n"),
     // Redo is on the top line: the group's patches are in its folded body, and it's what you'd want of it.
     end: i.id === ANNOTATIONS_ITEM && !Object.values(r.jobs).some((j) => j.item === i.id && j.endedAt === undefined)
       ? html`${redoAnnotationsButton(r.id, requestUrl(r.id))} ${costLabel(r, i, ctx)}`
@@ -709,6 +720,10 @@ function closeButton(r: RequestState, i: ItemView): Html {
 // tests.firefox.dev's pass/fail table (its rates are a click away).
 function failure(r: RequestState, i: ItemView, prefix: string | null = "The failure"): Html {
   const g = i.group;
+  if (g.task !== undefined) {
+    const body = html`<div class="failure">${g.message}</div>${g.tests.length ? html`<div class="sub">${g.tests.join(", ")}</div>` : null}<div class="testplan">${md(g.task, g.tests)}</div>`;
+    return prefix === null ? body : html`<h4 class="part">The work item</h4><div class="partbody">${body}</div>`;
+  }
   const tests = g.tests.length > 1 ? g.tests.map((t) => (r.folder && t.startsWith(`${r.folder}/`) ? t.slice(r.folder.length + 1) : t)).join(", ") : null;
   const dashboard = /\.(toml|ini)$/.test(g.tests[0]) ? null : html` · <a href="https://tests.firefox.dev/test.html?test=${encodeURIComponent(g.tests[0])}" target="_blank" rel="noopener">rates on tests.firefox.dev ↗</a>`;
   const rate = g.ratePerWeek === undefined ? null : html` · ${g.ratePerWeek} failures/week`;
@@ -720,7 +735,7 @@ function failure(r: RequestState, i: ItemView, prefix: string | null = "The fail
 
 // On a patch's row: its cause, then the failure in one sentence and where it failed.
 function whyPart(r: RequestState, i: ItemView): Html {
-  return html`${investigationHtml(i)}<h4 class="part">The failure</h4><div class="partbody">${failureLine(r, i)}</div>`;
+  return html`${investigationHtml(i)}<h4 class="part">${i.group.task !== undefined ? "The work item" : "The failure"}</h4><div class="partbody">${failureLine(r, i)}</div>`;
 }
 
 // The harness's words for a failure it retried in a fresh browser, which say nothing on their own.
@@ -730,6 +745,7 @@ const RETRIED = /^Test had failures, will retry$/;
 // laid out like tests.firefox.dev's pass/fail table.
 function failureLine(r: RequestState, i: ItemView): Html {
   const g = i.group;
+  if (g.task !== undefined) return html`<div class="failure">${g.message}</div>`;
   const what = RETRIED.test(g.message) ? "Failed, then passed when retried in a fresh browser" : g.message;
   const rate = g.ratePerWeek === undefined ? null : html` · ${g.ratePerWeek} failures/week`;
   const dashboard = /\.(toml|ini)$/.test(g.tests[0]) ? null : html` · <a href="https://tests.firefox.dev/test.html?test=${encodeURIComponent(g.tests[0])}" target="_blank" rel="noopener">rates on tests.firefox.dev ↗</a>`;
@@ -1028,6 +1044,23 @@ function pastPlan(r: RequestState, p: RequestState["recoveryPlans"][number]): Ht
   )}${p.cannotDo.map((t) => html`<li>Can't do: ${t}</li>`)}${p.questions.map((t) => html`<li>Asked you: ${t}</li>`)}</ul></details>`;
 }
 
+// What its authors found outside its scope and didn't fix, each from its item's latest report: those not sent yet
+// become a request of their own on your click. Sent ones say where they went.
+function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
+  const all = findingsOf(r);
+  if (!all.length) return null;
+  const unsent = all.filter((f) => !f.sentTo);
+  // Items still investigating may find more: said, not waited for.
+  const working = Object.values(r.items).filter((i) => !SETTLED.includes(i.state)).length;
+  const head = sectionHead("Found outside its scope", all.length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
+  const row = (f: FindingEntry) => {
+    const i = r.items[f.item];
+    const from = html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${f.sentTo ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>` : null}`;
+    return html`<details class="fold" data-fold="finding-${f.key}"><summary><b>${f.title}</b> <span class="sub">${from}</span></summary><div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div></details>`;
+  };
+  return foldSection(r, ctx, "findings", "findings-section", head, html`<div class="notes">${all.map(row)}</div>`);
+}
+
 // A note's subject on one line in bold, the rest when opened, one point per line.
 // The factory's notes and the recovery plans already answered are all notes, oldest first.
 function notesFold(r: RequestState, plans: RequestState["recoveryPlans"]): Html | null {
@@ -1073,11 +1106,11 @@ function trustLine(r: RequestState, i: ItemView, ctx: RenderContext): Html | nul
 // reviews, the stack's), so it doesn't look stuck.
 export function nextPushLine(r: RequestState): Html | null {
   if (r.step !== "verify on try") return null;
-  const name = (item: ItemId | undefined) => (item === undefined ? "" : ` of ${r.items[item]?.group.tests[0]?.split("/").pop() ?? item}`);
+  const name = (item: ItemId | undefined) => (item === undefined ? "" : ` of ${r.items[item] ? itemShortName(r.items[item]) : item}`);
   const jobs = Object.values(r.jobs).filter((j) => j.endedAt === undefined && j.kind !== "try-watch");
   const running = jobs.map((j) => `${jobLabel(j.name)}${name(j.item)}`);
   // An item's state, when none of its jobs runs (they say it already).
-  const unsettled = Object.values(r.items).filter((i) => !SETTLED.includes(i.state) && !jobs.some((j) => j.item === i.id)).map((i) => `${i.group.tests[0].split("/").pop()} (${i.state})`);
+  const unsettled = Object.values(r.items).filter((i) => !SETTLED.includes(i.state) && !jobs.some((j) => j.item === i.id)).map((i) => `${itemShortName(i)} (${i.state})`);
   const waits = [...new Set([...running, ...unsettled])];
   if (!waits.length) return null;
   return html`<div class="sub">The next try push is planned once the stack is ready: waiting for ${waits.slice(0, 5).join(", ")}${waits.length > 5 ? ` and ${waits.length - 5} more` : ""}.</div>`;
@@ -1089,7 +1122,7 @@ export function notStackedHead(r: RequestState, open: ItemView[]): string {
   const ready = open.filter((i) => SETTLED.includes(i.state)).length;
   const unsettled = Object.values(r.items).filter((i) => !SETTLED.includes(i.state));
   if (!ready || !unsettled.length) return "Not in a stack yet";
-  const names = unsettled.map((i) => i.group.tests[0].split("/").pop());
+  const names = unsettled.map(itemShortName);
   const what = names.length > 3 ? `${names.length} other items are` : `${names.join(", ")} ${names.length === 1 ? "is" : "are"}`;
   return `Not in the stack yet: ${ready === 1 ? "its fix joins" : `their ${ready} fixes join`} it once ${what} done too`;
 }

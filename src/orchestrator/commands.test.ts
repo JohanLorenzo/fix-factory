@@ -305,6 +305,22 @@ describe("commands", () => {
     assert.deepEqual(commandEffects(cmd({ cmd: "tell-factory", request: "r-nope", text: "x" }), { config, exists: () => false, fingerprint: () => undefined, report: () => undefined, plan: () => undefined }), []);
   });
 
+  it("plan-findings makes a plan request of the findings not sent yet, each with its item and notes; add-item asks for a work item", () => {
+    const sc = withPatch();
+    sc.add({ type: "findings", request: ID, item: "i-a", job: "j-1", findings: [{ title: "The harness kills the next test", text: "See task abc." }] });
+    const effects = commandEffects(cmd({ cmd: "plan-findings" }), { config, state: sc.state(), view: sc.view(), exists: () => false, fingerprint: () => undefined, report: () => undefined, plan: () => undefined });
+    const created = effects.flatMap((e) => (e.type === "event" && e.event.type === "request-created" ? [e.event] : []))[0];
+    assert.equal(created.kind, "plan");
+    assert.equal(created.request, "r-20261015-findings-of-r-20261015-test");
+    assert.match(created.text, /## The harness kills the next test\n\nFound by work item i-a \(a\/test_a\.js\) of request r-20261015-test; its notes are in \/state\/requests\/r-20261015-test\/items\/i-a\/notes\.\n\nSee task abc\./);
+    for (const e of effects) if (e.type === "event" && e.event.request === ID) sc.add(e.event);
+    assert.deepEqual(sc.state().findingsSent, { "j-1:0": created.request });
+    run(sc, cmd({ cmd: "plan-findings" }));
+    assert.equal(executed(sc).at(-1)?.ok, false, "nothing left to send");
+    run(sc, cmd({ cmd: "add-item", title: "Fix the kill", task: "Kill the right process.", reason: "r" }));
+    assert.deepEqual(sc.state().askedItems?.map((a) => [a.title, a.task, a.tests]), [["Fix the kill", "Kill the right process.", []]]);
+  });
+
   it("tell-factory starts the recover agent, whose plan comes to you; a reply resumes it", () => {
     const sc = withPatch();
     const c = cmd({ cmd: "tell-factory", text: "Lando was down, re-push" });

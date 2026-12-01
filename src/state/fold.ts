@@ -157,6 +157,15 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "debug-push-asked":
           s.debugPushAsked = { item: e.item, t: e.t };
           break;
+        case "item-asked":
+          s.askedItems = [...(s.askedItems ?? []), { title: e.title, task: e.task, tests: e.tests, reason: e.reason, t: e.t }];
+          break;
+        case "findings":
+          s.findings = { ...s.findings, [e.item]: { job: e.job, list: e.findings } };
+          break;
+        case "findings-sent":
+          s.findingsSent = { ...s.findingsSent, ...Object.fromEntries(e.keys.map((k) => [k, e.to])) };
+          break;
         case "tests-asked":
           s.askedTests = [...new Set([...(s.askedTests ?? []), ...e.tests])];
           if (e.reason) s.askedTestsWhy = { ...s.askedTestsWhy, ...Object.fromEntries(e.tests.map((t) => [t, e.reason!])) };

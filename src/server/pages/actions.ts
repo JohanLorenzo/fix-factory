@@ -287,6 +287,11 @@ function commandButton(request: string, c: object, label: string, back: string, 
   return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ ...c, request }], back)}<button class="btn small${primary ? " primary" : ""}"${title ? html` title="${title}"` : null}>${label}</button></form>`;
 }
 
+// Its findings not sent yet become a plan request, whose agent proposes their work items for you to accept.
+export function planFindingsButton(request: string, n: number, back: string): Html {
+  return commandButton(request, { cmd: "plan-findings" }, `Make a request of ${n === 1 ? "it" : `these ${n}`}`, back, false, "A request of their own: its agent merges those that are one problem, leaves out what's fixed elsewhere, and proposes work items for you to accept");
+}
+
 export function pollPhabButton(request: string, back: string): Html {
   return commandButton(request, { cmd: "poll-phab" }, "Check Phabricator now", back, false, "Otherwise checked every 10 minutes while you're on the page, every few hours while you're away");
 }
@@ -461,6 +466,8 @@ function plannedText(c: PlannedCommand, r: RequestState): string {
       return `move ${c.groups.map((g) => itemLabel(r, g.item)).join(", ")} to a new request, “${c.title}”, this one going on`;
     case "fix-tests":
       return `fix these failures too, though already on central: ${c.tests.map((t) => t.split("/").pop()).join(", ")}`;
+    case "add-item":
+      return `add the work item “${c.title}”${c.tests?.length ? `, for ${c.tests.map((t) => t.split("/").pop()).join(", ")}` : ""}`;
     case "verify-stack":
       return "push the stack to try as it stands, for your approval, without going back a step";
     case "move-groups":
@@ -545,7 +552,7 @@ function splitParts(c: PlannedCommand, r: RequestState): Html | null {
 }
 
 function instructions(c: PlannedCommand, r: RequestState): string | undefined {
-  return c.cmd === "resume-agent" ? c.message : c.cmd === "start-agent" ? c.prompt : undefined;
+  return c.cmd === "resume-agent" ? c.message : c.cmd === "start-agent" ? c.prompt : c.cmd === "add-item" ? c.task : undefined;
 }
 
 // A group's ⚑ is handled on its row, a try push's on its row too; the request's own ⚑s (recovery plans,

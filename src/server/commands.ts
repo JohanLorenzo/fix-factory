@@ -52,6 +52,7 @@ type Field =
   | "boolean"
   | "boolean?"
   | "string[]"
+  | "string[]?"
   | "object"
   | "comments"
   | "reviewComments"
@@ -104,6 +105,8 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   "move-groups": { to: "string", groups: "groups", reason: "string" },
   "fix-tests": { tests: "string[]", reason: "string" },
   "verify-stack": { reason: "string" },
+  "add-item": { title: "string", task: "string", tests: "string[]?", reason: "string" },
+  "plan-findings": {},
   "accept-review": { item: "string" },
   "allow-push": { item: "string" },
   "follow-up-bug": { item: "string", key: "string", bug: "int" },
@@ -182,6 +185,9 @@ function checkField(name: string, spec: Field, value: unknown): string | null {
       return typeof value === "boolean" ? null : `${name} must be true or false`;
     case "boolean?":
       return value === undefined || typeof value === "boolean" ? null : `${name} must be true or false`;
+    case "string[]?":
+      if (value === undefined) return null;
+    // falls through
     case "string[]":
       return Array.isArray(value) && value.every((v) => typeof v === "string") ? null : `${name} must be a list of strings`;
     case "object":
@@ -259,7 +265,7 @@ export function validateCommand(input: unknown, getRequest: (id: string) => Requ
   return { ok: true, command: out as unknown as CommandInput };
 }
 
-const PLANNED = new Set<string>(["retry-job", "cancel-job", "resume-agent", "start-agent", "set-state", "redo-step", "edit-config", "shell", "hand-off", "split-request", "move-groups", "fix-tests"] satisfies PlannedCommand["cmd"][]);
+const PLANNED = new Set<string>(["retry-job", "cancel-job", "resume-agent", "start-agent", "set-state", "redo-step", "edit-config", "shell", "hand-off", "split-request", "move-groups", "fix-tests", "add-item"] satisfies PlannedCommand["cmd"][]);
 
 function project(c: object, spec: Record<string, Field>): Record<string, unknown> {
   const o = c as Record<string, unknown>;

@@ -122,7 +122,7 @@ export function handleFinished(input: HandlerInput): HandlerResult {
           from: s.id,
           title: r.title.trim().slice(0, 80),
           kind: r.kind,
-          ...(r.kind === "burndown" ? { folder: r.folder } : { rev: r.rev }),
+          ...(r.kind === "burndown" ? { folder: r.folder } : r.kind === "try-push" ? { rev: r.rev } : {}),
           // The push's own commits go with every try push of its fixes.
           config: { ...r.config, ...(r.config?.withPushCommits && r.kind === "try-push" ? { tryWith: r.rev } : {}), ...(questions.length ? { questions } : {}) },
         },
@@ -462,6 +462,8 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       r.followUpBugs?.forEach(({ unrelatedBecause, ...draft }, i) =>
         ev("needs-user", { key: `follow-up-bug:${job.job}:${i}`, action: "File the follow-up bug its author suggests", detail: `${`${draft.summary} (${draft.product} :: ${draft.component}). Unrelated to this failure: ${unrelatedBecause}`.slice(0, 600)}${answer.slice(0, 800)}`, item, bugDraft: draft }),
       );
+      // Its findings outside the request's scope: its latest report's replace an earlier one's.
+      if (r.findings?.length || input.state.findings?.[item]?.list.length) ev("findings", { item, job: job.job, findings: r.findings ?? [] });
       // One failure's fix is on one bug: a commit added after its first one had a bug doesn't get a bug of its own, unless
       // its draft says why it's a fix of its own (separateBecause: you asked for it in a new bug, say). A first commit
       // that is to file replaces the one that had it (a fix redone elsewhere, on a bug of its own).

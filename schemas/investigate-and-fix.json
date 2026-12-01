@@ -342,7 +342,7 @@
     },
     "followUpBugs": {
       "type": "array",
-      "description": "Only with state \"fix verified locally\": a real issue you found on the way that is unrelated to this failure, for someone to fix later; never what this failure's fix needs. A draft the user files, its number then sent to you. Not a file.",
+      "description": "Only with state \"fix verified locally\", and only for an issue your patch leaves to a bug of its own and references by its number (a comment where your code works around it): a draft the user files, its number then sent to you. Never what this failure's fix needs. An issue your patch doesn't reference goes in `findings`. Not a file.",
       "items": {
         "type": "object",
         "properties": {
@@ -370,6 +370,28 @@
           "summary",
           "description",
           "unrelatedBecause"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "Issues you found outside this request's scope and don't fix here (a harness or product bug other tests hit too, a tool that misbehaves), in any state: the factory gathers them across its items, merges those found more than once, and you make a request of them. Not what this failure's fix needs, nor what a follow-up bug covers.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What's wrong and where, in a line: \"remotexpcshelltests.py starts the kill timer before the launch\"."
+          },
+          "text": {
+            "type": "string",
+            "description": "What's wrong, its evidence (task ids and links, files in your notes folder by full path, bugs that may already cover it), and where a fix would go. Markdown."
+          }
+        },
+        "required": [
+          "title",
+          "text"
         ],
         "additionalProperties": false
       }
