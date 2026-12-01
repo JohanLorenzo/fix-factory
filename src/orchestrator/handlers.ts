@@ -376,7 +376,8 @@ export function handleFinished(input: HandlerInput): HandlerResult {
         files.push({ path, content: interdiff.diff });
         return { ...c, interdiffFile: relative(config.stateDir, path) };
       });
-      ev("push-changes", { stack: purpose.stack!, since: purpose.push!, changes, removed: o.removed });
+      // A push its author asked for is compared on its own patches: the earlier push's others aren't gone from it.
+      ev("push-changes", { stack: purpose.stack!, since: purpose.push!, changes, removed: purpose.stack!.startsWith("asked:") ? [] : o.removed });
       break;
     }
     case "test-plan": {

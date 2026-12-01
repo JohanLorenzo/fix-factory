@@ -1527,6 +1527,13 @@ describe("4. investigate and fix", () => {
   it("a try push its author asks for is planned on its commits on today's central, approved by you once its fix passed critical review, and its results resume the author", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");
+    // One made for an earlier ask: what changed since is compared with it.
+    sc.add({ type: "try-planned", request: ID, push: "test-a-ask-1111", purpose: "p", command: ["./mach", "try", "fuzzy"] });
+    sc.startJob({ purpose: { key: "dry-run:test-a-ask-1111", what: "dry-run", push: "test-a-ask-1111", args: ["fuzzy"], cwd: "/wt/s" }, kind: "script", name: "try.ts dry-run", cwd: "/wt/s", cli: { tool: "try.ts", args: [] } });
+    sc.complete("dry-run:test-a-ask-1111", { output: { ...dryOut, commits: ["c0ffee"] } });
+    sc.add({ type: "user-done", request: ID, key: "approve-push:test-a-ask-1111" });
+    sc.add({ type: "try-pushed", request: ID, push: "test-a-ask-1111", rev: "old", url: "u" });
+    sc.add({ type: "try-finished", request: ID, push: "test-a-ask-1111", result: "failures", summary: "1 failure" });
     // An earlier run's ask still waiting for your approval: this one's replaces it.
     sc.add({ type: "try-planned", request: ID, push: "test-a-ask-0000", purpose: "p", command: ["./mach", "try", "fuzzy"] });
     sc.add({ type: "needs-user", request: ID, key: "approve-push:test-a-ask-0000", action: "Approve", detail: "", item: "i-test-a" });
@@ -1546,6 +1553,9 @@ describe("4. investigate and fix", () => {
     sc.settle();
     assert.deepEqual(sc.open().filter((k) => k.startsWith("approve-push:")), [`approve-push:${push}`]);
     assert.ok(sc.state().pushes["test-a-ask-0000"].withdrawn, "the earlier ask is withdrawn");
+    const since = [...sc.view().byKey.keys()].find((k) => k.startsWith("since:asked:i-test-a:test-a-ask-1111:"));
+    assert.ok(since, "its changes since the push of its earlier ask, for its row");
+    assert.deepEqual(JSON.parse(sc.plan(since).files![0].content).old, ["c0ffee"]);
     assert.equal(sc.state().needsUser.find((n) => n.key === `approve-push:${push}`)?.item, "i-test-a", "its group waits for it");
     sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
     assert.deepEqual(sc.settle(), [`push:${push}`]);

@@ -1453,8 +1453,10 @@ function revisedText(r: RequestState, p: PushView): Html | null {
 // What it's judged by: what changed in the stack since its previous push (each changed patch's interdiff and what its
 // author said it fixes), and that push's regressions with the patch that claims to fix each.
 function sinceSection(r: RequestState, p: PushView, ctx: RenderContext): Html | null {
-  // A push planned before the planner knew of the changes still shows them while it waits for you.
-  const stack = Object.values(r.jobs).find((j) => j.purpose?.what === "dry-run" && j.purpose.push === p.id)?.purpose?.stack;
+  // A push planned before the planner knew of the changes still shows them while it waits for you. One its author asked
+  // for: its item's patches, compared with the latest push that had them (next.ts askedSince).
+  const asker = r.needsUser.find((n) => n.key === `approve-push:${p.id}`)?.item;
+  const stack = Object.values(r.jobs).find((j) => j.purpose?.what === "dry-run" && j.purpose.push === p.id)?.purpose?.stack ?? (asker === undefined ? undefined : `asked:${asker}`);
   const latest = stack === undefined ? undefined : r.pushChanges[stack];
   const since = p.since ?? (isWaiting(r, p) && latest?.since !== p.id ? latest?.since : undefined);
   if (since === undefined) {

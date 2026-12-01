@@ -2120,6 +2120,9 @@ class Planner {
       path,
     );
     if (!planned) return wait;
+    // While it waits for you: what changed in its patches since the latest push made that had them (their interdiffs, on
+    // its row), as a stack push shows.
+    if (planned.ids.some((id) => this.s.needsUser.some((n) => n.key === `approve-push:${id}`))) this.askedSince(item);
     // An earlier run's ask still waiting for you: this one's replaces it (asked again, the same push or another).
     for (const p of Object.values(this.s.pushes)) {
       if (p.id.startsWith(own) && !p.id.startsWith(`${own}${h}`) && !p.rev && p.declined === undefined) this.event(this.ev("try-declined", { push: p.id, text: "not needed anymore: its author asked for another push since", by: "factory" }));
@@ -2132,6 +2135,34 @@ class Planner {
       : `The user didn't make the try push you asked for${declined.length ? `: “${declined[0]}”` : ""}. Go on without it, then end with the JSON report again, without a tryRequest.`;
     this.resumeAuthor(item.id, `author:${item.id}${e}:asked:${author.job}`, "asked push", message);
     return true;
+  }
+
+  // stack.ts since on an item's patches against the latest push made that had one of them (by any of its shas, or one
+  // it asked for): its changes, as push-changes for the "asked:<item>" stack.
+  // In the repository, whose objects every worktree shares: the asked pushes' worktree stays free.
+  private askedSince(item: ItemView): void {
+    const cwd = this.config.firefoxRepo;
+    const patches = Object.values(this.s.patches)
+      .filter((p) => p.item === item.id && !droppedPatch(this.s, p))
+      .map((p) => ({ id: p.id, title: p.title, shas: [p.sha, ...[...(p.pastShas ?? [])].reverse()] }));
+    if (!patches.length) return;
+    const had = (commits: string[]) => patches.some((p) => p.shas.some((sha) => commits.some((c) => c.startsWith(sha.slice(0, 12)) || sha.startsWith(c.slice(0, 12)))));
+    const last = Object.values(this.s.pushes)
+      .filter((p) => p.rev)
+      .map((p) => ({ p, dry: this.view.byKey.get(`dry-run:${p.id}`)?.find(succeeded) }))
+      // Its own asks' pushes carry copies of its commits (on central): theirs by name.
+      .filter(({ p, dry }) => dry && (p.id.startsWith(`${item.id.replace(/^i-/, "").slice(0, 24)}-ask-`) || had(this.out<DryRunResult>(dry).commits)))
+      .sort((a, b) => (a.p.number ?? 0) - (b.p.number ?? 0))
+      .at(-1);
+    if (!last) return;
+    const input = dataPath(this.config, this.s.id, `since-asked-${item.id}-${last.p.id}-input.json`);
+    this.want(`since:asked:${item.id}:${last.p.id}:${shortHash(patches.map((x) => x.shas[0])).slice(0, 8)}`, () =>
+      this.cli("since", "stack.ts", ["since", "--cwd", cwd, input], {
+        cwd,
+        files: [{ path: input, content: JSON.stringify({ old: this.out<DryRunResult>(last.dry!).commits, patches }, null, 2) + "\n" }],
+        purpose: { stack: `asked:${item.id}`, push: last.p.id, item: item.id },
+      }),
+    );
   }
 
   private annotationsInput(wt: string): unknown[] | undefined {

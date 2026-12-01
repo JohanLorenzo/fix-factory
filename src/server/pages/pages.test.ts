@@ -1476,6 +1476,7 @@ describe("a burndown with closed groups, running agents and a dropped patch", ()
     assert.match(row, />Send</);
     // Also while a try push its author asked for waits for your approval: that ⚑ has no box of its own.
     r.pushes["close-ask-1"] = { id: "close-ask-1", purpose: "its reviewer's question", command: ["./mach", "try"] };
+    r.pushChanges = {};
     r.needsUser.push({ key: "approve-push:close-ask-1", action: "Approve try push close-ask-1", detail: "", item: "i-close", push: "close-ask-1", since: r.createdAt });
     const asked = rowOf(renderRequest(r, ctx, true).value, "patch-p-close");
     assert.ok(asked.includes(cmd({ cmd: "comment-fix", request: r.id, patch: "p-close" })), "its author still told what to change");
@@ -1889,6 +1890,18 @@ describe("lineDiff", () => {
 });
 
 describe("a push after an earlier one of the stack", () => {
+  it("one its author asks for shows what changed in its patches since the latest push that had them, while it waits for you", () => {
+    const r = structuredClone(get("r-20261005-newtab"));
+    const item = r.patches["p-panel"].item!;
+    r.pushes.prev = { id: "prev", purpose: "verify", command: [], number: 1, rev: "abc", url: "https://treeherder.mozilla.org/jobs?repo=try&revision=abc", result: "failures", summary: "20 failed" };
+    r.pushes.asked = { id: "asked", purpose: "what its author asked for", command: [] };
+    r.needsUser.push({ key: "approve-push:asked", action: "Approve", detail: "", item, push: "asked", since: r.createdAt });
+    r.pushChanges = { [`asked:${item}`]: { since: "prev", changes: [{ patch: "p-panel", status: "changed", old: "a", new: "b", interdiffFile: "x.diff" }], removed: [] } };
+    const row = rowOf(renderRequest(r, { ...ctx, readData: (f) => (f === "x.diff" ? "-old\n+new\n" : undefined) }, true).value, "push-asked");
+    assert.match(row, /Changed since push .*20 failed/);
+    assert.match(row, /<b>changed<\/b>: <a href="#patch-p-panel">[^]*<summary>Interdiff<\/summary>/);
+  });
+
   it("shows that push's regressions with what claims to fix each, then what changed since, with interdiffs", () => {
     const r = structuredClone(get("r-20261005-newtab"));
     r.pushes.prev = { id: "prev", purpose: "verify", command: [], number: 1, rev: "abc", url: "https://treeherder.mozilla.org/jobs?repo=try&revision=abc", result: "failures", summary: "20 failed" };
