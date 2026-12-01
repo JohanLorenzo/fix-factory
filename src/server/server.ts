@@ -379,6 +379,9 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       ...(opts.config.claudeCommand && opts.config.baseRef ? { terminal: { firefoxRepo: opts.config.firefoxRepo, worktreesDir: opts.config.worktreesDir, baseRef: opts.config.baseRef, claude: opts.config.claudeCommand.join(" ") } } : {}),
       interdiff: readInterdiff,
       pushCommits: pushCommitsOf,
+      // As the planner's: an open request whose work item for it you didn't drop.
+      testElsewhere: (test, request) =>
+        opts.state.listRequests().find((x) => x.id !== request && x.step !== "done" && x.kind !== "unrouted" && Object.values(x.items).some((i) => i.state !== "handed back" && i.group.tests.includes(test))),
       commitTitle,
       activity: (request, job) => renderActivity(request, job, activity(request, job, req), ctx(req)),
       sessionCost,

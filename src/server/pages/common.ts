@@ -27,6 +27,7 @@ export interface RenderContext {
   // The text of a patch's interdiffFile, read by the server inside stateDir.
   interdiff?: (p: PatchView) => string | undefined;
   pushCommits?: (r: RequestState, p: PushView) => string[] | undefined; // the commits a push carried, from its dry run
+  testElsewhere?: (test: string, request: RequestId) => RequestState | undefined; // another open request with a work item for that test
   commitTitle?: (sha: string) => string | undefined; // a commit's subject, read by the server from the repository
   // The lines its commit adds and removes, read with git.
   diffStat?: (p: PatchView) => { added: number; removed: number } | undefined;

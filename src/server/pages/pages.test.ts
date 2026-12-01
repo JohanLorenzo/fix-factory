@@ -1775,6 +1775,11 @@ describe("a made push's row", () => {
     const other = Object.values(r.items).find((i) => i.id !== "i-idb-quota")!;
     r.pushes["idb-quota-ask-b461"].failing = [{ test: other.group.tests[0], configs: ["test-linux/opt-xpcshell"] }];
     assert.equal(state(), "14 failures, 2 groups · 1 other test to their work items · its author: fix verified locally: not its patch");
+    // One you dropped that another request has: that request's.
+    other.state = "handed back";
+    const elsewhere = { ...r, id: "r-other", title: "Other failures" };
+    const row = () => rowOf(renderRequest(r, { ...ctx, testElsewhere: (t) => (t === other.group.tests[0] ? elsewhere : undefined) }, true).value, "push-idb-quota-ask-b461");
+    assert.match(row(), /<div class="next">→ left to <a href="\/requests\/r-other">Other failures<\/a><\/div>/);
   });
 
   it("a green push says only that", () => {

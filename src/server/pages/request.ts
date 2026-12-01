@@ -1664,6 +1664,13 @@ function toItems(r: RequestState, p: PushView): { test: string; configs: string[
     .map((f) => ({ ...f, item: itemOfTest(r, f.test) }));
 }
 
+// A test with no work item here, or one you dropped, that another open request has one for: that request's.
+function leftTo(r: RequestState, test: string, item: ItemView | undefined, ctx: RenderContext): Html | null {
+  if (item && item.state !== "handed back") return null;
+  const other = ctx.testElsewhere?.(test, r.id);
+  return other ? html`left to <a href="${requestUrl(other.id)}">${requestName(other)}</a>` : null;
+}
+
 // A test's latest work item, not one merged into another (closed as left as-is): the one it was merged into.
 function itemOfTest(r: RequestState, test: string): ItemView | undefined {
   const all = Object.values(r.items).filter((i) => i.group.tests.some((t) => testKey(t) === testKey(test)));
@@ -1782,6 +1789,8 @@ function stackPushAnalysis(r: RequestState, p: PushView, ctx: RenderContext, com
   const otherNext = (t: FailedTest): Html => {
     const item = itemOfTest(r, t.test);
     const central = t.verdict === "pre-existing" ? "fails the same way on central" : t.verdict === "infra" ? "infra: a retrigger is a push, ask for it" : null;
+    const left = leftTo(r, t.path ?? t.test, item, ctx);
+    if (left) return html`${central ? `${central} · ` : null}${left}`;
     if (!item) {
       if (t.verdict === "infra") return html`${central}`;
       // In a burndown, a test of its folder gets a work item (the planner's itemsFromTriage); another folder's doesn't.
@@ -1887,7 +1896,7 @@ function triageAnalysis(r: RequestState, p: PushView, ctx: RenderContext): Html 
   const all = [...groups.values()];
   const toItem = ({ test, configs, item }: (typeof items)[number]) =>
     html`<li>${relativeTest(r, test)}${configs.length ? html` <span class="sub">on ${configs.map((c) => c.replace(/^test-/, "")).join(", ")}</span>` : null}<div class="next">→ ${
-      item ? html`<a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>` : "no work item for it"
+      leftTo(r, test, item, ctx) ?? (item ? html`<a href="#${itemAnchor(r, item)}">${stateText(r, item, ctx)}</a>` : "no work item for it")
     }</div></li>`;
   const others = new Set([...(p.failing ?? []).map((f) => f.test), ...(p.analysis ?? []).flatMap((c) => (c.test ? [c.test] : []))].filter((t) => !ownFailing(r, { ...p, failing: [{ test: t, configs: [] }] }).length)).size;
   const verdictLabel = (v: string) => (v === "pre-existing" ? (ofStack(r, p) ? "not from the stack: central fails the same way" : "failing") : v === "infra" ? "infra: the job failed, not a test" : v);
