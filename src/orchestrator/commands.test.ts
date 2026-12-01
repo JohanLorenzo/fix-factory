@@ -317,8 +317,17 @@ describe("commands", () => {
     assert.deepEqual(sc.state().findingsSent, { "j-1:0": created.request });
     run(sc, cmd({ cmd: "plan-findings" }));
     assert.equal(executed(sc).at(-1)?.ok, false, "nothing left to send");
+    // One on topic after all: a work item here, once.
+    sc.add({ type: "findings", request: ID, item: "i-a", job: "j-2", findings: [{ title: "pidof misses renamed processes", text: "In task def." }] });
+    run(sc, cmd({ cmd: "fix-finding", key: "j-2:0" }));
+    const asked = sc.state().askedItems!.at(-1)!;
+    assert.equal(asked.title, "pidof misses renamed processes");
+    assert.match(asked.task, /^In task def\.\n\nFound by work item i-a \(a\/test_a\.js\) of request r-20261015-test; its notes are in /);
+    assert.equal(sc.state().findingsSent?.["j-2:0"], ID);
+    run(sc, cmd({ cmd: "fix-finding", key: "j-2:0" }));
+    assert.deepEqual(executed(sc).at(-1), { ok: false, detail: "that finding already went to a work item here" });
     run(sc, cmd({ cmd: "add-item", title: "Fix the kill", task: "Kill the right process.", reason: "r" }));
-    assert.deepEqual(sc.state().askedItems?.map((a) => [a.title, a.task, a.tests]), [["Fix the kill", "Kill the right process.", []]]);
+    assert.deepEqual(sc.state().askedItems?.at(-1) && [sc.state().askedItems!.at(-1)!.title, sc.state().askedItems!.at(-1)!.task], ["Fix the kill", "Kill the right process."]);
   });
 
   it("tell-factory starts the recover agent, whose plan comes to you; a reply resumes it", () => {

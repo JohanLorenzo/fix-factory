@@ -16,7 +16,7 @@ import { dataPath, requestDir, sessionIdFor, slug, type JobPlan } from "./plan.t
 import type { View } from "./view.ts";
 import type { Fingerprint } from "../state/approval.ts";
 import { patchFindings } from "../state/findings.ts";
-import { findingsOf, findingsRequestText } from "../state/issue-findings.ts";
+import { findingSource, findingsOf, findingsRequestText } from "../state/issue-findings.ts";
 
 // An event of this command's request, without repeating the request.
 type RequestEvent = EventInput extends infer E ? (E extends unknown ? Omit<E, "request"> : never) : never;
@@ -511,6 +511,18 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       ev({ type: "item-asked", title: c.title.trim().slice(0, 200), task: c.task, tests: c.tests ?? [], reason: c.reason });
       done(true, c.reason);
       break;
+    case "fix-finding": {
+      // On topic after all (a plan request's, say): a work item here, its task what its finder wrote.
+      const f = findingsOf(s).find((x) => x.key === c.key);
+      if (!f || f.sentTo) {
+        done(false, f ? `that finding already went to ${f.sentTo === s.id ? "a work item here" : f.sentTo}` : `${c.key} is no finding of this request`);
+        break;
+      }
+      ev({ type: "item-asked", title: f.title.slice(0, 200), task: `${f.text}\n\n${findingSource(s, ctx.config.stateDir, f)}`, tests: [], reason: `you asked to fix what ${itemName(f.item)}'s author found` });
+      ev({ type: "findings-sent", to: s.id, keys: [f.key] });
+      done(true);
+      break;
+    }
     case "plan-findings": {
       // Those not sent yet: a request of their own, whose agent proposes their work items for you to accept.
       const unsent = findingsOf(s).filter((f) => !f.sentTo);

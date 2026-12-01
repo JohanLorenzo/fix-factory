@@ -283,6 +283,7 @@ export type Command =
   | (CommandBase & { cmd: "set-reviewer"; patch: PatchId; reviewer: string }) // its r=, e.g. "#ai-frontend-reviewers-rotation"
   | (CommandBase & { cmd: "draft-meta-bug" }) // its agent drafts the optional meta bug
   | (CommandBase & { cmd: "plan-findings" }) // its findings not sent yet become a plan request of their own
+  | (CommandBase & { cmd: "fix-finding"; key: string }) // that finding (<job>:<n>) becomes a work item of this request
   | (CommandBase & { cmd: "tell-factory"; text: string; routed?: { from: RequestId; title: string; kind: Exclude<RequestKind, "unrouted">; folder?: string; rev?: string; config: Record<string, unknown> } }) // routed: route-request's answer, a request of its own named by its title
   | (CommandBase & { cmd: "reply-recovery"; job: JobId; text: string })
   | (CommandBase & { cmd: "start-now" })

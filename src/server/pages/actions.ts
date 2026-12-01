@@ -292,6 +292,11 @@ export function planFindingsButton(request: string, n: number, back: string): Ht
   return commandButton(request, { cmd: "plan-findings" }, `Make a request to fix ${n === 1 ? "it" : `these ${n}`}`, back, false, "A request of their own: its agent merges those that are one problem, leaves out what's fixed elsewhere, and proposes work items for you to accept");
 }
 
+// A finding on topic after all: a work item of this request.
+export function fixFindingButton(request: string, key: string, back: string): Html {
+  return commandButton(request, { cmd: "fix-finding", key }, "Fix it here", back, false, "A work item of this request: its author starts from what was found");
+}
+
 export function pollPhabButton(request: string, back: string): Html {
   return commandButton(request, { cmd: "poll-phab" }, "Check Phabricator now", back, false, "Otherwise checked every 10 minutes while you're on the page, every few hours while you're away");
 }

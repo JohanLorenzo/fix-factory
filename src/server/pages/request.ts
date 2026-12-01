@@ -7,7 +7,7 @@ import type { BugDraft, ItemId, ItemView, PatchId, JobView, NeedsUser, PatchView
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
-import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
+import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, fixFindingButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
@@ -1056,10 +1056,12 @@ function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
   const head = sectionHead("Issues found outside its scope", all.length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
   const row = (f: FindingEntry) => {
     const i = r.items[f.item];
-    const from = html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${f.sentTo ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>` : null}`;
-    return html`<details class="fold" data-fold="finding-${f.key}"><summary><b>${f.title}</b> <span class="sub">${from}</span></summary><div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div></details>`;
+    const made = f.sentTo === r.id ? Object.values(r.items).find((x) => x.group.task !== undefined && x.group.message === f.title.slice(0, 200)) : undefined;
+    const sent = f.sentTo === r.id ? html` · ${made ? html`a work item here: <a href="#item-${made.id}">${made.id}</a>` : "a work item here"}` : f.sentTo ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>` : null;
+    const from = html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${sent}`;
+    return html`<details class="fold" data-fold="finding-${f.key}"><summary><b>${f.title}</b> <span class="sub">${from}</span>${f.sentTo ? null : html` ${fixFindingButton(r.id, f.key, requestUrl(r.id))}`}</summary><div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div></details>`;
   };
-  const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Make a request” sends those not sent yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went to the request named on it."}</p>`;
+  const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Fix it here” makes one a work item of this request; “Make a request” sends all those not sent yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went to the request named on it."}</p>`;
   return foldSection(r, ctx, "findings", "findings-section", head, html`${about}<div class="notes">${all.map(row)}</div>`);
 }
 

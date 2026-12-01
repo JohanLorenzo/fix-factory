@@ -2122,6 +2122,8 @@ describe("findings and work items that aren't test failures", () => {
     assert.match(section, /sent to <a href="\/requests\/r-20261201-findings">r-20261201-findings<\/a>/);
     assert.ok(section.includes(cmd({ cmd: "plan-findings", request: r.id })));
     assert.match(section, />Make a request to fix it</, "one not sent yet");
+    assert.ok(section.includes(cmd({ cmd: "fix-finding", key: "j-x:0", request: r.id })), "the one not sent yet can be a work item here");
+    assert.ok(!section.includes(cmd({ cmd: "fix-finding", key: "j-x:1", request: r.id })));
   });
 
   it("shows a work item's task where a test failure's message would be", () => {
