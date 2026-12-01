@@ -162,6 +162,41 @@ function run(cmd: string[], cwd: string, env: NodeJS.ProcessEnv, outFd: number):
   });
 }
 
+// A build's output goes to stderr as it comes, its last lines kept for buildError.
+function runBuild(cmd: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ status: number; tail: string[] }> {
+  return new Promise((res, rej) => {
+    const child = spawn(cmd[0], cmd.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    let tail: string[] = [];
+    let partial = "";
+    const keep = (chunk: Buffer) => {
+      process.stderr.write(chunk);
+      const lines = (partial + chunk.toString("utf8")).split("\n");
+      partial = lines.pop()!;
+      tail = tail.concat(lines).slice(-400);
+    };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    child.on("error", rej);
+    child.on("close", (code) => res({ status: code ?? 1, tail: partial ? tail.concat(partial) : tail }));
+  });
+}
+
+// How a build failed, from its last lines: a Python exception ending a mach traceback, else compiler or rust
+// errors, else the build's own error lines. Not make's "*** [...] Error 2" lines, which only say a step failed.
+export function buildError(tail: string[]): string | undefined {
+  const lines = tail.map((l) => l.replace(/^\s*\d+:\d+\.\d+ /, "").trimEnd());
+  // A traceback's exception is its first line that isn't indented.
+  const traceback = lines.findLastIndex((l) => /^\s*Traceback \(most recent call last\)/.test(l));
+  const exception = traceback < 0 ? -1 : lines.findIndex((l, n) => n > traceback && /^[\w.]+(: .*)?$/.test(l));
+  if (exception >= 0) {
+    const command = lines.slice(0, traceback).findLast((l) => /^\s*mach .+/.test(l))?.trim();
+    return `${lines[exception]}${command ? ` (in ${command})` : ""}`;
+  }
+  const make = /\*\*\* .*Error \d+$|^(E )?gmake(\[\d+\])?: /;
+  const errors = lines.filter((l) => /(\berror(\[E\d+\])?: |^E (?!gmake))/.test(l) && !make.test(l)).map((l) => l.replace(/^E /, "").trim());
+  return errors.length ? [...new Set(errors)].slice(0, 5).join("\n") : undefined;
+}
+
 // A remote-tracking base (origin/main) is only as fresh as the last fetch: fetch it first. Worktrees created at
 // the same time fetch at the same time, and git refuses to update a ref another fetch has locked: retry.
 export async function fetchRemoteBase(repo: string, base: string): Promise<void> {
@@ -264,12 +299,13 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
   const compiled = opts.build === "opt" || opts.build === "full";
   const command = compiled && opts.buildSlots ? [process.execPath, join(import.meta.dirname, "..", "agents", "build-slots.ts"), "run", opts.buildSlots.stateDir, String(opts.buildSlots.slots), BUILD_COMMAND.join(" ")] : BUILD_COMMAND;
   if (compiled && opts.buildSlots) makeBuildSlots(opts.buildSlots.stateDir, opts.buildSlots.slots);
-  const buildStatus = await run(command, dest, env, 2);
+  const { status: buildStatus, tail } = await runBuild(command, dest, env);
+  const how = buildStatus === 0 ? undefined : buildError(tail);
   if (buildStatus !== 0 && opts.keepFailedBuild) {
-    return { name, path: dest, branch: name, base, build: opts.build, mozconfig: mozconfigPath, objdir, buildFailed: `./mach build exited with ${buildStatus}` };
+    return { name, path: dest, branch: name, base, build: opts.build, mozconfig: mozconfigPath, objdir, buildFailed: `./mach build exited with ${buildStatus}${how ? `: ${how}` : ""}` };
   }
   if (buildStatus !== 0) {
-    throw new Error(`tree created at ${dest} but the build failed (exit ${buildStatus}); running create again reuses it and retries the build`);
+    throw new Error(`the build failed${how ? `: ${how}` : ` (./mach build exited with ${buildStatus}, no error line in its output)`}. Its tree is at ${dest}: running create again reuses it and retries the build`);
   }
 
   // "Ready" means it can run a test, not that it compiled: a tree that builds and then can't run

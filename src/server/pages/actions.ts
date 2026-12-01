@@ -1,6 +1,7 @@
 import type { JobView, NeedsUser, PatchView, PlannedCommand, PushView, RefusedCommand, RequestState, StackView } from "../../types.ts";
 import { unapproved } from "../../state/approval.ts";
 import { md } from "./md.ts";
+import { jobUrl, machProfileLinks } from "./activity.ts";
 import { canDismiss, canRetry, reviewLimitFlag, unreachable } from "../../state/flags.ts";
 import { html, join, type Html } from "../html.ts";
 import { bugDraftData, actionKind, COMMAND_LABELS, isLanded, linkify, commandFields, enterBugUrl, metaBugUrl, groupLabel, jobLabel, pushName, jobNoun, refusedOf, needsMetaBug, plural, requestUrl, elapsed, stackOfPatch, submitChecks, regressionStatus, itemFileLink, type ActionKind, type FileLink, type RenderContext } from "./common.ts";
@@ -13,11 +14,18 @@ export function renderAction(r: RequestState, n: NeedsUser, ctx: RenderContext):
     // Moot once you've done it another way: Dismiss.
     return html`<div class="action reply" data-key="${n.key}"><span class="flag">You asked</span> ${dismissButton(r.id, n.key, requestUrl(r.id))}<span class="said clamp1" data-expand title="${plan.text}">“${plan.text}”</span>${recoveryPlan(r, plan, requestUrl(r.id))}</div>`;
   }
-  return html`<div class="action" data-key="${n.key}"><span class="flag">${flagTitle(r, n)}</span>${flagCopy(r, n)}${flagControls(r, n, ctx)}${actionKind(n, r) === "submit" ? null : why(n.detail, flagTests(r, n), flagFiles(r, n))}</div>`;
+  return html`<div class="action" data-key="${n.key}"><span class="flag">${flagTitle(r, n)}</span>${flagJobLinks(r, n, ctx)}${flagCopy(r, n)}${flagControls(r, n, ctx)}${actionKind(n, r) === "submit" ? null : why(n.detail, flagTests(r, n), flagFiles(r, n))}</div>`;
 }
 
 // ⚑s asking you to do something the factory expected of you, not saying something went wrong.
 const ASKS: ActionKind[] = ["approve-push", "take-it", "file-bug", "follow-up-bug", "meta-bug", "approve", "submit", "resubmit", "reply", "reopen-bug", "land", "reviewers"];
+
+// A failed script's or build's ⚑: its log and its build's profile, a click away.
+export function flagJobLinks(r: RequestState, n: NeedsUser, ctx: RenderContext): Html | null {
+  const job = n.job === undefined ? undefined : r.jobs[n.job];
+  if (!job || job.kind === "agent" || !n.key.startsWith("failed:")) return null;
+  return html`<span class="sub"><a href="${jobUrl(r.id, job.job, "log")}" target="_blank" rel="noopener" title="Its output">log</a>${machProfileLinks(r, job, ctx)}</span> `;
+}
 
 // ⧉: what a ⚑ saying something went wrong says, and what it's about by id, to paste to whoever looks into it.
 // Without a key: what an item's row asks of you on its own (it stalled), not a ⚑.

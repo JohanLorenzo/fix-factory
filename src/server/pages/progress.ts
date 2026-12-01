@@ -7,7 +7,7 @@ import { canRetry, disowned, reviewLimitFlag } from "../../state/flags.ts";
 import { reviewStatus } from "../../state/approval.ts";
 import type { ItemState, ItemView, JobView, NeedsUser, RequestState, ReviewPatchReport } from "../../types.ts";
 import { html, join, type Html } from "../html.ts";
-import { continueBox, flagControlsOf, flagItemOf, flagText, handBackButton, hasAuthorSession, isAuthorJob, retryButton, untakenFix } from "./actions.ts";
+import { continueBox, flagControlsOf, flagJobLinks, flagItemOf, flagText, handBackButton, hasAuthorSession, isAuthorJob, retryButton, untakenFix } from "./actions.ts";
 import { actionKind, elapsed, itemFileLink, selfReview, isDropped, isLandable, linkify, jobLabel, jobNoun, modelLabel, refusedOf, requestUrl, type RenderContext, type StateClass } from "./common.ts";
 
 // What a running job does to its group. Author runs say why they were resumed (purpose.reason).
@@ -100,7 +100,7 @@ export function itemSentence(r: RequestState, i: ItemView, ctx: RenderContext): 
   const flag = r.needsUser.find((n) => flagItemOf(r, n) === i.id && actionKind(n, r) !== "file-bug");
   if (flag) {
     const { controls, talks } = flagControlsOf(r, flag, ctx);
-    return { text: html`needs you: ${flagText(r, flag)}`, cls: "find", controls, ask: flagAsk(r, i, flag), talks };
+    return { text: html`needs you: ${flagText(r, flag)}`, cls: "find", controls, ask: flagAsk(r, i, flag, ctx), talks };
   }
   const idle = IDLE[i.state];
   if (idle.active) {
@@ -149,7 +149,7 @@ export function itemSentence(r: RequestState, i: ItemView, ctx: RenderContext): 
 }
 
 // The question a group's ⚑ asks, with what you need to answer it; its buttons say what each answer does.
-export function flagAsk(r: RequestState, i: ItemView, n: NeedsUser): Html {
+export function flagAsk(r: RequestState, i: ItemView, n: NeedsUser, ctx: RenderContext): Html {
   const job = n.job === undefined ? undefined : r.jobs[n.job];
   const detail = md(n.detail, i.group.tests, itemFileLink(r.id, i.id));
   if (reviewLimitFlag(r, i.id) === n) {
@@ -162,7 +162,7 @@ export function flagAsk(r: RequestState, i: ItemView, n: NeedsUser): Html {
       return html`<p>You stopped ${job ? jobNoun(job.name) : "its job"}. Resume it, tell its author what to do instead, or dismiss this.</p>`;
     case "failed":
       if (job?.kind !== "agent") {
-        return html`${detail}<p>Retry it, tell its author what to do, or close it (if you took care of it yourself).</p>`;
+        return html`${detail}<p>${flagJobLinks(r, n, ctx)}</p><p>Retry it, tell its author what to do, or close it (if you took care of it yourself).</p>`;
       }
       if (isAuthorJob(job) && untakenFix(r, i.id, n)) {
         return html`<p>Its author couldn't reproduce the failure, but committed a fix:</p>${detail}<p>Take its patch as it is (critical review is told you took it without a reproduction), resume it where it stopped, tell it what to do, or close it (if you took care of it yourself).</p>`;

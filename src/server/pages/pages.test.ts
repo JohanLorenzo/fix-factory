@@ -425,6 +425,8 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.doesNotMatch(fetch, />(Accept the patch as it is|Dismiss)</);
     assert.match(fetch, /<span class="state">needs you: fetch test artifacts failed twice<\/span>/);
     assert.match(fetch, /title="Runs fetch test artifacts again">Retry</);
+    // A failed script's log is a click away.
+    assert.match(fetch, /<a href="\/api\/requests\/r-20261015-downloads-stuck\/jobs\/j-fetch\/log" target="_blank" rel="noopener" title="Its output">log<\/a>/);
     assert.ok(has(fetch, { cmd: "hand-back", request: D, item: "i-fetch" }));
     const slow = rowOf(h, "item-i-slow");
     assert.match(slow, /<span class="state">needs you: the investigation stopped by you<\/span>/);

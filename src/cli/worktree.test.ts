@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execOk } from "../lib/exec.ts";
-import { create, isInside, isWorktreeOn, mentionsPath, mozconfig, processesUnder, remove, validateName, worktreeAddArgs } from "./worktree.ts";
+import { buildError, create, isInside, isWorktreeOn, mentionsPath, mozconfig, processesUnder, remove, validateName, worktreeAddArgs } from "./worktree.ts";
 
 test("mozconfig per build kind", () => {
   assert.equal(
@@ -98,12 +98,12 @@ test("create can be run again after a failed build: it reuses the worktree and b
   const { root, repo, git } = await tempRepo();
   const worktreesDir = join(root, "wt");
   // A mach that fails while FAKE_MACH_STATUS says so.
-  writeFileSync(join(repo, "mach"), "#!/bin/sh\nexit ${FAKE_MACH_STATUS:-0}\n");
+  writeFileSync(join(repo, "mach"), '#!/bin/sh\n[ "${FAKE_MACH_STATUS:-0}" = 0 ] || echo "ld.lld: error: undefined symbol: foo" >&2\nexit ${FAKE_MACH_STATUS:-0}\n');
   chmodSync(join(repo, "mach"), 0o755);
   await git("commit", "-qam", "mach");
   try {
     process.env.FAKE_MACH_STATUS = "1";
-    await assert.rejects(create("a", { build: "artifact", repo, worktreesDir, base: "main" }), /the build failed \(exit 1\); running create again/);
+    await assert.rejects(create("a", { build: "artifact", repo, worktreesDir, base: "main" }), /the build failed: ld\.lld: error: undefined symbol: foo\. Its tree is at .*: running create again/);
     process.env.FAKE_MACH_STATUS = "0";
     const out = await create("a", { build: "artifact", repo, worktreesDir, base: "main" });
     assert.equal(out.path, join(worktreesDir, "a"));
@@ -236,4 +236,24 @@ test("create replaces the branch a failed worktree add left, but not one with co
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("buildError says how a build failed, not that make's steps did", () => {
+  const mach = [
+    " 0:02.55 Error running mach:",
+    " 0:02.55     mach --log-no-times artifact install",
+    " 0:02.55 The details of the failure are as follows:",
+    " 0:02.55 Traceback (most recent call last):",
+    ' 0:02.55   File "/x/mozbuild/artifacts.py", line 1898, in _install_processed_file',
+    " 0:02.55        ^^^^^^^^^^^^^^^^^^^",
+    ' 0:02.56     raise BadZipFile("File is not a zip file")',
+    " 0:02.56 zipfile.BadZipFile: File is not a zip file",
+    " 0:02.56 Sentry event ID: 41d9da8136da4bebbcce138debfcb4a4",
+    " 0:02.68 E gmake[3]: *** [Makefile:66: recurse_artifact] Error 1",
+    " 0:02.69 E gmake: *** [client.mk:58: build] Error 2",
+  ];
+  assert.equal(buildError(mach), "zipfile.BadZipFile: File is not a zip file (in mach --log-no-times artifact install)");
+  const cxx = [" 1:10.00 E /src/dom/Foo.cpp:12:3: error: use of undeclared identifier 'bar'", " 1:10.01 E gmake[4]: *** [/src/config/rules.mk:660: Foo.o] Error 1", " 1:10.02 E gmake: *** [client.mk:58: build] Error 2"];
+  assert.equal(buildError(cxx), "/src/dom/Foo.cpp:12:3: error: use of undeclared identifier 'bar'");
+  assert.equal(buildError([" 0:01.00 E gmake: *** [client.mk:58: build] Error 2"]), undefined);
 });
