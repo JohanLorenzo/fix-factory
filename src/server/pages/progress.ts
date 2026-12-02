@@ -5,7 +5,7 @@ import { MIN_FREE_GB, WORKTREE_GB } from "../../lib/disk.ts";
 import { md } from "./md.ts";
 import { canRetry, disowned, reviewLimitFlag } from "../../state/flags.ts";
 import { reviewStatus } from "../../state/approval.ts";
-import type { ItemState, ItemView, JobView, NeedsUser, RequestState, ReviewPatchReport } from "../../types.ts";
+import type { ItemState, ItemView, JobView, NeedsUser, PatchView, RequestState, ReviewPatchReport } from "../../types.ts";
 import { html, join, type Html } from "../html.ts";
 import { continueBox, flagControlsOf, flagJobLinks, flagItemOf, flagText, handBackButton, hasAuthorSession, isAuthorJob, retryButton, untakenFix } from "./actions.ts";
 import { actionKind, elapsed, itemFileLink, selfReview, isDropped, isLandable, linkify, jobLabel, jobNoun, modelLabel, refusedOf, requestUrl, type RenderContext, type StateClass } from "./common.ts";
@@ -254,8 +254,14 @@ export type Progress = Record<Bucket, number>;
 // Its groups, one per patch once a group has some (what Phabricator shows), else one per group; and the request's own
 // ⚑s (recovery plans, refused commands…) need you too. Its own jobs aren't groups: the summary next to it says what
 // they do.
-export function requestProgress(r: RequestState, ctx: RenderContext): Progress {
+// What it counts, when `counted` is given: the item, or each of its patches counted apart.
+export type Counted = { item: ItemView; patch?: PatchView };
+export function requestProgress(r: RequestState, ctx: RenderContext, counted?: Partial<Record<Bucket, Counted[]>>): Progress {
   const p: Progress = { "needs you": 0, working: 0, "waiting for try": 0, landable: 0, submitted: 0, "to review": 0, ready: 0, pending: 0, landed: 0, "handed over": 0, closed: 0 };
+  const count = (b: Bucket, n: number, c: Counted) => {
+    p[b] += n;
+    if (counted) (counted[b] ??= []).push(c);
+  };
   for (const i of Object.values(r.items)) {
     const b = itemBucket(r, i, ctx);
     const patches = Object.values(r.patches).filter((x) => x.item === i.id && !isDropped(r, x));
@@ -265,10 +271,10 @@ export function requestProgress(r: RequestState, ctx: RenderContext): Progress {
       continue;
     }
     if (!patches.length || b !== "ready") {
-      p[b] += Math.max(1, patches.length);
+      count(b, Math.max(1, patches.length), { item: i });
       continue;
     }
-    for (const x of patches) p[x.review?.status === "published" ? "landed" : isLandable(r, x) ? "landable" : x.revision !== undefined ? "submitted" : reviewStatus(x, ctx.fingerprint) === "approved" ? "ready" : "to review"]++;
+    for (const x of patches) count(x.review?.status === "published" ? "landed" : isLandable(r, x) ? "landable" : x.revision !== undefined ? "submitted" : reviewStatus(x, ctx.fingerprint) === "approved" ? "ready" : "to review", 1, { item: i, patch: x });
   }
   // The stack's ⚑ asking for your self-review is what "to review" counts.
   p["needs you"] += r.needsUser.filter((n) => flagItemOf(r, n) === undefined && !selfReview(n, r)).length + refusedOf(r).length;
@@ -312,7 +318,8 @@ const BAR: Bucket[] = ["landed", "landable", "submitted", "ready", "to review", 
 // A bar with one segment per bucket, then "2 need you · 1 working · 3 ready · 4 pending · 5 closed".
 // Closed groups aren't progress: never counted. Handed over ones only on a request's line (withHandedOver).
 // needsYouApart: its "needs you" said by needsYouLine, elsewhere (a folded request's second line), not with the others.
-export function progressLine(p: Progress, submitted = "", withHandedOver = true, needsYou = "", needsYouApart = false): Html {
+// lists: what a count shows on hover (the header's: its links to the rows).
+export function progressLine(p: Progress, submitted = "", withHandedOver = true, needsYou = "", needsYouApart = false, lists: Partial<Record<Bucket, Html[]>> = {}): Html {
   const shown = BUCKETS.filter((b) => p[b] > 0 && b !== "closed" && (withHandedOver || b !== "handed over"));
   if (!shown.length) {
     return html`<span class="sub">nothing to work on yet</span>`;
@@ -320,7 +327,13 @@ export function progressLine(p: Progress, submitted = "", withHandedOver = true,
   // The bar says what its parts are when pointed at, in their order: as a request's top edge, it has no words next to it.
   const bar = BAR.filter((b) => p[b] > 0 && (withHandedOver || b !== "handed over"));
   return html`<span class="pbar" title="${bar.map((b) => bucketWords(p, b, submitted)).join(" · ")}">${bar.map((b) => html`<span class="${bucketClass(b)}" style="flex-grow:${p[b]}"></span>`)}</span>${join(
-    shown.filter((b) => !(needsYouApart && b === "needs you")).map((b) => html`<span class="${bucketClass(b)}">${bucketWords(p, b, submitted, needsYou)}</span>`),
+    shown
+      .filter((b) => !(needsYouApart && b === "needs you"))
+      .map((b) =>
+        lists[b]?.length
+          ? html`<span class="${bucketClass(b)} running" tabindex="0">${bucketWords(p, b, submitted, needsYou)}<span class="running-list">${lists[b]}</span></span>`
+          : html`<span class="${bucketClass(b)}">${bucketWords(p, b, submitted, needsYou)}</span>`,
+      ),
     " · ",
   )}`;
 }

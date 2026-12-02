@@ -135,6 +135,8 @@
   // scrolls to it: inside a closed one, it would land wherever that fold is. Its dropdown closes.
   function goTo(target) {
     for (var d = target.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+    // A patch's line is laid out by its parts (display: contents), so has no box to scroll to: its first part has.
+    while (getComputedStyle(target).display === "contents" && target.firstElementChild) target = target.firstElementChild;
     target.scrollIntoView();
   }
   document.addEventListener("click", function (event) {

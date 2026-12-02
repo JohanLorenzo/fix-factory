@@ -1,7 +1,7 @@
 import type { JobView, RequestState } from "../../types.ts";
 import { html, type Html } from "../html.ts";
-import { commandFields, elapsed, formatCost, formatDate, jobLabel, isDraft, isDropped, plural, profileUrl, pushResultClass, pushStatus, pushUrl, requestCost, requestName, requestUrl, routeOutcome, sectionOf, shortName, type RenderContext } from "./common.ts";
-import { progressLine, requestProgress, sumProgress } from "./progress.ts";
+import { commandFields, elapsed, formatCost, formatDate, jobLabel, isDraft, isDropped, itemShortName, patchTitle, plural, profileUrl, pushResultClass, pushStatus, pushUrl, requestCost, requestName, requestUrl, routeOutcome, sectionOf, shortName, type RenderContext } from "./common.ts";
+import { progressLine, requestProgress, sumProgress, type Bucket, type Counted } from "./progress.ts";
 import { renderRequest } from "./request.ts";
 
 const PHAB_SYMBOL = html`<svg style="display:none"><symbol id="phab" viewBox="0 0 16 16"><path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.3" fill="currentColor"/></symbol></svg>`;
@@ -36,7 +36,8 @@ export function renderStrip(requests: RequestState[], ctx: RenderContext): Html 
   const jobs = requests.flatMap((r) => Object.values(r.jobs).filter((j) => j.endedAt === undefined).map((j) => ({ r, j })));
   const agents = jobs.filter(({ j }) => j.kind === "agent");
   const builds = jobs.filter(({ j }) => j.kind === "build");
-  const progress = sumProgress(requests.filter((r) => sectionOf(r) !== "finished").map((r) => requestProgress(r, ctx)));
+  const counted = new Map<RequestState, Partial<Record<Bucket, Counted[]>>>();
+  const progress = sumProgress(requests.filter((r) => sectionOf(r) !== "finished").map((r) => requestProgress(r, ctx, counted.set(r, {}).get(r))));
   // What landed counts whole: finished requests' too (the rest of theirs isn't work left).
   progress.landed += requests.filter((r) => sectionOf(r) === "finished").reduce((n, r) => n + requestProgress(r, ctx).landed, 0);
   return html`<div class="strip" id="strip">
@@ -46,7 +47,7 @@ export function renderStrip(requests: RequestState[], ctx: RenderContext): Html 
     ${ctx.freeDiskGB === undefined ? null : html`<span class="${ctx.freeDiskGB < 100 ? "disk-low" : ""}" title="Free space for worktrees; none is created below 20 GB">disk <b>${diskSize(ctx.freeDiskGB)}</b> free</span>`}
     ${worktreeCount(requests, ctx)}
     <a href="/feedback" target="_blank">agents' feedback</a>
-    <span class="progress">${progressLine(progress, "", false)}</span>
+    <span class="progress">${progressLine(progress, "", false, "", false, { landable: countedLines("landable", counted, ctx), working: countedLines("working", counted, ctx) })}</span>
   </div>`;
 }
 
@@ -62,6 +63,18 @@ function running(what: string, jobs: { r: RequestState; j: JobView }[], max: num
     return html`<a href="#${target}"><b>${jobLabel(j.name)}</b> ${subject}${item ? html` <span class="sub">· ${requestName(r)}</span>` : null} <span class="sub">· ${elapsed(j.startedAt, ctx)}</span></a>`;
   };
   return html`<span class="running" tabindex="0">${count}<span class="running-list">${jobs.sort((a, b) => a.j.startedAt.localeCompare(b.j.startedAt)).map(line)}</span></span>`;
+}
+
+// A count's patches or items, each linked to its row: a landable patch by its title, a working item by what runs for it.
+function countedLines(b: Bucket, counted: Map<RequestState, Partial<Record<Bucket, Counted[]>>>, ctx: RenderContext): Html[] {
+  return [...counted].flatMap(([r, by]) =>
+    (by[b] ?? []).map(({ item, patch }) => {
+      const p = patch ?? Object.values(r.patches).find((x) => x.item === item.id);
+      const job = Object.values(r.jobs).find((j) => j.item === item.id && j.endedAt === undefined);
+      const what = patch ? html`${patchTitle(patch)}${patch.revision ? html` <span class="sub">· D${patch.revision}</span>` : null}` : html`${job ? html`<b>${jobLabel(job.name)}</b> ` : null}${itemShortName(item)}`;
+      return html`<a href="#${p ? `patch-${p.id}` : `item-${item.id}`}">${what} <span class="sub">· ${requestName(r)}${job && !patch ? html` · ${elapsed(job.startedAt, ctx)}` : null}</span></a>`;
+    }),
+  );
 }
 
 // The worktrees on the disk, by request in the title (the longest request id a name starts with), and those that are
