@@ -397,7 +397,8 @@ function livePatches(r: RequestState, s: StackView): PatchView[] {
 // Its header only when the request has several: one stack's title and buttons are the request's.
 function stackSection(r: RequestState, s: StackView, ctx: RenderContext, header: boolean): Html {
   const patches = livePatches(r, s);
-  const dropped = patches.filter((p) => isDropped(r, p));
+  // Commits their authors dropped from a fix still worked on; a closed item's are under Closed, with it.
+  const dropped = patches.filter((p) => outOfLatestFix(r, p) && !(itemOf(r, p) && stateClass(itemOf(r, p)!.state) === "closed"));
   // Once the meta bug is filed, it names the stack.
   const meta = r.metaBug && hasBug(r.metaBug) ? r.metaBug : undefined;
   const title = meta ? html`<a class="bug" href="${bugUrl(meta.bug!)}" target="_blank" rel="noopener">Bug ${meta.bug}</a> ${r.metaBug?.draft?.summary ?? s.folder}` : html`${s.folder}`;
@@ -411,7 +412,7 @@ function stackSection(r: RequestState, s: StackView, ctx: RenderContext, header:
       patches.filter((p) => !isDropped(r, p)).reverse(),
       ctx,
     )}${stackFlags.filter((n) => actionKind(n, r) === "land").map((n) => renderAction(r, n, ctx))}${
-      dropped.length ? html`<details class="fold" data-fold="dropped-${s.id}"><summary>${dropped.length} dropped</summary><div class="rows">${dropped.map((p) => patchRow(r, p, ctx))}</div></details>` : null
+      dropped.length ? html`<details class="fold" data-fold="dropped-${s.id}"><summary>${plural(dropped.length, "commit")} dropped by ${dropped.length === 1 ? "its author" : "their authors"}</summary><div class="rows">${dropped.map((p) => patchRow(r, p, ctx))}</div></details>` : null
     }</div>
     ${header ? stackSubmit(r, s, ctx, submitted) : null}`;
 }
@@ -572,7 +573,9 @@ function closedFold(r: RequestState, closed: ItemView[], ctx: RenderContext): Ht
 function itemRows(r: RequestState, i: ItemView, ctx: RenderContext): Html {
   // A commit its author squashed away stays a patch of the group, outside every stack, while a sibling is in one.
   const stacked = new Set(Object.values(r.stacks).flatMap((s) => s.order));
-  const own = Object.values(r.patches).filter((p) => p.item === i.id && !isDraft(r, p) && !isDropped(r, p));
+  // Closed with its fix in the stack: its row is its patches', with why it was closed, under Closed.
+  const closed = stateClass(i.state) === "closed" && i.state !== "taken over";
+  const own = Object.values(r.patches).filter((p) => p.item === i.id && !isDraft(r, p) && (closed ? stacked.has(p.id) && !outOfLatestFix(r, p) : !isDropped(r, p)));
   const live = own.some((p) => stacked.has(p.id)) ? own.filter((p) => stacked.has(p.id)) : own;
   // Patches still drafts (their critical review hasn't passed) get the rows of patches all the same: a line each.
   const drafts = Object.values(r.patches).filter((p) => p.item === i.id && isDraft(r, p) && !isDropped(r, p));

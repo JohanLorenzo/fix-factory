@@ -745,7 +745,11 @@ describe("one fixture per step of docs/MVP.md", () => {
     st.order.push(`${p.id}-2`);
     r.items[p.item!].commitCount = 1;
     const h = renderRequest(r, ctx, true).value;
-    assert.match(h, /<summary>1 dropped<\/summary><div class="rows">[^]*The commit it dropped/);
+    assert.match(h, /<summary>1 commit dropped by its author<\/summary><div class="rows">[^]*The commit it dropped/);
+    // Its item closed: its patches go with it under Closed, not under dropped.
+    r.items[p.item!].state = "left as-is";
+    const closed = renderRequest(r, ctx, true).value;
+    assert.doesNotMatch(closed, /dropped by its author/);
   });
 
   it("an open group can be closed from its row", () => {
