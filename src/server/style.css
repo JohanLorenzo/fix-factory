@@ -121,6 +121,7 @@ details.row[open]:has(> .under) .patchline .pbug > .bug.tofile { align-self: str
 .st::before { margin-right: 3px; }
 .st.run::before { content: "◔"; color: var(--accent); }
 .st.wait::before { content: "⧗"; color: var(--text-muted); }
+.st.choose::before { content: "?"; color: var(--text-muted); font-weight: 700; }
 .st.find::before { content: "↺"; color: var(--serious); }
 .st.ok::before { content: "✓"; color: var(--good); font-weight: 700; }
 /* As Phabricator shows its revisions. */

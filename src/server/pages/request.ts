@@ -613,6 +613,7 @@ function waitTip(r: RequestState, i: ItemView, ctx: RenderContext): string | und
 const ICON_TIPS: Record<StateClass, string> = {
   run: "The factory is working on it",
   wait: "Waiting",
+  choose: "Up to you: nothing happens to it until you choose",
   find: "Needs you",
   ok: "Ready: nothing left for the factory to do",
   closed: "Closed: dropped, left as-is or handed back",
@@ -1075,8 +1076,8 @@ function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
     return row({
       anchor: html`id="finding-${f.key}"`,
       fold: `finding-${f.key}`,
-      cls: open ? "wait" : "closed",
-      tip: open ? "Found outside this request's scope: not worked on" : f.dropped ? "Dropped by you" : "Sent to be fixed",
+      cls: open ? "choose" : "closed",
+      tip: open ? "Up to you, nothing happens to it until then: fix it here makes it a work item of this request, 🗑 drops it, Make a request sends it with the others to a request of their own" : f.dropped ? "Dropped by you" : "Sent to be fixed",
       name: html`${f.title}`,
       title: f.title,
       end: open ? html`${fixFindingButton(r.id, f.key, requestUrl(r.id))}${dropFindingButton(r.id, f.key, requestUrl(r.id))}` : null,
