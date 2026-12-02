@@ -541,11 +541,11 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       // To a request already at work on them (a harness request, say): its recover agent plans what they become there.
       const to = ctx.other?.(c.to);
       const list = findingsOf(s).filter((f) => c.keys.includes(f.key) && !f.sentTo && !f.dropped);
-      if (!to || c.to === s.id || !list.length) {
-        done(false, !to ? `there is no request ${c.to}` : c.to === s.id ? "that's this request: use fix it here" : "none of those findings is left to send");
+      if (!to || !list.length) {
+        done(false, !to ? `there is no request ${c.to}` : "none of those findings is left to send");
         break;
       }
-      const text = `${c.text ? `${c.text}\n\n` : ""}Issues the work items of request “${s.title ?? s.id}” (${s.id}) found outside its scope, sent here: put each in the work item of this request it belongs to (resume its author with it, as evidence to check or a fix to make), or add a work item for it, and leave out one already fixed or being fixed elsewhere, saying why in your answer.\n\n${list
+      const text = `${c.text ? `${c.text}\n\n` : ""}Issues the work items of ${to.id === s.id ? "this request" : `request “${s.title ?? s.id}” (${s.id})`} found outside their own scope, sent here: put each in the work item of this request it belongs to (resume its author with it, as evidence to check or a fix to make), or add a work item for it, and leave out one already fixed or being fixed elsewhere, saying why in your answer.\n\n${list
         .map((f) => `## ${f.title}\n\n${findingSource(s, ctx.config.stateDir, f)}\n\n${f.text}`)
         .join("\n\n")}\n`;
       effects.push({
