@@ -7,7 +7,7 @@ import { FixtureStateSource } from "../state-source.ts";
 import type { RequestState, StackView } from "../../types.ts";
 import { groupLabel, isLandable, jobLabel, linkify, linkRequestText, pushStatus, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
-import { IDLE, itemBucket, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
+import { IDLE, itemBucket, itemSentence, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
 import { configTable, diff, lineDiff, parseConfig, nextPushLine, notStackedHead, renderRequest, requestSummary } from "./request.ts";
 import { flagText, mozPhabCommand } from "./actions.ts";
 import { conversationOf, renderActivity } from "./activity.ts";
@@ -220,6 +220,14 @@ describe("one fixture per step of docs/MVP.md", () => {
     i.state = "in try";
     assert.equal(itemBucket(r, i, ctx), "waiting for try");
     assert.match(progressLine(requestProgress(r, ctx)).value, /<span class="waiting-for-try">1 waiting for try<\/span>/);
+    // Its sentence: what the stack's push waits for, try or your approval.
+    r.pushes = { v: { id: "v", purpose: "p", title: "Verify the stack", command: [] } };
+    r.needsUser.push({ key: "approve-push:v", action: "Approve try push v", detail: "", push: "v", since: r.createdAt });
+    assert.equal(itemSentence(r, i, ctx).text.value, "waiting for your approval of the stack's try push “Verify the stack”");
+    r.pushes.v.rev = "abc";
+    assert.equal(itemSentence(r, i, ctx).text.value, "waiting for the stack's try push “Verify the stack”");
+    delete r.pushes.v.title;
+    assert.equal(itemSentence(r, i, ctx).text.value, "waiting for the stack&#39;s try results");
   });
 
   it("2. first signal: Revise, while it waits and on a push you declined; not once discarded-and-revised, withdrawn or revised", () => {

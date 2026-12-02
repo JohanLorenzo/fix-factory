@@ -128,6 +128,22 @@ export function itemSentence(r: RequestState, i: ItemView, ctx: RenderContext): 
       }</p>`,
     };
   }
+  if (i.state === "in try") {
+    // What the stack's try push waits for: try, or your approval of it.
+    const onTry = Object.values(r.pushes).filter((p) => p.rev && !p.result);
+    const running = onTry.length > 0;
+    // The stack goes on as a whole: each of its items waits for the push that's on try, whatever it is for.
+    if (onTry.length === 1 && onTry[0].title) {
+      return { text: html`waiting for the stack's try push “${onTry[0].title}”`, cls: "wait", controls: null, detail: i.detail };
+    }
+    const asked = Object.values(r.pushes).filter((p) => !p.rev && p.declined === undefined && r.needsUser.some((n) => n.key === `approve-push:${p.id}`));
+    if (!running && asked.length) {
+      return { text: html`waiting for your approval of the stack's try push${asked.length === 1 && asked[0].title ? html` “${asked[0].title}”` : asked.length > 1 ? ` (${asked.length} planned)` : null}`, cls: "wait", controls: null, detail: i.detail };
+    }
+    if (!running && Object.values(r.jobs).some((j) => j.name === "plan-try-pushes" && j.endedAt === undefined)) {
+      return { text: html`the stack's try push is being planned`, cls: "wait", controls: null, detail: i.detail };
+    }
+  }
   if (i.state === "not started") {
     // next(): a test's later group waits for its first one's fix; the others for one of the groups investigating.
     const all = Object.values(r.items);
