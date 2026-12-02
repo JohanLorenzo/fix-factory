@@ -856,7 +856,12 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     case "set-state": {
       // "fixed" is an item with patches of its own in the stack: one with none (another item's fix covers it) is closed.
       const own = Object.values(s.patches).some((p) => p.item === c.item);
-      ev({ type: "item-state", item: c.item, state: c.state === "fixed" && !own ? "left as-is" : c.state, detail: c.reason.slice(0, 300) });
+      const state = c.state === "fixed" && !own ? "left as-is" : c.state;
+      // Closed, its running jobs stop: its author's report would reopen it.
+      if (TERMINAL.includes(state)) {
+        for (const j of Object.values(s.jobs).filter((x) => x.item === c.item && x.endedAt === undefined && !isPushJob(x))) effects.push({ type: "cancel", job: j.job, request: s.id, detail: CANCELLED });
+      }
+      ev({ type: "item-state", item: c.item, state, detail: c.reason.slice(0, 300) });
       clearItemFlags(c.item);
       done(true);
       break;

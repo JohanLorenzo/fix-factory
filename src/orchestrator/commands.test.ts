@@ -454,6 +454,16 @@ describe("commands", () => {
     assert.deepEqual([plan.cwd, plan.cmd], ["/wt/a", ["sh", "-c", "git status"]]);
   });
 
+  it("set-state closing an item stops its running author; one that doesn't close it leaves it running", () => {
+    const sc = withPatch();
+    const resume = cmd({ cmd: "resume-agent", item: "i-a", message: "look again", reason: "r" });
+    run(sc, resume);
+    const running = sc.view().byKey.get(`author:i-a:recovery:${resume.id}`)![0].job;
+    assert.ok(!run(sc, cmd({ cmd: "set-state", item: "i-a", state: "reviewed", reason: "r" })).some((e) => e.type === "cancel"));
+    const effects = run(sc, cmd({ cmd: "set-state", item: "i-a", state: "left as-is", reason: "the harness, not the test" }));
+    assert.deepEqual(effects.find((e) => e.type === "cancel"), { type: "cancel", job: running, request: ID, detail: "cancelled by you" });
+  });
+
   it("hand-off stops the factory's work on the groups, keeps them out of its hands, and writes the prompt for your session from all it knows", () => {
     const sc = withPatch();
     const resume = cmd({ cmd: "resume-agent", item: "i-a", message: "look again", reason: "r" });
