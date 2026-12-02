@@ -1,6 +1,7 @@
-import type { JobView, NeedsUser, PatchView, PlannedCommand, PushView, RefusedCommand, RequestState, StackView } from "../../types.ts";
+import type { BugDraft, JobView, NeedsUser, PatchView, PlannedCommand, PushView, RefusedCommand, RequestState, StackView } from "../../types.ts";
 import { unapproved } from "../../state/approval.ts";
 import { md } from "./md.ts";
+import type { FindingEntry } from "../../state/issue-findings.ts";
 import { jobUrl, machProfileLinks } from "./activity.ts";
 import { canDismiss, canRetry, reviewLimitFlag, unreachable } from "../../state/flags.ts";
 import { html, join, type Html } from "../html.ts";
@@ -294,7 +295,16 @@ export function planFindingsButton(request: string, n: number, back: string): Ht
 
 // A finding on topic after all: a work item of this request.
 export function fixFindingButton(request: string, key: string, back: string): Html {
-  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "fix-finding", key, request }], back)}<button class="btn link" title="A work item of this request: its author starts from what was found">fix it here</button></form>`;
+  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "fix-finding", key, request }], back)}<button class="btn small" title="A work item of this request: its author starts from what was found">Fix it</button></form>`;
+}
+
+// A finding that goes on a bug of its own, for someone else: Bugzilla's form prefilled, not assigned to you; back here,
+// bug-watch.js finds the bug you filed and the finding is on it. Only where its author said which component.
+export function fileFindingButton(request: string, f: FindingEntry, ctx: RenderContext): Html | null {
+  if (!f.product || !f.component) return null;
+  const draft: BugDraft = { product: f.product, component: f.component, summary: f.title, description: f.text };
+  const watched = JSON.stringify({ request, patch: `finding:${f.key}`, summary: draft.summary, title: f.title });
+  return html`<a class="btn small" href="${enterBugUrl(draft, { ...ctx, bugzillaEmail: undefined })}" data-bug-draft="${watched}" target="_blank" rel="noopener" title="Opens Bugzilla's form prefilled (${f.product} :: ${f.component}); the bug you file is found when you come back, and the issue is on it">File a bug ↗</a>`;
 }
 
 // A finding that makes no sense: left out of the requests made of them, folded under the others.

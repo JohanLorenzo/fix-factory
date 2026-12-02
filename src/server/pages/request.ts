@@ -1,13 +1,13 @@
 import { basename } from "node:path";
 import { ANNOTATIONS_ITEM, needsMetaBug as stackNeedsMetaBug, sameBugDraft } from "../../state/meta-bug.ts";
 import { md } from "./md.ts";
-import { findingsOf, type FindingEntry } from "../../state/issue-findings.ts";
+import { findingsOf, isOpen, type FindingEntry } from "../../state/issue-findings.ts";
 import { REQUEST_STEPS } from "../commands.ts";
 import type { BugDraft, ItemId, ItemView, PatchId, JobView, NeedsUser, PatchView, PushView, Regression, RequestState, ReviewPatchReport, ReviewerStatus, StackView } from "../../types.ts";
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
-import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, fixFindingButton, dropFindingButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
+import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, fixFindingButton, dropFindingButton, fileFindingButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
@@ -1066,7 +1066,7 @@ function pastPlan(r: RequestState, p: RequestState["recoveryPlans"][number]): Ht
 function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
   const all = findingsOf(r);
   if (!all.length) return null;
-  const unsent = all.filter((f) => !f.sentTo && !f.dropped);
+  const unsent = all.filter(isOpen);
   const dropped = all.filter((f) => f.dropped);
   // Items still investigating may find more: said, not waited for.
   const working = Object.values(r.items).filter((i) => !SETTLED.includes(i.state)).length;
@@ -1074,16 +1074,23 @@ function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
   const findingRow = (f: FindingEntry) => {
     const i = r.items[f.item];
     const made = f.sentTo === r.id ? Object.values(r.items).find((x) => x.group.task !== undefined && x.group.message === f.title.slice(0, 200)) : undefined;
-    const sent = f.sentTo === r.id ? html` · ${made ? html`a work item here: <a href="#item-${made.id}">${made.id}</a>` : "a work item here"}` : f.sentTo ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>` : null;
-    const open = !f.sentTo && !f.dropped;
+    const sent =
+      f.filed !== undefined
+        ? html` · on <a href="${bugUrl(f.filed)}" target="_blank" rel="noopener">Bug ${f.filed}</a>`
+        : f.sentTo === r.id
+          ? html` · ${made ? html`a work item here: <a href="#item-${made.id}">${made.id}</a>` : "a work item here"}`
+          : f.sentTo
+            ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>`
+            : null;
+    const open = isOpen(f);
     return row({
       anchor: html`id="finding-${f.key}"`,
       fold: `finding-${f.key}`,
       cls: open ? "choose" : "closed",
-      tip: open ? "Up to you, nothing happens to it until then: fix it here makes it a work item of this request, 🗑 drops it, Make a request sends it with the others to a request of their own" : f.dropped ? "Dropped by you" : "Sent to be fixed",
+      tip: open ? "Up to you, nothing happens to it until then: Fix it makes it a work item of this request, File a bug puts it on a bug for someone else, 🗑 drops it, Make a request sends it with the others to a request of their own" : f.dropped ? "Dropped by you" : f.filed !== undefined ? "On a bug you filed" : "Sent to be fixed",
       name: html`${f.title}`,
       title: f.title,
-      end: open ? html`${fixFindingButton(r.id, f.key, requestUrl(r.id))}${dropFindingButton(r.id, f.key, requestUrl(r.id))}` : null,
+      end: open ? html`${fixFindingButton(r.id, f.key, requestUrl(r.id))}${fileFindingButton(r.id, f, ctx)}${dropFindingButton(r.id, f.key, requestUrl(r.id))}` : null,
       state: html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${sent}`,
       body: html`<div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div>`,
     });
@@ -1091,7 +1098,7 @@ function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
   const rows = html`<div class="rows">${all.filter((f) => !f.dropped).map(findingRow)}${
     dropped.length ? html`<details class="fold" data-fold="dropped-findings"><summary>${dropped.length} dropped</summary><div class="rows compact-rows">${dropped.map(findingRow)}</div></details>` : null
   }</div>`;
-  const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Fix it here” makes one a work item of this request; “Make a request” sends all those not sent or dropped yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went where its line says."}</p>`;
+  const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Fix it” makes one a work item of this request; “File a bug” puts one on a bug for someone else; “Make a request” sends all those not sent or dropped yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went where its line says."}</p>`;
   return foldSection(r, ctx, "findings", "findings-section", head, html`${about}${rows}`);
 }
 

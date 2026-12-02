@@ -542,7 +542,7 @@ describe("POST /api/bugs/filed", () => {
     const body = await (await ask(pending)).json();
     assert.deepEqual(body, { matches: [{ key: `${R}\np-webrtc`, request: R, patch: "p-webrtc", title: "webrtc", bug: 2090001 }], settled: [`${R}\np-perm`] });
     assert.equal(asked.length, 1);
-    assert.match(asked[0], /assigned_to=me%40example\.com&creation_time=2026-10-15T08%3A52%3A00\.000Z&include_fields=id%2Csummary%2Ccreation_time$/);
+    assert.match(asked[0], /creator=me%40example\.com&creation_time=2026-10-15T08%3A52%3A00\.000Z&include_fields=id%2Csummary%2Ccreation_time$/);
     await ask(pending);
     assert.equal(asked.length, 1, "within 15 s: the same search");
     assert.equal((await ask([{ key: "k" }])).status, 400);

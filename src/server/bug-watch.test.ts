@@ -19,8 +19,9 @@ class Channel extends BroadcastChannel {
 // The notice's minute shouldn't keep the process running either.
 const unrefTimeout = (f: () => void, ms: number) => setTimeout(f, ms).unref();
 
-function tab(storage: Map<string, string>, match: boolean) {
+function tab(storage: Map<string, string>, match: boolean | object) {
   const notices: string[] = [];
+  const posted: unknown[] = [];
   const window = new EventTarget() as EventTarget & Record<string, unknown>;
   const document = Object.assign(new EventTarget(), {
     visibilityState: "visible",
@@ -34,9 +35,13 @@ function tab(storage: Map<string, string>, match: boolean) {
   });
   const localStorage = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) };
   const json = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
-  const fetch = (url: string) => (url === "/api/bugs/filed" ? json({ settled: [], matches: match ? [{ key: "r-1\np-a", ...DETAIL, title: "Fix a" }] : [] }) : json({ ok: true }));
+  const fetch = (url: string, init: { body: string }) => {
+    if (url === "/api/bugs/filed") return json({ settled: [], matches: typeof match === "object" ? [match] : match ? [{ key: "r-1\np-a", ...DETAIL, title: "Fix a" }] : [] });
+    posted.push(JSON.parse(init.body));
+    return json({ ok: true });
+  };
   runInNewContext(SCRIPT, { window, document, localStorage, fetch, setTimeout: unrefTimeout, clearTimeout, BroadcastChannel: Channel, CustomEvent, JSON, Date, console });
-  return { window: window as unknown as EventTarget & { ffBugWatch: { add: (d: object) => void; check: () => Promise<void> } }, notices };
+  return { window: window as unknown as EventTarget & { ffBugWatch: { add: (d: object) => void; check: () => Promise<void> } }, notices, posted };
 }
 
 describe("a bug found among those you filed", () => {
@@ -62,6 +67,12 @@ describe("a bug found among those you filed", () => {
     await alone.window.ffBugWatch.check();
     await new Promise((done) => setTimeout(done, 700));
     assert.deepEqual(alone.notices, ["Bug 2096949 recorded for Fix a"], "no tab shows it: a notice");
+  });
+  it("puts a finding on the bug filed for it", async () => {
+    const t = tab(new Map(), { key: "r-1\nfinding:j-1:0", request: "r-1", patch: "finding:j-1:0", title: "A leak", bug: 2096950 });
+    t.window.ffBugWatch.add({ request: "r-1", patch: "finding:j-1:0", summary: "A leak", title: "A leak" });
+    await t.window.ffBugWatch.check();
+    assert.deepEqual(t.posted, [{ cmd: "file-finding", request: "r-1", key: "j-1:0", bug: 2096950 }]);
   });
   after(() => {
     for (const c of open.splice(0)) c.close();

@@ -334,6 +334,14 @@ describe("commands", () => {
     assert.deepEqual(executed(sc).at(-1), { ok: false, detail: "that finding was dropped" });
     run(sc, cmd({ cmd: "plan-findings" }));
     assert.equal(executed(sc).at(-1)?.ok, false, "nothing left to send: the dropped one isn't");
+    // One on a bug you filed: closed like a dropped one.
+    sc.add({ type: "findings", request: ID, item: "i-e", job: "j-6", findings: [{ title: "Leak", text: "l", product: "Core", component: "DOM" }] });
+    run(sc, cmd({ cmd: "file-finding", key: "j-6:0", bug: 2000123 }));
+    assert.deepEqual(sc.state().findingsFiled, { "j-6:0": 2000123 });
+    run(sc, cmd({ cmd: "fix-finding", key: "j-6:0" }));
+    assert.deepEqual(executed(sc).at(-1), { ok: false, detail: "that finding is on bug 2000123" });
+    run(sc, cmd({ cmd: "plan-findings" }));
+    assert.equal(executed(sc).at(-1)?.ok, false, "nor the filed one");
     // An item a plan makes of some of them: those become its.
     sc.add({ type: "findings", request: ID, item: "i-c", job: "j-4", findings: [{ title: "A", text: "a" }, { title: "B", text: "b" }] });
     run(sc, cmd({ cmd: "add-item", title: "Fix A and B", task: "Both.", findings: ["j-4:0", "j-4:1", "j-3:0"], reason: "r" }));

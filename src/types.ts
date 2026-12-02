@@ -154,6 +154,7 @@ export type Event =
   | (EventBase & { type: "findings"; item: ItemId; job: JobId; findings: Finding[] }) // its author's latest findings
   | (EventBase & { type: "findings-sent"; to: RequestId; keys: string[] }) // its findings (<job>:<n>) went to that plan request
   | (EventBase & { type: "finding-dropped"; key: string }) // you dropped that finding: nobody works on it
+  | (EventBase & { type: "finding-filed"; key: string; bug: number }) // you filed a bug for that finding: it's on that bug
   | (EventBase & { type: "tests-asked"; tests: string[]; reason?: string }) // failures already on central, or a push of yours showed, you want fixed too; why (older events have none)
   | (EventBase & { type: "author-queued"; item: ItemId; key: string; reason: string; message: string; plan?: JobPlan }) // your message to an author whose worktree is restored first; or a run you retried, as it is (plan)
   | (EventBase & { type: "verify-asked"; text: string })
@@ -286,6 +287,7 @@ export type Command =
   | (CommandBase & { cmd: "plan-findings" }) // its findings not sent yet become a plan request of their own
   | (CommandBase & { cmd: "fix-finding"; key: string }) // that finding (<job>:<n>) becomes a work item of this request
   | (CommandBase & { cmd: "drop-finding"; key: string }) // that finding makes no sense: dropped
+  | (CommandBase & { cmd: "file-finding"; key: string; bug: number }) // the bug you filed for that finding
   | (CommandBase & { cmd: "send-findings"; keys: string[]; to: RequestId; text?: string }) // those findings go to that request's recover agent
   | (CommandBase & { cmd: "tell-factory"; text: string; routed?: { from: RequestId; title: string; kind: Exclude<RequestKind, "unrouted">; folder?: string; rev?: string; config: Record<string, unknown> } }) // routed: route-request's answer, a request of its own named by its title
   | (CommandBase & { cmd: "reply-recovery"; job: JobId; text: string })
@@ -346,6 +348,8 @@ export interface FollowUpBug {
 export interface Finding {
   title: string;
   text: string; // what's wrong, the evidence (paths, task links), where a fix would go
+  product?: string; // where a bug about it would go, for its "File a bug" button
+  component?: string;
 }
 
 export interface InvestigateReport {
@@ -596,6 +600,7 @@ export interface RequestState {
   findings?: Record<ItemId, { job: JobId; list: Finding[] }>; // each item's author's latest findings
   findingsSent?: Record<string, RequestId>; // a finding (<job>:<n>) sent to that plan request
   findingsDropped?: string[]; // the findings you dropped
+  findingsFiled?: Record<string, number>; // a finding's bug, filed by you
   askedTests?: string[]; // failures already on central, or a push of yours showed, you asked to fix too, by test path
   askedTestsWhy?: Record<string, string>; // why you asked, by test path
   askedTestsWhen?: Record<string, Iso>; // when you last asked, by test path

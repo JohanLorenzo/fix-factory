@@ -43,13 +43,22 @@ describe("matching the bugs you filed to the drafts you followed", () => {
     );
   });
 
-  it("asks Bugzilla once for the bugs assigned to you since then, their id, summary and creation time only", async () => {
+  it("waits for a finding's bug while it's open, and never gives it a bug the request has already", () => {
+    const r = { ...request({ "p-a": 2000001 }), findings: { "i-a": { job: "j-1", list: [{ title: "A", text: "a" }, { title: "B", text: "b" }, { title: "C", text: "c" }] } }, findingsFiled: { "j-1:1": 2000002 }, findingsDropped: ["j-1:2"] } as RequestState;
+    const get = (id: string) => (id === "r-1" ? r : undefined);
+    const found = [draft("finding:j-1:0", "A"), draft("finding:j-1:1", "B"), draft("finding:j-1:2", "C"), draft("finding:j-9:0", "gone")];
+    assert.deepEqual(settledKeys(found, get, Date.parse(T)), ["r-1\nfinding:j-1:1", "r-1\nfinding:j-1:2", "r-1\nfinding:j-9:0"]);
+    const bugs = [2000001, 2000002, 2000003].map((id) => ({ id, summary: "other", creation_time: later(1) }));
+    assert.deepEqual(matchFiledBugs([found[0]], bugs, get).map((m) => [m.patch, m.bug]), [["finding:j-1:0", 2000003]]);
+  });
+
+  it("asks Bugzilla once for the bugs you filed since then, their id, summary and creation time only", async () => {
     const urls: string[] = [];
     const fake = (async (url: string) => {
       urls.push(url);
       return new Response(JSON.stringify({ bugs: [{ id: 1, summary: "s", creation_time: T }] }));
     }) as typeof fetch;
     assert.deepEqual(await filedBugs("me@example.com", T, fake), [{ id: 1, summary: "s", creation_time: T }]);
-    assert.equal(urls[0], `https://bugzilla.mozilla.org/rest/bug?assigned_to=me%40example.com&creation_time=${encodeURIComponent(T)}&include_fields=id%2Csummary%2Ccreation_time`);
+    assert.equal(urls[0], `https://bugzilla.mozilla.org/rest/bug?creator=me%40example.com&creation_time=${encodeURIComponent(T)}&include_fields=id%2Csummary%2Ccreation_time`);
   });
 });

@@ -2140,6 +2140,22 @@ describe("findings and work items that aren't test failures", () => {
     assert.ok(section.includes(cmd({ cmd: "fix-finding", key: "j-x:0", request: r.id })), "the one not sent yet can be a work item here");
     assert.ok(!section.includes(cmd({ cmd: "fix-finding", key: "j-x:1", request: r.id })));
     assert.ok(section.includes(cmd({ cmd: "drop-finding", key: "j-x:0", request: r.id })), "and dropped");
+    // Or filed, as a bug to file is: Bugzilla's form prefilled, the bug you file found when you come back; only once its
+    // author said which component.
+    assert.ok(!rowOf(section, "finding-j-x:0").includes("File a bug ↗"), "no component: nothing to file it in");
+    r.findings[item].list[0] = { ...r.findings[item].list[0], product: "Testing", component: "XPCShell Harness" };
+    const named = rowOf(renderRequest(r, ctx, true).value, "finding-j-x:0");
+    const link = /<a class="btn small" href="([^"]+)" data-bug-draft="([^"]+)"[^>]*>File a bug ↗<\/a>/.exec(named);
+    assert.ok(link, "a File a bug button");
+    const params = new URL(link[1].replaceAll("&amp;", "&")).searchParams;
+    assert.deepEqual([params.get("short_desc"), params.get("product"), params.get("component"), params.get("assigned_to")], ["The harness kills the next test", "Testing", "XPCShell Harness", null], "not yours");
+    assert.deepEqual(JSON.parse(link[2].replaceAll("&quot;", '"')), { request: r.id, patch: "finding:j-x:0", summary: "The harness kills the next test", title: "The harness kills the next test" });
+    assert.match(named, /<button class="btn small"[^>]*>Fix it<\/button>/);
+    r.findingsFiled = { "j-x:0": 2000555 };
+    const filed = rowOf(renderRequest(r, ctx, true).value, "finding-j-x:0");
+    assert.match(filed, /on <a href="https:\/\/bugzilla\.mozilla\.org\/show_bug\.cgi\?id=2000555"[^>]*>Bug 2000555<\/a>/);
+    assert.ok(!filed.includes("File a bug ↗"));
+    delete r.findingsFiled;
     // Dropped: folded under the others, not counted, not sent.
     r.findingsDropped = ["j-x:0"];
     const d = renderRequest(r, ctx, true).value;

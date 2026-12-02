@@ -10,6 +10,20 @@ export interface FindingEntry extends Finding {
   job: JobId;
   sentTo?: RequestId;
   dropped?: true; // by you: nobody works on it
+  filed?: number; // by you: its bug
+}
+
+// Not sent, dropped or filed yet: up to you.
+export function isOpen(f: FindingEntry): boolean {
+  return !f.sentTo && !f.dropped && f.filed === undefined;
+}
+
+// Why one isn't open, for a command refused on it.
+export function notOpenBecause(s: RequestState, f: FindingEntry | undefined, key: string): string {
+  if (!f) return `${key} is no finding of this request`;
+  if (f.dropped) return "that finding was dropped";
+  if (f.filed !== undefined) return `that finding is on bug ${f.filed}`;
+  return `that finding already went to ${f.sentTo === s.id ? "a work item here" : f.sentTo}`;
 }
 
 export function findingsOf(s: RequestState): FindingEntry[] {
@@ -17,7 +31,8 @@ export function findingsOf(s: RequestState): FindingEntry[] {
     list.map((f, n) => {
       const key = `${job}:${n}`;
       const sentTo = s.findingsSent?.[key];
-      return { ...f, key, item, job, ...(sentTo ? { sentTo } : {}), ...(s.findingsDropped?.includes(key) ? { dropped: true as const } : {}) };
+      const filed = s.findingsFiled?.[key];
+      return { ...f, key, item, job, ...(sentTo ? { sentTo } : {}), ...(s.findingsDropped?.includes(key) ? { dropped: true as const } : {}), ...(filed !== undefined ? { filed } : {}) };
     }),
   );
 }

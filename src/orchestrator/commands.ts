@@ -16,7 +16,7 @@ import { dataPath, requestDir, sessionIdFor, slug, type JobPlan } from "./plan.t
 import type { View } from "./view.ts";
 import type { Fingerprint } from "../state/approval.ts";
 import { patchFindings } from "../state/findings.ts";
-import { findingSource, findingsOf, findingsRequestText } from "../state/issue-findings.ts";
+import { findingSource, findingsOf, findingsRequestText, isOpen, notOpenBecause } from "../state/issue-findings.ts";
 
 // An event of this command's request, without repeating the request.
 type RequestEvent = EventInput extends infer E ? (E extends unknown ? Omit<E, "request"> : never) : never;
@@ -508,7 +508,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     case "add-item": {
       ev({ type: "item-asked", title: c.title.trim().slice(0, 200), task: c.task, tests: c.tests ?? [], reason: c.reason });
       // The issues found outside its scope it fixes: this request's, not sent or dropped yet.
-      const keys = findingsOf(s).filter((f) => c.findings?.includes(f.key) && !f.sentTo && !f.dropped).map((f) => f.key);
+      const keys = findingsOf(s).filter((f) => c.findings?.includes(f.key) && isOpen(f)).map((f) => f.key);
       if (keys.length) ev({ type: "findings-sent", to: s.id, keys });
       done(true, c.reason);
       break;
@@ -516,8 +516,8 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     case "fix-finding": {
       // On topic after all (a plan request's, say): a work item here, its task what its finder wrote.
       const f = findingsOf(s).find((x) => x.key === c.key);
-      if (!f || f.sentTo || f.dropped) {
-        done(false, f?.dropped ? "that finding was dropped" : f ? `that finding already went to ${f.sentTo === s.id ? "a work item here" : f.sentTo}` : `${c.key} is no finding of this request`);
+      if (!f || !isOpen(f)) {
+        done(false, notOpenBecause(s, f, c.key));
         break;
       }
       ev({ type: "item-asked", title: f.title.slice(0, 200), task: `${f.text}\n\n${findingSource(s, ctx.config.stateDir, f)}`, tests: [], reason: `you asked to fix what ${itemName(f.item)}'s author found` });
@@ -527,18 +527,29 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     }
     case "drop-finding": {
       const f = findingsOf(s).find((x) => x.key === c.key);
-      if (!f || f.sentTo || f.dropped) {
-        done(false, !f ? `${c.key} is no finding of this request` : f.dropped ? "that finding was dropped already" : `that finding already went to ${f.sentTo === s.id ? "a work item here" : f.sentTo}`);
+      if (!f || !isOpen(f)) {
+        done(false, notOpenBecause(s, f, c.key));
         break;
       }
       ev({ type: "finding-dropped", key: f.key });
       done(true);
       break;
     }
+    case "file-finding": {
+      // On a bug of its own, filed by you: out of the requests made of them, like a dropped one.
+      const f = findingsOf(s).find((x) => x.key === c.key);
+      if (!f || !isOpen(f)) {
+        done(false, notOpenBecause(s, f, c.key));
+        break;
+      }
+      ev({ type: "finding-filed", key: f.key, bug: c.bug });
+      done(true, `bug ${c.bug}`);
+      break;
+    }
     case "send-findings": {
       // To a request already at work on them (a harness request, say): its recover agent plans what they become there.
       const to = ctx.other?.(c.to);
-      const list = findingsOf(s).filter((f) => c.keys.includes(f.key) && !f.sentTo && !f.dropped);
+      const list = findingsOf(s).filter((f) => c.keys.includes(f.key) && isOpen(f));
       if (!to || !list.length) {
         done(false, !to ? `there is no request ${c.to}` : "none of those findings is left to send");
         break;
@@ -563,7 +574,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     }
     case "plan-findings": {
       // Those not sent yet: a request of their own, whose agent proposes their work items for you to accept.
-      const unsent = findingsOf(s).filter((f) => !f.sentTo && !f.dropped);
+      const unsent = findingsOf(s).filter(isOpen);
       if (!unsent.length) {
         done(false, "its findings already went to a request, or it has none");
         break;

@@ -36,7 +36,7 @@
     );
   }
 
-  // {request, patch ("meta" for the meta bug), summary, title}
+  // {request, patch ("meta" for the meta bug, "finding:<key>" for an issue found outside its scope), summary, title}
   function add(draft) {
     var key = draft.request + "\n" + draft.patch;
     var list = live().filter(function (p) {
@@ -80,11 +80,14 @@
       });
   }
 
-  // As the bug box sends it (set-bug; patch "meta" for the meta bug). Taken off the list first: another tab coming
-  // back at the same time doesn't send it again.
+  // As the bug box sends it (set-bug; patch "meta" for the meta bug), a finding's as file-finding.
+  function bugCommand(m, bug) {
+    return m.patch.indexOf("finding:") === 0 ? { cmd: "file-finding", request: m.request, key: m.patch.slice(8), bug: bug } : { cmd: "set-bug", request: m.request, patch: m.patch, bug: bug };
+  }
+  // Taken off the list first: another tab coming back at the same time doesn't send it again.
   function record(m) {
     remove([m.key]);
-    return post("/api/commands", { cmd: "set-bug", request: m.request, patch: m.patch, bug: m.bug }).then(function () {
+    return post("/api/commands", bugCommand(m, m.bug)).then(function () {
       // A page showing its patch (stack-viewer's) says so there, cancelling the event: this one, or another of the
       // factory's tabs, which any of them may have found it for. Otherwise a notice, here.
       if (shownHere(m)) return;
@@ -140,7 +143,7 @@
       if (event.key !== "Enter") return;
       var right = /(\d{4,8})\s*$/.exec(field.value.trim());
       if (!right) return;
-      post("/api/commands", { cmd: "set-bug", request: m.request, patch: m.patch, bug: Number(right[1]) }).then(
+      post("/api/commands", bugCommand(m, Number(right[1]))).then(
         function () {
           line.remove();
           notice(m, Number(right[1]));

@@ -2,10 +2,11 @@
 // records each link you followed): one Bugzilla search, then each new bug matched to the draft it was filed from.
 import { getJson } from "../cli/bugzilla.ts";
 import type { RequestState } from "../types.ts";
+import { findingsOf, isOpen } from "../state/issue-findings.ts";
 
 // A "Bug to file" link you followed, as the page kept it.
 export interface PendingDraft {
-  key: string; // "<request>\n<patch>", the patch "meta" for the meta bug
+  key: string; // "<request>\n<patch>", the patch "meta" for the meta bug, "finding:<key>" for an issue found outside its scope
   request: string;
   patch: string;
   summary: string; // the draft's, as the link filed it
@@ -39,6 +40,10 @@ export function settledKeys(pending: PendingDraft[], getRequest: (id: string) =>
       const r = getRequest(p.request);
       if (!r || now - Date.parse(p.t) > PENDING_MS) return true;
       if (p.patch === "meta") return !!r.metaBug?.bug;
+      if (p.patch.startsWith("finding:")) {
+        const f = findingsOf(r).find((x) => x.key === p.patch.slice("finding:".length));
+        return !f || !isOpen(f);
+      }
       const patch = r.patches[p.patch];
       return !patch || (patch.bug !== null && patch.bug !== 0);
     })
@@ -50,7 +55,7 @@ export function settledKeys(pending: PendingDraft[], getRequest: (id: string) =>
 export function matchFiledBugs(pending: PendingDraft[], bugs: FiledBug[], getRequest: (id: string) => RequestState | undefined): BugMatch[] {
   const known = (request: string) => {
     const r = getRequest(request);
-    return new Set([...Object.values(r?.patches ?? {}).map((p) => p.bug), r?.metaBug?.bug].filter((b): b is number => !!b));
+    return new Set([...Object.values(r?.patches ?? {}).map((p) => p.bug), r?.metaBug?.bug, ...Object.values(r?.findingsFiled ?? {})].filter((b): b is number => !!b));
   };
   const fresh = (p: PendingDraft) => bugs.filter((b) => !known(p.request).has(b.id) && Date.parse(b.creation_time) >= Date.parse(p.t) - SKEW_MS);
   const same = (a: string, b: string) => a.trim().replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
@@ -69,9 +74,10 @@ export function matchFiledBugs(pending: PendingDraft[], bugs: FiledBug[], getReq
   return matches;
 }
 
-// The bugs assigned to you (the bugs to file are, see enterBugUrl) created since then: one read-only search, no API key.
+// The bugs you filed since then (assigned to you or not: a finding's bug is for someone else): one read-only search,
+// no API key.
 export async function filedBugs(email: string, since: string, fetchFn: typeof fetch = fetch): Promise<FiledBug[]> {
-  const q = new URLSearchParams({ assigned_to: email, creation_time: since, include_fields: "id,summary,creation_time" });
+  const q = new URLSearchParams({ creator: email, creation_time: since, include_fields: "id,summary,creation_time" });
   const json = await getJson(`bug?${q}`, fetchFn);
   return json.bugs as FiledBug[];
 }

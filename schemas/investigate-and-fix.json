@@ -387,11 +387,21 @@
           "text": {
             "type": "string",
             "description": "What's wrong, its evidence (task ids and links, files in your notes folder by full path, bugs that may already cover it), and where a fix would go. Markdown."
+          },
+          "product": {
+            "type": "string",
+            "description": "The Bugzilla product a bug about it would go to (the BUG_COMPONENT of the code at fault, in its moz.build): the user may file one from it."
+          },
+          "component": {
+            "type": "string",
+            "description": "That product's component."
           }
         },
         "required": [
           "title",
-          "text"
+          "text",
+          "product",
+          "component"
         ],
         "additionalProperties": false
       }

@@ -109,6 +109,7 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   "plan-findings": {},
   "fix-finding": { key: "string" },
   "drop-finding": { key: "string" },
+  "file-finding": { key: "string", bug: "int" },
   "send-findings": { keys: "string[]", to: "string", text: "string?" },
   "accept-review": { item: "string" },
   "allow-push": { item: "string" },
@@ -369,6 +370,8 @@ export function commandsFromForm(form: URLSearchParams): unknown[] {
       const bug = parseBugNumber(bugOrText);
       return bug === null ? { cmd: "follow-up-bug-comment", request: c.request, item: c.item, key: c.key, text: bugOrText } : { ...c, bug };
     }
+    // A finding's bug: only a number makes sense, anything else is refused as one.
+    if (bugOrText !== null && c.cmd === "file-finding") return { ...c, bug: parseBugNumber(bugOrText) ?? bugOrText };
     if (bugOrText !== null && c.cmd === "set-bug") {
       const bug = parseBugNumber(bugOrText);
       return bug === null ? { cmd: "comment-bug-draft", request: c.request, patch: c.patch, text: bugOrText } : { ...c, bug };
