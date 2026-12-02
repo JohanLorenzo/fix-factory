@@ -1070,6 +1070,18 @@ describe("4. investigate and fix", () => {
     assert.ok(!Object.values(sc.state().items).some((i) => i.group.tests[0] === "a/test_c.js"));
   });
 
+  it("outside a burndown, a failure an author reports in a test that failed only intermittently in the request's pushes is only noted", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    sc.add({ type: "job-started", request: ID, job: "j-table", kind: "script", name: "failures.ts try-table", pid: 1, pidStartTime: 1, cmd: ["failures.ts"], cwd: "/s", codeVersion: "t", purpose: { key: "try-table:p1:final", what: "try-table", push: "p1" } } as EventInput);
+    sc.outputs.set("j-table", JSON.stringify({ rev: "r", pushId: 1, project: "try", complete: true, pending: 0, configs: ["linux"], rows: [{ test: "a/test_c.js", config: "linux", result: "fail", failures: ["boom"], taskIds: ["T1"], passedOnRerun: true }], unparsed: [] }));
+    sc.add({ type: "job-finished", request: ID, job: "j-table", exitCode: 0, durationMs: 1 });
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1")], { otherFailures: [{ test: "a/test_c.js", message: "boom", configs: ["linux"] }, { test: "a/test_d.js", message: "boom", configs: [] }] }) });
+    sc.settle();
+    assert.deepEqual(Object.values(sc.state().items).map((i) => i.group.tests[0]).filter((t) => t !== "a/test_a.js"), ["a/test_d.js"]);
+    assert.ok(sc.state().notes.some((n) => n.text.startsWith("a/test_c.js, reported by the author of i-test-a, failed only intermittently")));
+  });
+
   it("a message to a running author that ended before getting it resumes its session with it, once", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");

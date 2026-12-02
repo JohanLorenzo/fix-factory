@@ -74,7 +74,8 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
     - also failing on central → only noted on the page (a work item in a burndown of its folder, and under the
       request's own commits, `tryWith`);
     - new and unexplained → a new work item;
-    - intermittent (every failing job of the test passed on rerun) → outside a flakiness burndown, only noted;
+    - intermittent (every failing job of the test passed on rerun) → outside a flakiness burndown, only noted; so is
+      such a test when an author reports it among its other failures;
     - infra → noted on the page. A retrigger is a push, so it needs your approval.
 - **Approval before submission:** the moz-phab command is offered once you approved, in stack-viewer, every patch it
   would send; until then the submit step asks for that (a rebase keeps an approval: it is of the code and message).

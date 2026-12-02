@@ -1737,8 +1737,15 @@ class Planner {
     // Known by their test and message, as the work list's: a test of a cluster can fail otherwise too.
     const before = this.newItems.size;
     // Not those of an item moved to another request: its report went with it, and that request makes them its own.
+    // Nor one of a test that failed only intermittently in the request's pushes (intermittent): it happened to fail.
+    const rows = this.latestTryRows();
     for (const j of this.view.jobs.filter((x) => x.purpose.what === "author" && succeeded(x) && x.name === "investigate-and-fix" && !(x.item && this.s.movedTo?.[x.item]))) {
-      this.createItems((this.rep<InvestigateReport>(j).otherFailures ?? []).map((f) => ({ message: f.message.slice(0, 300), tests: [f.test], configs: f.configs })), true);
+      const failures = (this.rep<InvestigateReport>(j).otherFailures ?? []).filter((f) => {
+        if (!this.intermittent(f.test, rows)) return true;
+        this.noteOnce(`${f.test}, reported by the author of ${j.item ?? "an item"}, failed only intermittently in this request's pushes (each failing job passed on rerun): not this request's to fix.`);
+        return false;
+      });
+      this.createItems(failures.map((f) => ({ message: f.message.slice(0, 300), tests: [f.test], configs: f.configs })), true);
     }
 
     const created = this.newItems.size > before;
@@ -1757,6 +1764,13 @@ class Planner {
   private intermittent(test: string, rows: TryRow[]): boolean {
     const failed = rows.filter((r) => r.test === test && r.result === "fail");
     return this.s.kind !== "burndown" && failed.length > 0 && failed.every((r) => r.passedOnRerun);
+  }
+
+  // Every push's rows, as its latest read of try found them.
+  private latestTryRows(): TryRow[] {
+    const latest = new Map<string, JobRecord>();
+    for (const j of this.view.jobs) if (j.purpose.what === "try-table" && j.purpose.push !== undefined && succeeded(j)) latest.set(j.purpose.push, j);
+    return [...latest.values()].flatMap((j) => this.out<TryTable>(j).rows);
   }
 
   private itemsFromTriage(report: TriageTryReport, push: PushId, rows: TryRow[], onlyOurs = false): void {
