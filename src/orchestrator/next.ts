@@ -3704,7 +3704,8 @@ class Planner {
     // need to hear about theirs), and those of a push that finished after the request moved on (you submitted
     // while it ran).
     if (this.s.step !== "done") this.reproResults();
-    if (at(this.s.step) < at("verify on try") || this.s.step === "done") return;
+    // At whatever step: a push of the stack (yours, say) made while fixes went on is read all the same.
+    if (this.s.step === "done") return;
     for (const push of Object.values(this.s.pushes)) {
       const stack = this.view.byKey.get(`dry-run:${push.id}`)?.[0].purpose.stack;
       // Pushes made before this request (a split copies them) are evidence, routed already where they were made.
