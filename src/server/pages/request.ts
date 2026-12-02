@@ -745,6 +745,12 @@ function whyPart(r: RequestState, i: ItemView): Html {
   return html`${investigationHtml(i)}<h4 class="part">${i.group.task !== undefined ? "The work item" : "The failure"}</h4><div class="partbody">${failureLine(r, i)}</div>`;
 }
 
+// Why a push wasn't made, from its push job's error: mach try's last line (Lando's reason), not its progress lines.
+function pushError(error: string | undefined): string {
+  const lines = (error ?? "").split("\n").map((l) => l.trim().replace(/^- /, "")).filter(Boolean);
+  return lines.at(-1) ?? "its push failed";
+}
+
 // The harness's words for a failure it retried in a fresh browser, which say nothing on their own.
 const RETRIED = /^Test had failures, will retry$/;
 
@@ -1482,7 +1488,9 @@ function pushRowOf(r: RequestState, p: PushView, ctx: RenderContext): Html {
                 ? landoState(job, ctx, html`submitted, waiting for Lando to land it (${elapsed(job.startedAt, ctx)})`, html`approved, pushing for ${elapsed(job.startedAt, ctx)}`)
                 : job.exitCode === 0
                   ? landoState(job, ctx, "submitted, waiting for Lando to land it", "pushed, waiting for its revision")
-                  : "approved, not pushed: see its ⚑ above"
+                  : r.needsUser.some((n) => n.key === `failed:${job.job}`)
+                    ? "approved, not pushed: see its ⚑ above"
+                    : html`not pushed: ${pushError(job.error)}`
     }`,
     trust: revisedText(r, p),
     warn: waiting ? dryRunWarnings(r, p) : null,

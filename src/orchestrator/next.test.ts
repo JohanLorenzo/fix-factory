@@ -552,6 +552,39 @@ describe("2. first signal", () => {
     assert.equal(sc.of("step").length, steps);
   });
 
+  it("redone, an approved un-skip push whose push failed is withdrawn with its ⚑, replaced by the new plan's", () => {
+    const sc = burndown();
+    signalWorktree(sc);
+    sc.complete("annotations", { output: [ann("tsan")] });
+    sc.settle();
+    sc.complete("classify:0", { report: { kind: "flakiness", reason: "races", feedback: [] } });
+    sc.settle();
+    sc.complete("author:i-annotations:initial", { report: { debug: sha("9"), summary: "un-skip", feedback: [] } });
+    sc.settle();
+    sc.complete("plan:unskip", { report: { pushes: [{ purpose: "reproduce", tryArgs: ["fuzzy", "-q", "xpcshell"], rebuild: 10 }], feedback: [] } });
+    sc.settle();
+    sc.complete("dry-run:unskip", { output: { command: ["./mach", "try", "fuzzy"], taskCount: 4, tasks: [], tryTaskConfig: {}, commits: [sha("9")], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: "approve-push:unskip" });
+    sc.settle();
+    const push = sc.complete("push:unskip", { exitCode: 1, error: "abort: error submitting patches to Lando." });
+    sc.settle();
+    assert.ok(sc.open().includes(`failed:${push}`));
+    sc.add({ type: "item-state", request: ID, item: "i-annotations", state: "not started", detail: "again" });
+    sc.settle();
+    sc.complete("wt:signal@1", { output: { name: `${ID}-signal-1`, path: `/wt/${ID}-signal-1`, branch: `${ID}-signal-1` } });
+    sc.settle();
+    sc.complete("annotations@1", { output: [ann("tsan")] });
+    sc.settle();
+    sc.complete("classify:0@1", { report: { kind: "flakiness", reason: "races", feedback: [] } });
+    sc.settle();
+    sc.complete("author:i-annotations@1:initial", { report: { debug: sha("8"), summary: "un-skip", feedback: [] } });
+    sc.settle();
+    sc.complete("plan:unskip@1", { report: { pushes: [{ purpose: "reproduce", tryArgs: ["fuzzy", "-q", "xpcshell"], rebuild: 10 }], feedback: [] } });
+    sc.settle();
+    assert.equal(sc.state().pushes.unskip.declined, "replaced: the un-skip step was redone");
+    assert.ok(!sc.open().includes(`failed:${push}`));
+  });
+
   it("redone without a DEBUG commit, says so once, not on every run", () => {
     const sc = burndown();
     signalWorktree(sc);

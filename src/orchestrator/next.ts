@@ -1191,7 +1191,9 @@ class Planner {
     for (const id of Object.keys(this.s.pushes).filter((x) => x.startsWith("unskip"))) {
       const dry = this.view.byKey.get(`dry-run:${id}`)?.[0];
       if (!plan || !dry || dry.startedAt >= plan.startedAt || this.s.pushes[id].rev) continue;
-      if (this.s.needsUser.some((n) => n.key === `approve-push:${id}`)) this.event(this.ev("try-declined", { push: id, text: "replaced: the un-skip step was redone", by: "factory" }));
+      // Waiting for you, or approved and its push failed; not one being pushed.
+      const pushing = this.view.byKey.get(`push:${id}`)?.some((j) => !j.end);
+      if (this.s.pushes[id].declined === undefined && !pushing) this.event(this.ev("try-declined", { push: id, text: "replaced: the un-skip step was redone", by: "factory" }));
       for (const j of this.view.byKey.get(`push:${id}`) ?? []) this.clear(`failed:${j.job}`);
     }
     if (!planned) return;
