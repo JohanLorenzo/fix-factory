@@ -2747,6 +2747,15 @@ class Planner {
     );
     const keptFile = dataPath(this.config, this.s.id, `edits-assemble-${id}-${shortHash([key])}.json`);
     const keptArgs = Object.keys(keptEdits).length ? ["--edits", keptFile] : [];
+    // The conflict an earlier assembly left in progress, the stack changed before its resolve-conflict ran: aborted
+    // first, or every assembly after it finds it there. Once its resolve-conflict, if one runs, has ended.
+    if (!this.view.byKey.get(key)?.some(succeeded)) {
+      const last = this.view.jobs.findLast((j) => j.purpose.what === "assemble" && j.purpose.stack === id && succeeded(j));
+      if (last && this.out<{ conflictLeft?: boolean }>(last).conflictLeft) {
+        if (this.view.jobs.some((j) => j.purpose.what === "resolve" && j.purpose.stack === id && !j.end)) return;
+        if (!this.want(`abort:${last.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: wt, purpose: { stack: id } }))) return;
+      }
+    }
     const first = this.want(key, () =>
       reassembly
         ? this.cli("assemble", "stack.ts", ["rewrite", "--cwd", wt, "--base", this.config.baseRef, "--branch", info.branch, "--leave-conflict", "--order", sources.join(","), ...keptArgs], {

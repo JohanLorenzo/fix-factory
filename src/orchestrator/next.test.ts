@@ -2874,6 +2874,20 @@ describe("5. stack", () => {
     const resolve = `resolve:root:${hash}:${sha("1")}:${rewrite}`;
     assert.deepEqual(sc.settle(), [resolve], "the cherry-pick it left in progress is resolved, not taken as done");
   });
+  it("a conflict left in progress by an assembly the stack changed past before its resolve-conflict ran is aborted before the next assembly", () => {
+    const sc = twoReviewed();
+    sc.complete("wt:root", { output: { path: `/wt/${ID}-root` } });
+    sc.settle();
+    const key = sc.view().jobs.find((j) => j.purpose.what === "assemble")!.purpose.key;
+    const left = sc.complete(key, { output: { commits: [], conflict: { sha: sha("1"), files: ["a/test_a.js"] }, remaining: [sha("2")], conflictLeft: true } });
+    // Before its resolve-conflict starts, the stack goes on to its next version (redo-step: a new epoch).
+    sc.add({ type: "step", request: ID, step: "stack" });
+    assert.deepEqual(sc.settle(), [`abort:${left}`], "the cherry-pick it left goes first");
+    sc.complete(`abort:${left}`, { output: "" });
+    const next = sc.settle();
+    assert.equal(next.length, 1);
+    assert.ok(next[0].startsWith("assemble:root:") && next[0] !== key, next.join(", "));
+  });
   it("a patch whose fix is already there (an earlier stack patch, or the base): its author keeps only what isn't covered", () => {
     const sc = twoReviewed();
     sc.complete("wt:root", { output: { path: `/wt/${ID}-root` } });
