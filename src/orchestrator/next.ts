@@ -4645,8 +4645,8 @@ class Planner {
       if (!waiting && !this.s.needsUser.some((n) => n.item === p.item && (n.key.startsWith("question:") || n.key.startsWith("disagrees:")))) continue;
       if (waiting && this.s.needsUser.some((n) => n.patch === p.id && (n.key.startsWith("resubmit:") || n.key.startsWith("reply:")))) continue;
       // By its diff's commit: a rewrite that changed only its message or its sha doesn't make it again.
-      const inter = this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${(p.diffSha ?? p.sha).slice(0, 12)}`, () =>
-        this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
+      const inter = this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${(p.diffSha ?? p.sha).slice(0, 12)}:as-sent`, () =>
+        this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, "--as-sent", base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
       );
       if (!waiting) continue;
       // You dismissed asking to resubmit that same change: not asked again until it changes (a rebase doesn't).
@@ -4664,8 +4664,8 @@ class Planner {
       const base = this.phabBase(p);
       if (!st || !base) continue;
       // Its very commit (an answer that left it as you sent it) needs no interdiff.
-      const inter = base === p.sha ? undefined : this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:msg`, () =>
-        this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
+      const inter = base === p.sha ? undefined : this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:as-sent:msg`, () =>
+        this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, "--as-sent", base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
       );
       // Phabricator has that code already: nothing to resubmit, only its replies to post (an answer that changed no code).
       if (base === p.sha || (inter && !this.unsent(p, this.out<{ diff: string }>(inter).diff))) {

@@ -28,7 +28,8 @@
 //      changedRevisions, messageChangedRevisions, parentChangedRevisions: number[], conflict?,
 //      conflictLeft?, remaining?}. Changes already there (landed, or in the stack under another sha)
 //      make no commit and are listed in `empty`.
-// interdiff <old-sha> <new-sha>
+// interdiff <old-sha> <new-sha> [--as-sent]
+//   --as-sent: old is what Phabricator has; a rebase whose old diff no longer applies as it is is a change (Lando would fail).
 //   → {diff, method: "same-parent" | "old-rebased" | "new-rebased" | "conflicts-resolved"}
 // patch-id <sha>
 //   → {patchId}: git patch-id --stable of that commit (its code, whatever its message).
@@ -133,7 +134,7 @@ const subcommands: Record<string, Subcommand> = {
   },
   interdiff: async (pos, values) => {
     if (pos.length !== 2) throw new UsageError("expected <old-sha> <new-sha>");
-    return interdiff(cwdOf(values), pos[0], pos[1]);
+    return interdiff(cwdOf(values), pos[0], pos[1], { asSent: !!values["as-sent"] });
   },
   "patch-id": async (pos, values) => ({ patchId: await patchId(cwdOf(values), onePositional(pos, "a commit")) }),
   since: async (pos, values) => since(cwdOf(values), readJson<SinceInput>(onePositional(pos, "an input file"))),
@@ -166,6 +167,7 @@ if (import.meta.main) {
     try: { type: "string" },
     "bugzilla-url": { type: "string" },
     "leave-conflict": { type: "boolean" },
+    "as-sent": { type: "boolean" },
     fetch: { type: "boolean" },
     landed: { type: "string" },
   });

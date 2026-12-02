@@ -294,6 +294,21 @@ test("interdiff ignores what the base contributed", async (t) => {
   assert.doesNotMatch(r.diff, /^\+upstream$/m);
 });
 
+test("interdiff of a rebase a three-way merge makes, but over a change to the old diff's context lines, says Phabricator's version no longer applies", async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  const base = await repo.commit({ "a.txt": lines(20) }, "base");
+  const old = await repo.commit({ "a.txt": lines(20, { 8: "fix" }) }, "old");
+  await repo.git(["checkout", "-q", "--detach", base]);
+  // Two lines above the patch's: in its context, not next to its change.
+  await repo.commit({ "a.txt": lines(20, { 6: "upstream" }) }, "upstream");
+  const neu = await repo.commit({ "a.txt": lines(20, { 6: "upstream", 8: "fix" }) }, "new");
+  assert.equal((await interdiff(repo.dir, old, neu)).method, "old-rebased", "the same code");
+  const r = await interdiff(repo.dir, old, neu, { asSent: true });
+  assert.equal(r.method, "context-changed");
+  assert.match(r.diff, /^# the old version's diff no longer applies/m);
+});
+
 test("interdiff of a rebase over a conflicting upstream change shows how the conflict was resolved, what changed only with the base marked with ~, hunks of only that left out", async (t) => {
   const repo = await makeRepo();
   t.after(() => repo.cleanup());

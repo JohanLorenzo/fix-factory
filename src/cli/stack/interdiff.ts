@@ -1,13 +1,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitTry, mergeTree, readCommit } from "./git.ts";
+import { applyDiffToTree, git, gitTry, mergeTree, readCommit } from "./git.ts";
 
 export interface InterdiffResult {
   diff: string; // unified diff from the old version of the patch to the new one
   // "same-parent": both had the same parent; "old-rebased": old was rebased onto new's parent;
-  // "new-rebased": the reverse; "conflicts-resolved": old rebased onto new's parent, its side winning each conflict.
-  method: "same-parent" | "old-rebased" | "new-rebased" | "conflicts-resolved";
+  // "new-rebased": the reverse; "conflicts-resolved": old rebased onto new's parent, its side winning each conflict;
+  // "context-changed": old rebased onto new's parent, which a three-way merge does but its diff doesn't apply to as it
+  // is (a line of its context changed): Lando, applying what Phabricator has, would fail.
+  method: "same-parent" | "old-rebased" | "new-rebased" | "conflicts-resolved" | "context-changed";
 }
 
 // git diff --no-index of two texts, shown as a diff of the file `name`.
@@ -80,20 +82,28 @@ async function conflictedFile(cwd: string, oldC: Awaited<ReturnType<typeof readC
 }
 
 // What changed in a patch between two versions, ignoring what the base contributed.
-export async function interdiff(cwd: string, oldRef: string, newRef: string): Promise<InterdiffResult> {
+// asSent: the old version is what Phabricator has, which Lando applies as it is.
+export async function interdiff(cwd: string, oldRef: string, newRef: string, opts: { asSent?: boolean } = {}): Promise<InterdiffResult> {
   const [oldC, newC] = [await readCommit(cwd, oldRef), await readCommit(cwd, newRef)];
-  const r = await codeInterdiff(cwd, oldC, newC);
+  const r = await codeInterdiff(cwd, oldC, newC, opts.asSent ?? false);
   return { ...r, diff: (await messageDiff(oldC.message, newC.message)) + r.diff };
 }
 
-async function codeInterdiff(cwd: string, oldC: Awaited<ReturnType<typeof readCommit>>, newC: Awaited<ReturnType<typeof readCommit>>): Promise<InterdiffResult> {
+async function codeInterdiff(cwd: string, oldC: Awaited<ReturnType<typeof readCommit>>, newC: Awaited<ReturnType<typeof readCommit>>, asSent: boolean): Promise<InterdiffResult> {
   const diff = (a: string, b: string) => git(cwd, ["diff", "--no-color", "--no-ext-diff", a, b]);
   if (oldC.parents[0] === newC.parents[0]) {
     return { diff: await diff(oldC.sha, newC.sha), method: "same-parent" };
   }
   const oldOnNew = await mergeTree(cwd, oldC.parents[0], newC.parents[0], oldC.sha);
   if (oldOnNew.ok) {
-    return { diff: await diff(oldOnNew.tree, newC.tree), method: "old-rebased" };
+    const code = await diff(oldOnNew.tree, newC.tree);
+    if (!asSent) return { diff: code, method: "old-rebased" };
+    // Applied as it is, or already there (the new version on top of the old one).
+    const oldDiff = await git(cwd, ["diff", "--no-color", "--no-ext-diff", "--binary", oldC.parents[0], oldC.sha]);
+    const tries = (flags: string[]) => applyDiffToTree(cwd, newC.parents[0], oldDiff, flags).then(() => true, () => false);
+    const applies = (await tries([])) || (await tries(["-R"]));
+    if (applies) return { diff: code, method: "old-rebased" };
+    return { diff: `# the old version's diff no longer applies as it is to the new base (lines of its context changed there): Lando would fail to apply what Phabricator has\n${code}`, method: "context-changed" };
   }
   const newOnOld = await mergeTree(cwd, newC.parents[0], oldC.parents[0], newC.sha);
   if (newOnOld.ok) {
