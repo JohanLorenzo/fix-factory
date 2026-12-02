@@ -2704,6 +2704,23 @@ describe("5. stack", () => {
     const review = sc.complete(keyOf(sc, `review-stack:root:${hash}:`), { report: { findings: [{ patch: sha("b"), into: sha("a"), severity: "must-fix", text: "the threshold belongs in the GC patch" }], addDeps: [], removeDeps: [], feedback: [] } });
     assert.deepEqual(sc.settle(), [`author:i-test-a:stack-review:${review}`], "not test_b's author, who can't amend test_a's commit");
     assert.match(sc.plan(`author:i-test-a:stack-review:${review}`).agent?.message ?? "", new RegExp(`take in the change of [^]*git show ${sha("b").slice(0, 12)}[^]*the threshold belongs in the GC patch`));
+    // Its commit unchanged, as it already had the change: the duplicate's author drops it, not you.
+    const answer = sc.complete(`author:i-test-a:stack-review:${review}`, { report: { state: "fix verified locally", summary: "My commit already has the threshold.", cause: "c", verification: "v", commits: [sha("1")], landsAfter: [], feedback: [] } });
+    sc.settle();
+    sc.complete(`import:${answer}`, { output: imported(sha("1"), "Bug XXXXXXX - Fix a/test_a.js, r=smaug.", ["a/test_a.js"]) });
+    // Its unchanged commit's checks again.
+    let next = sc.settle();
+    for (let n = 0; n < 10 && !next.includes(`author:i-test-b:stack-review:${review}`); n++) {
+      for (const k of next) {
+        if (k.startsWith("msg:")) sc.complete(k, { output: "Bug XXXXXXX - Fix\n\nBody.\n" });
+        else if (k.startsWith("lint")) sc.complete(k, { output: lintOk });
+        else if (k.startsWith("review:")) sc.complete(k, { report: ok });
+      }
+      next = sc.settle();
+    }
+    assert.ok(next.includes(`author:i-test-b:stack-review:${review}`), next.join(", "));
+    assert.match(sc.plan(`author:i-test-b:stack-review:${review}`).agent?.message ?? "", /already makes this change, and stays: drop yours[^]*That patch's author: My commit already has the threshold\./);
+    assert.ok(!sc.state().needsUser.some((n) => n.key.startsWith("stack-review:")), "nothing for you yet");
   });
 
   it("a patch the stack review keeps flagging after rounds with its author comes to you on its group's row; the others' authors are still told", () => {

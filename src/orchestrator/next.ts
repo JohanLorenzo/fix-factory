@@ -2913,6 +2913,16 @@ class Planner {
         // once it has it, the assembly finds the flagged patch covered, and its author drops what it no longer adds.
         const into = f.into ? this.patchBySha(f.into) : undefined;
         if (into?.item && into.item !== p?.item && !TERMINAL.includes(this.s.items[into.item]?.state)) {
+          // Its author answered this review and the stack still has both: its commit already had the change (the same
+          // diff twice applies twice, never "covered"), and the flagged patch's author is the one to drop it.
+          const intoKey = `author:${into.item}${this.itemEpoch(into.item)}:stack-review:${review.job}`;
+          if (p?.item && this.view.byKey.get(intoKey)?.some((j) => j.end)) {
+            this.clear(`stack-review:${into.item}:${review.job}`);
+            const said = (this.view.byKey.get(intoKey)!.findLast(succeeded) && this.rep<{ summary?: string }>(this.view.byKey.get(intoKey)!.findLast(succeeded)!).summary?.trim()) || "";
+            const line = `- ${p.title}: “${into.title}” (\`git show ${into.sha.slice(0, 12)}\`, another item's patch) already makes this change, and stays: drop yours, or keep only what it adds beyond that patch. The stack review: ${f.text}${said ? ` That patch's author: ${said.slice(0, 600)}` : ""}`;
+            byItem.set(p.item, [...(byItem.get(p.item) ?? []), line]);
+            continue;
+          }
           const line = `- ${into.title}: take in the change of “${p?.title ?? f.patch}” (\`git show ${f.patch.slice(0, 12)}\`, another item's patch, which its author then drops): ${f.text}`;
           byItem.set(into.item, [...(byItem.get(into.item) ?? []), line]);
           continue;
