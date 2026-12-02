@@ -379,6 +379,13 @@ export function removedWorktree(view: View, cwd: string): string | undefined {
   return restored && restored.startedAt > removed.startedAt ? undefined : name;
 }
 
+// Its author's summary of a change, as the reason a submitted patch changed: " (<summary>)", at most a few sentences.
+function changedWhy(summary: string | undefined): string {
+  const text = summary?.trim();
+  if (!text) return "";
+  return ` (${text.length > 400 ? `${text.slice(0, 400).replace(/\s+\S*$/, "")}…` : text})`;
+}
+
 // What an item's author fixes, its prompt's {test} and {failureSummary}: its test's failure, or, for an item that isn't
 // one (add-item), the problem its task describes.
 export function authorAssignment(group: FailureGroup, summary: string): { test: string; failureSummary: string } {
@@ -4787,7 +4794,8 @@ class Planner {
     for (const n of this.s.needsUser) if (n.patch === p.id && (n.key.startsWith("resubmit:") || n.key.startsWith("reply:")) && n.key !== `resubmit:${st.id}:${author.job.job}`) this.clear(n.key);
     this.raise(`resubmit:${st.id}:${author.job.job}`, {
       action: `${replies ? `Post ${replies} ${replies === 1 ? "reply" : "replies"}, then resubmit` : "Resubmit"} D${p.revision}`,
-      detail: `${answer.name === "address-review" ? "comments addressed" : "changed by its author since you submitted it"} and re-reviewed (Opus) · interdiff below`,
+      // Why it changed, in its author's words: what you told it, a try push you asked for.
+      detail: answer.name === "address-review" ? "comments addressed and re-reviewed (Opus) · interdiff below" : `changed by its author since you submitted it${changedWhy(this.rep<{ summary?: string }>(answer).summary)}, and re-reviewed (Opus) · interdiff below`,
       stack: st.id,
       patch: p.id,
     });

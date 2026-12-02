@@ -6211,7 +6211,7 @@ describe("9. changes after submission", () => {
       sc.settle();
       const n = sc.state().needsUser.find((x) => x.key.startsWith("resubmit:"))!;
       assert.equal(n.action, "Resubmit D101");
-      assert.equal(n.detail, "changed by its author since you submitted it and re-reviewed (Opus) · interdiff below");
+      assert.equal(n.detail, "changed by its author since you submitted it (fixed), and re-reviewed (Opus) · interdiff below", "with why, in its author's words");
       assert.equal(sc.state().items["i-test-a"].state, "waiting for review");
       // Dismissed (it lands as it is): not asked again.
       sc.add({ type: "user-done", request: ID, key: n.key });
