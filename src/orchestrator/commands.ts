@@ -23,7 +23,7 @@ type RequestEvent = EventInput extends infer E ? (E extends unknown ? Omit<E, "r
 
 export type Effect =
   | { type: "event"; event: EventInput }
-  | { type: "start"; plan: JobPlan }
+  | { type: "start"; plan: JobPlan; request?: RequestId } // in another request than the command's, when given
   | { type: "cancel"; job: JobId; request: RequestId; detail: string } // then job-finished with error CANCELLED
   | { type: "start-now"; request: RequestId }
   | { type: "allow-push"; sessionId: string } // no-push.ts lets that session make one push
@@ -535,6 +535,32 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       }
       ev({ type: "finding-dropped", key: f.key });
       done(true);
+      break;
+    }
+    case "send-findings": {
+      // To a request already at work on them (a harness request, say): its recover agent plans what they become there.
+      const to = ctx.other?.(c.to);
+      const list = findingsOf(s).filter((f) => c.keys.includes(f.key) && !f.sentTo && !f.dropped);
+      if (!to || c.to === s.id || !list.length) {
+        done(false, !to ? `there is no request ${c.to}` : c.to === s.id ? "that's this request: use fix it here" : "none of those findings is left to send");
+        break;
+      }
+      const text = `${c.text ? `${c.text}\n\n` : ""}Issues the work items of request “${s.title ?? s.id}” (${s.id}) found outside its scope, sent here: put each in the work item of this request it belongs to (resume its author with it, as evidence to check or a fix to make), or add a work item for it, and leave out one already fixed or being fixed elsewhere, saying why in your answer.\n\n${list
+        .map((f) => `## ${f.title}\n\n${findingSource(s, ctx.config.stateDir, f)}\n\n${f.text}`)
+        .join("\n\n")}\n`;
+      effects.push({
+        type: "start",
+        request: to.id,
+        plan: {
+          purpose: { key: `recover:${c.id}`, what: "recover", reason: text.slice(0, 1000) },
+          kind: "agent",
+          name: "recover",
+          cwd: ctx.config.stateDir,
+          agent: { sessionId: sessionIdFor(to.id, `recover:${c.id}`), resume: false, vars: { text, id: to.id, stateDir: requestDir(ctx.config, to.id) } },
+        },
+      });
+      ev({ type: "findings-sent", to: to.id, keys: list.map((f) => f.key) });
+      done(true, `to ${to.id}`);
       break;
     }
     case "plan-findings": {

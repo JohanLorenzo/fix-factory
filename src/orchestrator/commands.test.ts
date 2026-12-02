@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { Command, Event, PlannedCommand } from "../types.ts";
+import type { Command, Event, PlannedCommand, RequestState } from "../types.ts";
 import { foldEvents } from "../state/fold.ts";
 import { buildView } from "./view.ts";
 import { commandEffects, newRequestId, type CommandContext, type Effect } from "./commands.ts";
@@ -338,6 +338,14 @@ describe("commands", () => {
     sc.add({ type: "findings", request: ID, item: "i-c", job: "j-4", findings: [{ title: "A", text: "a" }, { title: "B", text: "b" }] });
     run(sc, cmd({ cmd: "add-item", title: "Fix A and B", task: "Both.", findings: ["j-4:0", "j-4:1", "j-3:0"], reason: "r" }));
     assert.deepEqual([sc.state().findingsSent?.["j-4:0"], sc.state().findingsSent?.["j-4:1"], sc.state().findingsSent?.["j-3:0"]], [ID, ID, undefined], "not the dropped one");
+    // Some sent to a request already at work on them: its recover agent gets their texts.
+    sc.add({ type: "findings", request: ID, item: "i-d", job: "j-5", findings: [{ title: "The emulator freezes", text: "In task xyz." }] });
+    const other = { id: "r-harness" } as RequestState;
+    const sent = commandEffects(cmd({ cmd: "send-findings", keys: ["j-5:0"], to: "r-harness", text: "Check these against your push." }), { config, state: sc.state(), view: sc.view(), exists: () => true, fingerprint: () => undefined, report: () => undefined, plan: () => undefined, other: (id) => (id === "r-harness" ? other : undefined) });
+    const start = sent.find((e) => e.type === "start");
+    assert.equal(start?.type === "start" && start.request, "r-harness");
+    assert.match(String(start?.type === "start" && start.plan.agent?.vars?.text), /^Check these against your push\.\n\nIssues the work items of request[\s\S]*## The emulator freezes\n\nFound by work item i-d[\s\S]*In task xyz\./);
+    assert.ok(sent.some((e) => e.type === "event" && e.event.type === "findings-sent" && e.event.to === "r-harness" && e.event.keys.join() === "j-5:0"));
     run(sc, cmd({ cmd: "add-item", title: "Fix the kill", task: "Kill the right process.", reason: "r" }));
     assert.deepEqual(sc.state().askedItems?.at(-1) && [sc.state().askedItems!.at(-1)!.title, sc.state().askedItems!.at(-1)!.task], ["Fix the kill", "Kill the right process."]);
   });

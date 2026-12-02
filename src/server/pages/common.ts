@@ -346,6 +346,7 @@ export const COMMAND_LABELS: Record<Command["cmd"], string> = {
   "plan-findings": "request made of its findings",
   "fix-finding": "work item made of a finding",
   "drop-finding": "finding dropped",
+  "send-findings": "findings sent to another request",
   "verify-stack": "try push of the stack",
   "follow-up": "leave as a follow-up",
   "accept-review": "accept as reviewed",
