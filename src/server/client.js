@@ -141,7 +141,9 @@
   }
   document.addEventListener("click", function (event) {
     var a = event.target.closest && event.target.closest('a[href^="#"]');
-    var target = a && a.hash.length > 1 && document.getElementById(decodeURIComponent(a.hash.slice(1)));
+    var id = a && a.hash.length > 1 && decodeURIComponent(a.hash.slice(1));
+    // An item's row is a patch row (fix-<item>) once it has patches: a link to item-<item> goes there.
+    var target = id && (document.getElementById(id) || (id.startsWith("item-") && document.querySelector('details.row[data-item="' + CSS.escape(id.slice(5)) + '"]')));
     if (!target) return;
     event.preventDefault();
     a.blur();
