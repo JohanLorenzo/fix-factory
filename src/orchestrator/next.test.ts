@@ -4329,6 +4329,17 @@ describe("10. backouts", () => {
     assert.equal(sc.view().jobs.filter((j) => j.purpose.key === key).length, 1, "once");
   });
 
+  it("an item reopened for a test you asked to fix whose build waited at the build cap is still reopened", () => {
+    const sc = inReview();
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "covered by another fix" });
+    sc.now += 3_600_000;
+    sc.add({ type: "tests-asked", request: ID, tests: ["a/test_a.js"], reason: "still times out on try" });
+    // What main.ts writes when it holds the item's build at the cap, before anything of the reopening started.
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "waiting for a build slot" });
+    const key = sc.settle().find((k) => k.startsWith("author:i-test-a:continue:asked-"));
+    assert.ok(key, "its author is resumed once a slot is free");
+  });
+
   it("an item reopened for a test you asked to fix, closed again by its author, stays closed: the request doesn't go back to fixing at each pass", () => {
     const sc = stacked();
     sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "covered by another fix" });

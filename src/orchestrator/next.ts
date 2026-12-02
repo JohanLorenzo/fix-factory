@@ -1672,10 +1672,14 @@ class Planner {
     const askedAt = (t: string) => Object.entries(this.s.askedTestsWhen ?? {}).find(([k]) => same(k, t))?.[1];
     const fresh = [...this.newItems.values()].flatMap((g) => g.tests);
     // Answered by an item still open, or made since you asked (from asks before their times were kept, by any).
+    const reopenKey = (i: ItemView, t: string) => `author:${i.id}${this.itemEpoch(i.id)}:continue:asked-${shortHash([askedAt(t) ?? ""]).slice(0, 6)}`;
+    // Reopened for it, but its author not resumed yet: its worktree's build was held at the build cap, which made it
+    // "waiting for a build slot". Still to reopen.
+    const reopening = (i: ItemView, t: string) => i.state === "waiting for a build slot" && !this.view.byKey.get(reopenKey(i, t))?.length && this.authorJobs(i.id).some(succeeded);
     const pending = this.s.askedTests.filter((t) => {
       if (fresh.some((k) => same(k, t))) return false;
       const at = askedAt(t);
-      return !Object.values(this.s.items).some((i) => i.group.tests.some((k) => same(k, t)) && (at === undefined || !TERMINAL.includes(i.state) || (i.createdAt ?? "") >= at));
+      return !Object.values(this.s.items).some((i) => i.group.tests.some((k) => same(k, t)) && !reopening(i, t) && (at === undefined || !TERMINAL.includes(i.state) || (i.createdAt ?? "") >= at));
     });
     let changed = false;
     const created = new Set<string>();
@@ -1684,10 +1688,10 @@ class Planner {
       // A closed item of that test whose author worked on it (left as-is, covered by another fix, closed by you) is
       // reopened: its author goes on from what it knows, its worktree restored first.
       const closed = Object.values(this.s.items)
-        .filter((i) => i.group.tests.some((k) => same(k, t)) && (i.state === "left as-is" || i.state === "handed back") && this.authorJobs(i.id).some(succeeded))
+        .filter((i) => i.group.tests.some((k) => same(k, t)) && (i.state === "left as-is" || i.state === "handed back" || reopening(i, t)) && this.authorJobs(i.id).some(succeeded))
         .at(-1);
       if (closed) {
-        const key = `author:${closed.id}${this.itemEpoch(closed.id)}:continue:asked-${shortHash([askedAt(t) ?? ""]).slice(0, 6)}`;
+        const key = reopenKey(closed, t);
         // Reopened for this ask already, and closed again since (its author's answer, a later message): it stays so.
         if (this.view.byKey.get(key)?.some((j) => j.end)) continue;
         changed = true;
