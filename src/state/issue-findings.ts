@@ -9,6 +9,7 @@ export interface FindingEntry extends Finding {
   item: ItemId;
   job: JobId;
   sentTo?: RequestId;
+  dropped?: true; // by you: nobody works on it
 }
 
 export function findingsOf(s: RequestState): FindingEntry[] {
@@ -16,7 +17,7 @@ export function findingsOf(s: RequestState): FindingEntry[] {
     list.map((f, n) => {
       const key = `${job}:${n}`;
       const sentTo = s.findingsSent?.[key];
-      return { ...f, key, item, job, ...(sentTo ? { sentTo } : {}) };
+      return { ...f, key, item, job, ...(sentTo ? { sentTo } : {}), ...(s.findingsDropped?.includes(key) ? { dropped: true as const } : {}) };
     }),
   );
 }

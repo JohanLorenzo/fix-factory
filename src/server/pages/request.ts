@@ -7,7 +7,7 @@ import type { BugDraft, ItemId, ItemView, PatchId, JobView, NeedsUser, PatchView
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
-import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, fixFindingButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
+import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, fixFindingButton, dropFindingButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
@@ -236,7 +236,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
   // said on its Tasks line.
   const recovering = Object.values(r.jobs).filter((j) => j.item === undefined && j.endedAt === undefined && j.name === "recover");
   // Under the prompt, before the body: what your request said, the request it was split from or into, its meta bug.
-  const top = [textLine(r), configLine(r), splitLine(r), r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : null].filter((x) => x !== null);
+  const top = [textLine(r), configLine(r), splitLine(r), r.metaBug && !(hasBug(r.metaBug) && (stacks.length || landed.length)) ? metaBugLine(r, back, ctx) : stacks.length ? optionalMetaBug(r, stacks, ctx) : null].filter((x) => x !== null);
   // One stack: Push to try… and how try stands on the Try pushes heading, its moz-phab button on Work in progress's.
   const one = stacks.length === 1 ? stacks[0] : undefined;
   const pushable = one !== undefined && livePatches(r, one).some((p) => p.revision !== undefined) && r.step !== "done";
@@ -405,7 +405,6 @@ function stackSection(r: RequestState, s: StackView, ctx: RenderContext, header:
   const stackFlags = r.needsUser.filter((n) => flagItemOf(r, n) === undefined && n.patch === undefined && n.stack === s.id && flagPlaceOf(r, n) !== undefined);
   return html`${header ? html`<h3 class="stackhead"><span title="Branch ${s.branch}; as on Phabricator, its top first: in review order from the bottom up, easy and valuable first, each after its hard deps">${title}</span>${stackViewerLink(r, s)}${stackMenu(r, s, ctx)}</h3>` : null}
     ${stackFlags.filter((n) => actionKind(n, r) !== "land").map((n) => renderAction(r, n, ctx))}
-    ${optionalMetaBug(r, s, ctx)}
     <div class="rows">${patchRows(
       r,
       // As Phabricator lists a stack: its top (last commit) first.
@@ -444,11 +443,12 @@ function stackBugs(r: RequestState): number[] {
 
 // Outside burndowns, there's no drafted meta bug: when nothing needs one, filing one to track the stack's bugs is up to
 // you, and doesn't hold back submitting.
-function optionalMetaBug(r: RequestState, s: StackView, ctx: RenderContext): Html | null {
+// Drafted, it has its bug box for the number of the bug you file from it.
+function optionalMetaBug(r: RequestState, stacks: StackView[], ctx: RenderContext): Html | null {
   // A burndown's meta bug is drafted by an agent, as is another request's when you ask: shown with the meta bug's
   // box once written.
   if (r.metaBug || r.kind === "burndown") return null;
-  const lead = stackNeedsMetaBug(stackPatches(r, s)) ? "This stack needs a meta bug, for its annotation patches" : "A meta bug is optional here";
+  const lead = stacks.some((s) => stackNeedsMetaBug(stackPatches(r, s))) ? "This stack needs a meta bug, for its annotation patches" : "A meta bug is optional here";
   const drafting = Object.values(r.jobs).some((j) => j.name === "write-meta-bug" && j.endedAt === undefined);
   // Asked, it's drafted from the stack once its items are done: until then, what it waits for.
   const unsettled = Object.values(r.items).filter((i) => !SETTLED.includes(i.state));
@@ -461,7 +461,7 @@ function optionalMetaBug(r: RequestState, s: StackView, ctx: RenderContext): Htm
           ? `its draft is written once ${names} ${unsettled.length > 1 ? "are" : "is"} done`
           : "its draft is written once the stack is assembled"
         : html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "draft-meta-bug", request: r.id }], requestUrl(r.id))}<button class="btn small">Draft it</button></form>`
-  }, or paste the number of one you filed ${bugBox(r.id, "meta", requestUrl(r.id))}</div>`;
+  }</div>`;
 }
 
 // One line per group or patch: its name and cost, then where it stands. Opening it shows the rest
@@ -1062,19 +1062,33 @@ function pastPlan(r: RequestState, p: RequestState["recoveryPlans"][number]): Ht
 function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
   const all = findingsOf(r);
   if (!all.length) return null;
-  const unsent = all.filter((f) => !f.sentTo);
+  const unsent = all.filter((f) => !f.sentTo && !f.dropped);
+  const dropped = all.filter((f) => f.dropped);
   // Items still investigating may find more: said, not waited for.
   const working = Object.values(r.items).filter((i) => !SETTLED.includes(i.state)).length;
-  const head = sectionHead("Issues found outside its scope", all.length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
-  const row = (f: FindingEntry) => {
+  const head = sectionHead("Issues found outside its scope", all.length - dropped.length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
+  const findingRow = (f: FindingEntry) => {
     const i = r.items[f.item];
     const made = f.sentTo === r.id ? Object.values(r.items).find((x) => x.group.task !== undefined && x.group.message === f.title.slice(0, 200)) : undefined;
     const sent = f.sentTo === r.id ? html` · ${made ? html`a work item here: <a href="#item-${made.id}">${made.id}</a>` : "a work item here"}` : f.sentTo ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>` : null;
-    const from = html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${sent}`;
-    return html`<details class="fold" data-fold="finding-${f.key}"><summary><b>${f.title}</b> <span class="sub">${from}</span>${f.sentTo ? null : html` ${fixFindingButton(r.id, f.key, requestUrl(r.id))}`}</summary><div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div></details>`;
+    const open = !f.sentTo && !f.dropped;
+    return row({
+      anchor: html`id="finding-${f.key}"`,
+      fold: `finding-${f.key}`,
+      cls: open ? "wait" : "closed",
+      tip: open ? "Found outside this request's scope: not worked on" : f.dropped ? "Dropped by you" : "Sent to be fixed",
+      name: html`${f.title}`,
+      title: f.title,
+      end: open ? html`${fixFindingButton(r.id, f.key, requestUrl(r.id))}${dropFindingButton(r.id, f.key, requestUrl(r.id))}` : null,
+      state: html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${sent}`,
+      body: html`<div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div>`,
+    });
   };
-  const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Fix it here” makes one a work item of this request; “Make a request” sends all those not sent yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went to the request named on it."}</p>`;
-  return foldSection(r, ctx, "findings", "findings-section", head, html`${about}<div class="notes">${all.map(row)}</div>`);
+  const rows = html`<div class="rows">${all.filter((f) => !f.dropped).map(findingRow)}${
+    dropped.length ? html`<details class="fold" data-fold="dropped-findings"><summary>${dropped.length} dropped</summary><div class="rows compact-rows">${dropped.map(findingRow)}</div></details>` : null
+  }</div>`;
+  const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Fix it here” makes one a work item of this request; “Make a request” sends all those not sent or dropped yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went where its line says."}</p>`;
+  return foldSection(r, ctx, "findings", "findings-section", head, html`${about}${rows}`);
 }
 
 // A note's subject on one line in bold, the rest when opened, one point per line.

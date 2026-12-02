@@ -1077,15 +1077,16 @@ describe("one fixture per step of docs/MVP.md", () => {
     const focus = expanded("r-20261007-focus");
     assert.doesNotMatch(focus, /meta-bug comment/i);
     // Its agent drafts one when you ask.
-    assert.match(focus, /A meta bug is optional here: <form class="inline cmd"[^>]*><input type="hidden" name="command" value="\{&quot;cmd&quot;:&quot;draft-meta-bug&quot;[^>]*>.*?<button class="btn small">Draft it<\/button><\/form>, or paste the number of one you filed/);
+    assert.match(focus, /A meta bug is optional here: <form class="inline cmd"[^>]*><input type="hidden" name="command" value="\{&quot;cmd&quot;:&quot;draft-meta-bug&quot;[^>]*>.*?<button class="btn small">Draft it<\/button><\/form><\/div>/);
+    assert.ok(focus.indexOf("A meta bug is optional here") < focus.indexOf('data-fold="wip-folded"'), "in the request's top part, above its work");
     // Asked, it says what the draft waits for rather than offering it again.
     const asked = structuredClone(get("r-20261007-focus"));
     asked.metaDraftAsked = true;
     const item = Object.values(asked.items)[0];
     item.state = "investigating";
-    assert.match(renderRequest(asked, ctx, true).value, new RegExp(`A meta bug is optional here: its draft is written once ${item.group.tests[0].split("/").pop()!.replace(/\./g, "\\.")} is done, or paste`));
+    assert.match(renderRequest(asked, ctx, true).value, new RegExp(`A meta bug is optional here: its draft is written once ${item.group.tests[0].split("/").pop()!.replace(/\./g, "\\.")} is done<`));
     item.state = "in stack";
-    assert.match(renderRequest(asked, ctx, true).value, /A meta bug is optional here: its draft is written once the stack is assembled, or paste/);
+    assert.match(renderRequest(asked, ctx, true).value, /A meta bug is optional here: its draft is written once the stack is assembled</);
   });
 
   it("7. meta bug: its box says when it's optional, waits for the stack's other bugs, then links to file it", () => {
@@ -2119,12 +2120,21 @@ describe("findings and work items that aren't test failures", () => {
     const h = renderRequest(r, ctx, true).value;
     const section = h.slice(h.indexOf('data-fold="findings-folded"'));
     assert.match(section, /Issues found outside its scope[\s\S]*they aren't what this request asked for/);
-    assert.match(section, /<b>The harness kills the next test<\/b>/);
+    assert.match(rowOf(section, "finding-j-x:0"), /<span class="name"[^>]*>The harness kills the next test<\/span>/, "a row, as a work item's");
+    assert.match(rowOf(section, "finding-j-x:0"), /<span class="state">from <a href="#item-/, "where it comes from, on its second line");
     assert.match(section, /sent to <a href="\/requests\/r-20261201-findings">r-20261201-findings<\/a>/);
     assert.ok(section.includes(cmd({ cmd: "plan-findings", request: r.id })));
     assert.match(section, />Make a request to fix it</, "one not sent yet");
     assert.ok(section.includes(cmd({ cmd: "fix-finding", key: "j-x:0", request: r.id })), "the one not sent yet can be a work item here");
     assert.ok(!section.includes(cmd({ cmd: "fix-finding", key: "j-x:1", request: r.id })));
+    assert.ok(section.includes(cmd({ cmd: "drop-finding", key: "j-x:0", request: r.id })), "and dropped");
+    // Dropped: folded under the others, not counted, not sent.
+    r.findingsDropped = ["j-x:0"];
+    const d = renderRequest(r, ctx, true).value;
+    const after = d.slice(d.indexOf('data-fold="findings-folded"'));
+    assert.match(after, /Issues found outside its scope \(1\)/);
+    assert.match(after, /<details class="fold" data-fold="dropped-findings"><summary>1 dropped<\/summary>[\s\S]*The harness kills the next test/);
+    assert.ok(!after.includes(cmd({ cmd: "plan-findings", request: r.id })));
   });
 
   it("shows a work item's task where a test failure's message would be", () => {

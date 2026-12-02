@@ -30,7 +30,8 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
   replaces an earlier one's drafts.
 - **Findings:** an issue an author finds outside its request's scope (a harness bug other tests hit too) goes in its
   report's `findings`, not in a question or a bug to file: the request lists its items' latest findings, and
-  "Make a request to fix these" (`plan-findings`) sends those not sent yet to a new plan request.
+  "Make a request to fix these" (`plan-findings`) sends those not sent yet to a new plan request; "fix it here"
+  (`fix-finding`) makes one a work item of this request, and 🗑 (`drop-finding`) drops one, out of both.
 - **Plan requests** (kind `plan`: text route-request finds neither a burndown nor a try push, or a request of
   findings) start with the recover agent on their text, or the document it names; its plan proposes work items
   (`add-item`: a title and a task, maybe tests) that you accept as any recovery plan. An item that isn't a test

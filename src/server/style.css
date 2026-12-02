@@ -451,7 +451,7 @@ ul.analysis li { margin: 2px 0; }
 /* Between a request's try pushes, its stacks and the rest. */
 hr.part { border: 0; border-top: 3px solid var(--border); margin: 10px -12px 0; }
 /* Right after rows, the line takes the place of the last row's border. */
-.rows + hr.part, details.fold + hr.part, .landed-section + hr.part, .closed-section + hr.part { margin-top: -1px; }
+.rows + hr.part, details.fold + hr.part, .landed-section + hr.part, .closed-section + hr.part, .findings-section + hr.part { margin-top: -1px; }
 /* Rows right under the line touch it. */
 hr.part + .rows { margin-top: 0; }
 
@@ -555,8 +555,6 @@ details.row.b-needs-you, details.row.you { border-left-color: var(--serious); an
 .rbody .sec-head > .sec-cost { margin-left: auto; font-weight: normal; color: var(--text-muted); }
 .rbody .sec-head > .working { margin-left: 8px; font-weight: normal; }
 .rbody .sec-head > .sec-controls { margin-left: 8px; font-weight: normal; cursor: default; }
-/* Its sub-headings (a stack's, Not in a stack yet) under its arrow. */
-.wip-section > .sec-body > h3 { margin-top: 8px; }
 .closed-section details.row { border-left: 0; }
 .compact-rows details.row:not([open]) { border-bottom-color: transparent; }
 .compact-rows details.row:not([open]):hover { border-bottom-color: var(--border); box-shadow: 0 -1px 0 var(--border); }
@@ -616,6 +614,19 @@ header .strip > .progress { flex-basis: 100%; }
 /* Work in progress: a blue edge by its heading, as Landed's green, in line with its rows' own edges. */
 .wip-section > .sec-head { margin-left: -12px; padding-left: 9px; border-left: 3px solid var(--accent); }
 .wip-section .rows { margin-top: 0; }
+/* Its sub-headings on the edge of the rows under them, in their first row's color. */
+.wip-section > .sec-body > h3 { margin: 0 -12px; padding: 8px 12px 4px 9px; border-left: 3px solid var(--border); }
+.wip-section > .sec-body > h3:has(+ .rows > details.row.b-working:first-child) { border-left-color: var(--text-muted); }
+.wip-section > .sec-body > h3:has(+ .rows > details.row:is(.b-ready, .b-landable):first-child) { border-left-color: var(--accent); }
+.wip-section > .sec-body > h3:has(+ .rows > details.row:is(.b-to-review, .b-waiting-for-try):first-child) { border-left-color: color-mix(in srgb, var(--accent) 35%, var(--track)); }
+.wip-section > .sec-body > h3:has(+ .rows > details.row:is(.b-needs-you, .you):first-child) { border-left-color: var(--serious); }
+/* Issues found outside its scope: one grey edge, as Closed's, its rows' text links at their right. */
+.findings-section { margin: 0 -12px; padding: 0 12px 0 9px; border-left: 3px solid var(--border); }
+.findings-section .rows { margin-left: -9px; margin-right: -12px; margin-top: 0; }
+.findings-section details.row { border-left: 0; }
+.findings-section .sec-body > p { margin: 0 0 6px; }
+.btn.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: inherit; }
+.btn.link:hover { text-decoration: underline; }
 /* A stack's reorg, under its bottom patch: a row of its own. */
 .rows > .action { margin: 0; border-radius: 0; padding: 6px 12px; }
 /* The meta bug: a grey row, its description, ⧉ and box a click on its line away. */
@@ -648,3 +659,4 @@ details.fold.config > .config-entries { padding: 0 0 2px 1.1em; }
 /* Work in progress's patches viewer, before its cost. */
 .rbody .sec-head > .sec-link { margin-left: auto; font-weight: normal; cursor: default; }
 .rbody .sec-head > .sec-link + .sec-cost { margin-left: 8px; }
+.rbody .sec-head > .sub { margin-left: 8px; font-weight: normal; }

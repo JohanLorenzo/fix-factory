@@ -514,8 +514,8 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     case "fix-finding": {
       // On topic after all (a plan request's, say): a work item here, its task what its finder wrote.
       const f = findingsOf(s).find((x) => x.key === c.key);
-      if (!f || f.sentTo) {
-        done(false, f ? `that finding already went to ${f.sentTo === s.id ? "a work item here" : f.sentTo}` : `${c.key} is no finding of this request`);
+      if (!f || f.sentTo || f.dropped) {
+        done(false, f?.dropped ? "that finding was dropped" : f ? `that finding already went to ${f.sentTo === s.id ? "a work item here" : f.sentTo}` : `${c.key} is no finding of this request`);
         break;
       }
       ev({ type: "item-asked", title: f.title.slice(0, 200), task: `${f.text}\n\n${findingSource(s, ctx.config.stateDir, f)}`, tests: [], reason: `you asked to fix what ${itemName(f.item)}'s author found` });
@@ -523,9 +523,19 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true);
       break;
     }
+    case "drop-finding": {
+      const f = findingsOf(s).find((x) => x.key === c.key);
+      if (!f || f.sentTo || f.dropped) {
+        done(false, !f ? `${c.key} is no finding of this request` : f.dropped ? "that finding was dropped already" : `that finding already went to ${f.sentTo === s.id ? "a work item here" : f.sentTo}`);
+        break;
+      }
+      ev({ type: "finding-dropped", key: f.key });
+      done(true);
+      break;
+    }
     case "plan-findings": {
       // Those not sent yet: a request of their own, whose agent proposes their work items for you to accept.
-      const unsent = findingsOf(s).filter((f) => !f.sentTo);
+      const unsent = findingsOf(s).filter((f) => !f.sentTo && !f.dropped);
       if (!unsent.length) {
         done(false, "its findings already went to a request, or it has none");
         break;

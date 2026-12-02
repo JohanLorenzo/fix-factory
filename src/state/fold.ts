@@ -163,6 +163,9 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "findings":
           s.findings = { ...s.findings, [e.item]: { job: e.job, list: e.findings } };
           break;
+        case "finding-dropped":
+          s.findingsDropped = [...(s.findingsDropped ?? []), e.key];
+          break;
         case "findings-sent":
           s.findingsSent = { ...s.findingsSent, ...Object.fromEntries(e.keys.map((k) => [k, e.to])) };
           break;

@@ -294,7 +294,12 @@ export function planFindingsButton(request: string, n: number, back: string): Ht
 
 // A finding on topic after all: a work item of this request.
 export function fixFindingButton(request: string, key: string, back: string): Html {
-  return commandButton(request, { cmd: "fix-finding", key }, "Fix it here", back, false, "A work item of this request: its author starts from what was found");
+  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "fix-finding", key, request }], back)}<button class="btn link" title="A work item of this request: its author starts from what was found">fix it here</button></form>`;
+}
+
+// A finding that makes no sense: left out of the requests made of them, folded under the others.
+export function dropFindingButton(request: string, key: string, back: string): Html {
+  return html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "drop-finding", key, request }], back)}<button class="btn small icon" title="Drop it: nobody works on it" aria-label="Drop">🗑</button></form>`;
 }
 
 export function pollPhabButton(request: string, back: string): Html {
