@@ -1496,7 +1496,7 @@ class Planner {
             this.workListPending = this.workListUnread = true;
             continue;
           }
-          this.itemsFromTriage(this.rep<TriageTryReport>(triage), push === GIVEN_PUSH);
+          this.itemsFromTriage(this.rep<TriageTryReport>(triage), push, t.rows, push === GIVEN_PUSH);
         }
         firstRunDone = true;
       }
@@ -1740,6 +1740,7 @@ class Planner {
     for (const j of this.view.jobs.filter((x) => x.purpose.what === "author" && succeeded(x) && x.name === "investigate-and-fix" && !(x.item && this.s.movedTo?.[x.item]))) {
       this.createItems((this.rep<InvestigateReport>(j).otherFailures ?? []).map((f) => ({ message: f.message.slice(0, 300), tests: [f.test], configs: f.configs })), true);
     }
+
     const created = this.newItems.size > before;
     const submitted = Object.values(this.s.patches).some((p) => p.revision !== undefined);
     if (created && !submitted && at(this.s.step) > at("investigate and fix")) this.setStep("investigate and fix");
@@ -1750,7 +1751,15 @@ class Planner {
   // carry your commits (tryWith): what fails under what they change (strace, a slower disk), rarely on central, is
   // what it's for. Not a test with an item already (one you handed back stays handed back).
   // Of a push given for several folders, only this one's tests.
-  private itemsFromTriage(report: TriageTryReport, onlyOurs = false): void {
+  // A test failing only in some of its runs in a push of the request's own (its every failing job passed on rerun) is
+  // intermittent: a work item only in a flakiness burndown, burning those down being what it's for. Elsewhere it's
+  // noted: it happened to fail there, nothing the request's patches or commits made fail.
+  private intermittent(test: string, rows: TryRow[]): boolean {
+    const failed = rows.filter((r) => r.test === test && r.result === "fail");
+    return this.s.kind !== "burndown" && failed.length > 0 && failed.every((r) => r.passedOnRerun);
+  }
+
+  private itemsFromTriage(report: TriageTryReport, push: PushId, rows: TryRow[], onlyOurs = false): void {
     const tests = this.knownTests();
     const ours = (test: string) => this.s.kind === "burndown" && this.s.folder !== undefined && test.startsWith(`${this.s.folder}/`);
     const centralToo = (test: string) => ours(test) || (this.s.kind !== "burndown" && typeof this.s.config.tryWith === "string");
@@ -1758,6 +1767,10 @@ class Planner {
       if (!(c.verdict === "still failing" || (c.verdict === "pre-existing" && c.test && centralToo(c.test))) || c.patch || !c.test || tests.has(c.test)) continue;
       if (onlyOurs && !ours(c.test)) continue;
       tests.add(c.test);
+      if (this.intermittent(c.test, rows)) {
+        this.noteOnce(`${c.test} failed on push ${push}, then passed on rerun: an intermittent failure, not this request's to fix.`);
+        continue;
+      }
       if (this.elsewhere(c.test)) continue;
       this.createItem({ message: c.evidence.slice(0, 300), tests: [c.test], configs: c.config ? [c.config] : [], ...(c.taskId ? { taskIds: [c.taskId] } : {}) });
     }
@@ -4117,7 +4130,9 @@ class Planner {
       const report = this.rep<TriageTryReport>(triage);
       // A test none of its patches is for, that another request has a work item for, is left to that request
       // (itemsFromTriage): no fix of this stack's to wait for.
-      const leftElsewhere = (c: TriageTryReport["cells"][number]) => c.verdict === "still failing" && !c.patch && c.test !== undefined && !this.matchPatch(c.test, patches) && this.ctx.testElsewhere?.(c.test, this.s.id) !== undefined;
+      // So is an intermittent one, outside a burndown.
+      const leftElsewhere = (c: TriageTryReport["cells"][number]) =>
+        c.verdict === "still failing" && !c.patch && c.test !== undefined && !this.matchPatch(c.test, patches) && (this.ctx.testElsewhere?.(c.test, this.s.id) !== undefined || this.intermittent(c.test, t.rows));
       if (final && !authorsOwn && report.cells.every((c) => BENIGN.has(c.verdict) || leftElsewhere(c))) this.passing.add(push);
       if (final) this.blamed.set(push, new Set([...own, ...report.cells.flatMap((c) => (c.verdict === "broken by patch" && c.patch ? [(this.s.patches[c.patch] ?? this.patchBySha(c.patch))?.item] : [])).filter((x) => x !== undefined)]));
       // Each author gets the cells pinned on its patch (by id; earlier reports gave a sha), and those "still failing" in
@@ -4149,7 +4164,7 @@ class Planner {
           this.settleDisowned(push, item, patches.filter((q) => q.item === item), theirs, lines(theirs), rep.disagreement ?? rep.summary ?? "", disowned);
         }
       }
-      this.itemsFromTriage(report);
+      this.itemsFromTriage(report, push, t.rows);
     }
   }
 

@@ -71,8 +71,10 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
   - **When:** once half the test tasks the push asked for have finished, or 2 h after it started; again when it ends.
   - **Unmatched:** Sonnet (`triage-try`) classifies each one, using its log and the test's history on central:
     - caused by a patch (a product change breaking another test) → that patch's author;
-    - also failing on central → only noted on the page;
+    - also failing on central → only noted on the page (a work item in a burndown of its folder, and under the
+      request's own commits, `tryWith`);
     - new and unexplained → a new work item;
+    - intermittent (every failing job of the test passed on rerun) → outside a flakiness burndown, only noted;
     - infra → noted on the page. A retrigger is a push, so it needs your approval.
 - **Approval before submission:** the moz-phab command is offered once you approved, in stack-viewer, every patch it
   would send; until then the submit step asks for that (a rebase keeps an approval: it is of the code and message).

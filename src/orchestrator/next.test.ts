@@ -3174,6 +3174,45 @@ describe("6. verify on try", () => {
     assert.equal(Object.values(sc.state().items).find((i) => i.group.tests.includes("z/test_z.js"))?.group.message, "fails on central too");
   });
 
+  // Up to the triage of its stack's push, under your commits (tryWith), with that table and that triage.
+  function triagedUnderTryWith(config: Record<string, unknown>, rows: object[], cells: object[]): Scenario {
+    const sc = stacked();
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy", "-q", "x"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
+    sc.settle();
+    sc.complete(`push:${push}`, { output: { rev: "fed", landoJobId: 1, treeherderUrl: "t" } });
+    sc.settle();
+    sc.add({ type: "try-finished", request: ID, push, result: "failures", summary: "s" });
+    sc.settle();
+    sc.complete(`try-table:${push}:final`, { output: table(rows) });
+    sc.settle();
+    sc.add({ type: "config-set", request: ID, config: { ...sc.state().config, tryWith: "abc", ...config } } as EventInput);
+    sc.complete(`triage:${push}:final:v2`, { report: { cells, feedback: [] } });
+    sc.settle();
+    return sc;
+  }
+
+  it("outside a burndown, a failure whose every failing job passed on rerun is intermittent: only noted, whether on central or not", () => {
+    const rows = [
+      { test: "z/test_z.js", config: "linux", result: "fail", failures: ["zap"], taskIds: ["T2"], passedOnRerun: true },
+      { test: "y/test_y.js", config: "linux", result: "fail", failures: ["new"], taskIds: ["T3"], passedOnRerun: true },
+      { test: "x/test_x.js", config: "linux", result: "fail", failures: ["every run"], taskIds: ["T4", "T5", "T6"] },
+    ];
+    const cells = [
+      { test: "z/test_z.js", config: "linux", verdict: "pre-existing", evidence: "fails on central too" },
+      { test: "y/test_y.js", config: "linux", verdict: "still failing", evidence: "not on central" },
+      { test: "x/test_x.js", config: "linux", verdict: "pre-existing", evidence: "on central, every run here" },
+    ];
+    const sc = triagedUnderTryWith({}, rows, cells);
+    const tests = Object.values(sc.state().items).flatMap((i) => i.group.tests).filter((t) => !t.startsWith("a/"));
+    assert.deepEqual(tests, ["x/test_x.js"], "only the one failing every run under the request's commits");
+    assert.ok(sc.state().notes.some((n) => /y\/test_y\.js failed on push .*, then passed on rerun: an intermittent failure/.test(n.text)));
+  });
+
   it("a failure already on central becomes a group when you ask to fix it too, and the request goes back to fixing", () => {
     const sc = stacked();
     const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;

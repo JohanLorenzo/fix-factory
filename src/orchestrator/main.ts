@@ -224,11 +224,15 @@ export class Orchestrator {
           .map((id) => this.load(id).s)
           .filter((r) => r.step !== "done" && r.kind !== "unrouted")
           .map((r) => ({ id: r.id, summary: requestSummary(r) })),
-      testElsewhere: (test, request) =>
-        this.requests()
+      // A test you handed back in the request this one was split from (or split off) stays handed back here.
+      testElsewhere: (test, request) => {
+        const self = this.load(request).s;
+        const related = (r: RequestState) => r.id === self.splitFrom || r.splitFrom === request;
+        return this.requests()
           .filter((id) => id !== request)
           .map((id) => this.load(id).s)
-          .find((r) => r.step !== "done" && r.kind !== "unrouted" && Object.values(r.items).some((i) => i.state !== "handed back" && i.group.tests.includes(test)))?.id,
+          .find((r) => r.step !== "done" && r.kind !== "unrouted" && Object.values(r.items).some((i) => (i.state !== "handed back" || related(r)) && i.group.tests.includes(test)))?.id;
+      },
     };
   }
 
