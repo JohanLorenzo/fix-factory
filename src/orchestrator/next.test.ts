@@ -7378,6 +7378,15 @@ describe("a plan request", () => {
     assert.equal(sc.state().step, "investigate and fix", "no item yet is no reason to end");
   });
 
+  it("names a work item you accept by its title, even when it names tests", () => {
+    const sc = planned();
+    sc.complete("recover:plan", { report: { answer: "", plan: [], cannotDo: [], questions: [], feedback: [] } });
+    sc.settle();
+    sc.add({ type: "item-asked", request: ID, title: "Windows: hung children leave a stack", task: "t", tests: ["toolkit/components/extensions/test/xpcshell"], reason: "r" });
+    sc.settle();
+    assert.deepEqual(Object.keys(sc.state().items), ["i-Windows-hung-children-leave-a-stack"]);
+  });
+
   it("makes each work item you accept once, and its author gets the task instead of a test failure", () => {
     const sc = planned();
     sc.complete("recover:plan", { report: { answer: "", plan: [], cannotDo: [], questions: [], feedback: [] } });

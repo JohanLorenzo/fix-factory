@@ -1636,7 +1636,7 @@ class Planner {
 
   // Named by its test, or by its title for one that isn't a test failure.
   private createItem(group: FailureGroup): void {
-    const name = group.tests.length ? basename(group.tests[0]).replace(/\.[^.]*$/, "") : group.message;
+    const name = group.task === undefined && group.tests.length ? basename(group.tests[0]).replace(/\.[^.]*$/, "") : group.message;
     const base = `i-${slug(name) || "failure"}`;
     let id = base;
     for (let n = 2; this.s.items[id] || this.newItems.has(id); n++) id = `${base}-${n}`;
