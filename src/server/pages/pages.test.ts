@@ -2156,13 +2156,19 @@ describe("findings and work items that aren't test failures", () => {
     assert.match(filed, /on <a href="https:\/\/bugzilla\.mozilla\.org\/show_bug\.cgi\?id=2000555"[^>]*>Bug 2000555<\/a>/);
     assert.ok(!filed.includes("File a bug ↗"));
     delete r.findingsFiled;
-    // Dropped: folded under the others, not counted, not sent.
+    assert.match(filed, /<span class="st handedover"/, "gone to a bug: ✈");
+    assert.match(rowOf(section, "finding-j-x:1"), /<span class="st handedover"/, "gone to another request: ✈");
+    // Dropped: in its place with a ✕, not counted, not sent.
     r.findingsDropped = ["j-x:0"];
     const d = renderRequest(r, ctx, true).value;
     const after = d.slice(d.indexOf('data-fold="findings-folded"'));
     assert.match(after, /Issues found outside its scope \(1\)/);
-    assert.match(after, /<details class="fold" data-fold="dropped-findings"><summary>1 dropped<\/summary>[\s\S]*The harness kills the next test/);
+    assert.match(rowOf(after, "finding-j-x:0"), /<span class="st dropped"/);
     assert.ok(!after.includes(cmd({ cmd: "plan-findings", request: r.id })));
+    // Fixed here: a work item of this request, no longer listed here.
+    r.findingsSent = { "j-x:0": r.id, "j-x:1": r.id };
+    delete r.findingsDropped;
+    assert.ok(!renderRequest(r, ctx, true).value.includes('data-fold="findings-folded"'), "nothing left to list");
   });
 
   it("shows a work item's task where a test failure's message would be", () => {

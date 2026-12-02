@@ -1064,40 +1064,31 @@ function pastPlan(r: RequestState, p: RequestState["recoveryPlans"][number]): Ht
 // What its authors found outside its scope and didn't fix, each from its item's latest report: those not sent yet
 // become a request of their own on your click. Sent ones say where they went.
 function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
-  const all = findingsOf(r);
-  if (!all.length) return null;
-  const unsent = all.filter(isOpen);
-  const dropped = all.filter((f) => f.dropped);
+  // One fixed here is a work item of this request now: listed with the others, not here.
+  const listed = findingsOf(r).filter((f) => f.sentTo !== r.id);
+  if (!listed.length) return null;
+  const unsent = listed.filter(isOpen);
   // Items still investigating may find more: said, not waited for.
   const working = Object.values(r.items).filter((i) => !SETTLED.includes(i.state)).length;
-  const head = sectionHead("Issues found outside its scope", all.length - dropped.length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
+  const head = sectionHead("Issues found outside its scope", listed.filter((f) => !f.dropped).length, undefined, unsent.length && working ? html`<span class="sub">${plural(working, "item")} still at work may find more</span>` : null, unsent.length ? html`<span class="sec-link">${planFindingsButton(r.id, unsent.length, requestUrl(r.id))}</span>` : null);
   const findingRow = (f: FindingEntry) => {
     const i = r.items[f.item];
-    const made = f.sentTo === r.id ? Object.values(r.items).find((x) => x.group.task !== undefined && x.group.message === f.title.slice(0, 200)) : undefined;
-    const sent =
-      f.filed !== undefined
-        ? html` · on <a href="${bugUrl(f.filed)}" target="_blank" rel="noopener">Bug ${f.filed}</a>`
-        : f.sentTo === r.id
-          ? html` · ${made ? html`a work item here: <a href="#item-${made.id}">${made.id}</a>` : "a work item here"}`
-          : f.sentTo
-            ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>`
-            : null;
+    const where = f.filed !== undefined ? html` · on <a href="${bugUrl(f.filed)}" target="_blank" rel="noopener">Bug ${f.filed}</a>` : f.sentTo ? html` · sent to <a href="${requestUrl(f.sentTo)}">${f.sentTo}</a>` : null;
     const open = isOpen(f);
     return row({
       anchor: html`id="finding-${f.key}"`,
       fold: `finding-${f.key}`,
-      cls: open ? "choose" : "closed",
-      tip: open ? "Up to you, nothing happens to it until then: Fix it makes it a work item of this request, File a bug puts it on a bug for someone else, 🗑 drops it, Make a request sends it with the others to a request of their own" : f.dropped ? "Dropped by you" : f.filed !== undefined ? "On a bug you filed" : "Sent to be fixed",
+      // ✕ dropped by you, ✈ gone to a bug or another request.
+      cls: open ? "choose" : f.dropped ? "dropped" : "handedover",
+      tip: open ? "Up to you, nothing happens to it until then: Fix it makes it a work item of this request, File a bug puts it on a bug for someone else, 🗑 drops it, Make a request sends it with the others to a request of their own" : f.dropped ? "Dropped by you: nobody works on it" : f.filed !== undefined ? "On a bug you filed" : "Sent to another request",
       name: html`${f.title}`,
       title: f.title,
       end: open ? html`${fixFindingButton(r.id, f.key, requestUrl(r.id))}${fileFindingButton(r.id, f, ctx)}${dropFindingButton(r.id, f.key, requestUrl(r.id))}` : null,
-      state: html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${sent}`,
+      state: html`from <a href="#item-${f.item}">${i ? itemShortName(i) : f.item}</a>${where}`,
       body: html`<div class="testplan">${md(f.text, i?.group.tests ?? [], i ? itemFileLink(r.id, i.id) : undefined)}</div>`,
     });
   };
-  const rows = html`<div class="rows">${all.filter((f) => !f.dropped).map(findingRow)}${
-    dropped.length ? html`<details class="fold" data-fold="dropped-findings"><summary>${dropped.length} dropped</summary><div class="rows compact-rows">${dropped.map(findingRow)}</div></details>` : null
-  }</div>`;
+  const rows = html`<div class="rows">${listed.map(findingRow)}</div>`;
   const about = html`<p class="sub">Its agents came across these while fixing its work items, and left them: they aren't what this request asked for. ${unsent.length ? "“Fix it” makes one a work item of this request; “File a bug” puts one on a bug for someone else; “Make a request” sends all those not sent or dropped yet to a new request, whose agent merges duplicates, leaves out what's fixed elsewhere, and proposes work items for you to accept." : "Each went where its line says."}</p>`;
   return foldSection(r, ctx, "findings", "findings-section", head, html`${about}${rows}`);
 }
