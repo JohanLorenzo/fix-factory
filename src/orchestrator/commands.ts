@@ -81,12 +81,10 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
     }
     plan.purpose.key = `author:${item}${itemEpochOf(view!, item)}:${reason.replace(/\s+/g, "-")}:${c.id}`;
     answeredBy = plan.purpose.key;
-    // Its worktree was removed: the planner restores it, then resumes the author with this.
-    if (removedWorktree(view!, plan.cwd)) {
-      ev({ type: "author-queued", item, key: plan.purpose.key, reason, message });
-      return undefined;
-    }
-    effects.push({ type: "start", plan });
+    // Queued in the request's events too: the planner resumes the author with this (its worktree restored first, if
+    // it was removed), also after a restart that lost the start waiting its turn.
+    ev({ type: "author-queued", item, key: plan.purpose.key, reason, message });
+    if (!removedWorktree(view!, plan.cwd)) effects.push({ type: "start", plan });
     return undefined;
   };
   // The agent that wrote a patch's test plan, in its session: the key of its run, or why there's none now.
