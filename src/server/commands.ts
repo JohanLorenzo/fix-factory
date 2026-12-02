@@ -105,7 +105,7 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   "move-groups": { to: "string", groups: "groups", reason: "string" },
   "fix-tests": { tests: "string[]", reason: "string" },
   "verify-stack": { reason: "string" },
-  "add-item": { title: "string", task: "string", tests: "string[]?", reason: "string" },
+  "add-item": { title: "string", task: "string", tests: "string[]?", findings: "string[]?", reason: "string" },
   "plan-findings": {},
   "fix-finding": { key: "string" },
   "drop-finding": { key: "string" },

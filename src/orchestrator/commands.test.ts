@@ -334,6 +334,10 @@ describe("commands", () => {
     assert.deepEqual(executed(sc).at(-1), { ok: false, detail: "that finding was dropped" });
     run(sc, cmd({ cmd: "plan-findings" }));
     assert.equal(executed(sc).at(-1)?.ok, false, "nothing left to send: the dropped one isn't");
+    // An item a plan makes of some of them: those become its.
+    sc.add({ type: "findings", request: ID, item: "i-c", job: "j-4", findings: [{ title: "A", text: "a" }, { title: "B", text: "b" }] });
+    run(sc, cmd({ cmd: "add-item", title: "Fix A and B", task: "Both.", findings: ["j-4:0", "j-4:1", "j-3:0"], reason: "r" }));
+    assert.deepEqual([sc.state().findingsSent?.["j-4:0"], sc.state().findingsSent?.["j-4:1"], sc.state().findingsSent?.["j-3:0"]], [ID, ID, undefined], "not the dropped one");
     run(sc, cmd({ cmd: "add-item", title: "Fix the kill", task: "Kill the right process.", reason: "r" }));
     assert.deepEqual(sc.state().askedItems?.at(-1) && [sc.state().askedItems!.at(-1)!.title, sc.state().askedItems!.at(-1)!.task], ["Fix the kill", "Kill the right process."]);
   });

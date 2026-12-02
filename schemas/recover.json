@@ -491,6 +491,13 @@
                 },
                 "description": "Full paths of tests that fail because of it, if any are known: the try push that verifies the fix runs them."
               },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The keys (<job>:<n>) of this request's issues found outside its scope that this item fixes, when you were given them: they become this item's."
+              },
               "reason": {
                 "type": "string"
               }

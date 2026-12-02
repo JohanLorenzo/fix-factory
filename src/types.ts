@@ -320,7 +320,7 @@ export type PlannedCommand =
   | { cmd: "split-off"; title: string; groups: { item: ItemId; why: string }[]; reason: string } // those groups to a new request of their own, this one going on
   | { cmd: "move-groups"; to: RequestId; groups: { item: ItemId; why: string }[]; reason: string } // to another request of the same split, with their history
   | { cmd: "fix-tests"; tests: string[]; reason: string }
-  | { cmd: "add-item"; title: string; task: string; tests?: string[]; reason: string } // a work item that isn't a test failure: task, what its author does
+  | { cmd: "add-item"; title: string; task: string; tests?: string[]; findings?: string[]; reason: string } // a work item that isn't a test failure: task, what its author does
   | { cmd: "verify-stack"; reason: string }; // a try push of the stack as it stands, without going back a step // a group for each, from the try pushes' failures, even ones already on central // new requests taking these groups, with their history; this one archived // you take them over in a session of your own: the factory writes its prompt
 
 // ---------------------------------------------------------------------------

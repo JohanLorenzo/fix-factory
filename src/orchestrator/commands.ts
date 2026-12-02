@@ -507,10 +507,14 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       ev({ type: "tests-asked", tests: c.tests, reason: c.reason });
       done(true, c.reason);
       break;
-    case "add-item":
+    case "add-item": {
       ev({ type: "item-asked", title: c.title.trim().slice(0, 200), task: c.task, tests: c.tests ?? [], reason: c.reason });
+      // The issues found outside its scope it fixes: this request's, not sent or dropped yet.
+      const keys = findingsOf(s).filter((f) => c.findings?.includes(f.key) && !f.sentTo && !f.dropped).map((f) => f.key);
+      if (keys.length) ev({ type: "findings-sent", to: s.id, keys });
       done(true, c.reason);
       break;
+    }
     case "fix-finding": {
       // On topic after all (a plan request's, say): a work item here, its task what its finder wrote.
       const f = findingsOf(s).find((x) => x.key === c.key);
