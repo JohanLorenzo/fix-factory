@@ -1692,8 +1692,9 @@ class Planner {
         .at(-1);
       if (closed) {
         const key = reopenKey(closed, t);
-        // Reopened for this ask already, and closed again since (its author's answer, a later message): it stays so.
-        if (this.view.byKey.get(key)?.some((j) => j.end)) continue;
+        // Reopened for this ask already, and closed again since (its author's answer, a later message, or by you while
+        // its author still runs): it stays so.
+        if (this.view.byKey.get(key)?.length) continue;
         changed = true;
         this.resumeAuthor(
           closed.id,

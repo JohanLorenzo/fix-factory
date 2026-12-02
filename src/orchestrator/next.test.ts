@@ -4376,6 +4376,21 @@ describe("10. backouts", () => {
     assert.equal(steps(), before);
   });
 
+  it("an item reopened for a test you asked to fix, closed by you while its author runs, doesn't send the request back to fixing at each pass", () => {
+    const sc = stacked();
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "covered by another fix" });
+    sc.now += 3_600_000;
+    sc.add({ type: "tests-asked", request: ID, tests: ["a/test_a.js"], reason: "still times out on try" });
+    assert.ok(sc.settle().some((k) => k.startsWith("author:i-test-a:continue:asked-")));
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "the harness, not the test" });
+    sc.settle();
+    const steps = () => sc.events.filter((e) => e.type === "step").length;
+    const before = steps();
+    sc.settle();
+    sc.settle();
+    assert.equal(steps(), before);
+  });
+
   it("a patch titled with zeros for its bug (from before the lint refused them) goes back to its author to retitle, once", () => {
     const sc = stacked();
     const { deps: _d, review: _r, replyDrafts: _rd, id, ...p } = sc.state().patches["p-test-a"];
