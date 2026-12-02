@@ -376,7 +376,7 @@
     },
     "findings": {
       "type": "array",
-      "description": "Issues you found outside this request's scope and don't fix here (a harness or product bug other tests hit too, a tool that misbehaves), in any state: the factory gathers them across its items, merges those found more than once, and you make a request of them. Not what this failure's fix needs, nor what a follow-up bug covers.",
+      "description": "Issues you found outside this request's scope and don't fix here (a harness or product bug other tests hit too, a tool that misbehaves), in any state; another way a test of the request fails is fixed, not listed here: the factory gathers them across its items, merges those found more than once, and you make a request of them. Not what this failure's fix needs, nor what a follow-up bug covers.",
       "items": {
         "type": "object",
         "properties": {
