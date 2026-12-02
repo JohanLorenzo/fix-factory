@@ -1,7 +1,7 @@
 import type { JobView, RequestState } from "../../types.ts";
 import { html, type Html } from "../html.ts";
-import { commandFields, elapsed, formatCost, formatDate, jobLabel, isDraft, isDropped, itemShortName, patchTitle, plural, profileUrl, pushResultClass, pushStatus, pushUrl, requestCost, requestName, requestUrl, routeOutcome, sectionOf, shortName, type RenderContext } from "./common.ts";
-import { progressLine, requestProgress, sumProgress, type Bucket, type Counted } from "./progress.ts";
+import { commandFields, elapsed, formatCost, formatDate, isDraft, isDropped, itemShortName, patchTitle, plural, profileUrl, pushResultClass, pushStatus, pushUrl, requestCost, requestName, requestUrl, routeOutcome, sectionOf, shortName, type RenderContext } from "./common.ts";
+import { progressLine, requestProgress, runningSentence, sumProgress, type Bucket, type Counted } from "./progress.ts";
 import { renderRequest } from "./request.ts";
 
 const PHAB_SYMBOL = html`<svg style="display:none"><symbol id="phab" viewBox="0 0 16 16"><path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.3" fill="currentColor"/></symbol></svg>`;
@@ -60,7 +60,7 @@ function running(what: string, jobs: { r: RequestState; j: JobView }[], max: num
     const patch = j.purpose?.patch ?? Object.values(r.patches).find((p) => p.item === j.item)?.id;
     const target = patch ? `patch-${patch}` : item ? `item-${item.id}` : `req-${r.id}`;
     const subject = item ? (item.group.tests[0]?.split("/").pop() ?? item.id) : requestName(r);
-    return html`<a href="#${target}"><b>${jobLabel(j.name)}</b> ${subject}${item ? html` <span class="sub">· ${requestName(r)}</span>` : null} <span class="sub">· ${elapsed(j.startedAt, ctx)}</span></a>`;
+    return html`<a href="#${target}"><b>${runningSentence(j)}</b> ${subject}${item ? html` <span class="sub">· ${requestName(r)}</span>` : null} <span class="sub">· ${elapsed(j.startedAt, ctx)}</span></a>`;
   };
   return html`<span class="running" tabindex="0">${count}<span class="running-list">${jobs.sort((a, b) => a.j.startedAt.localeCompare(b.j.startedAt)).map(line)}</span></span>`;
 }
@@ -71,7 +71,7 @@ function countedLines(b: Bucket, counted: Map<RequestState, Partial<Record<Bucke
     (by[b] ?? []).map(({ item, patch }) => {
       const p = patch ?? Object.values(r.patches).find((x) => x.item === item.id);
       const job = Object.values(r.jobs).find((j) => j.item === item.id && j.endedAt === undefined);
-      const what = patch ? html`${patchTitle(patch)}${patch.revision ? html` <span class="sub">· D${patch.revision}</span>` : null}` : html`${job ? html`<b>${jobLabel(job.name)}</b> ` : null}${itemShortName(item)}`;
+      const what = patch ? html`${patchTitle(patch)}${patch.revision ? html` <span class="sub">· D${patch.revision}</span>` : null}` : html`${job ? html`<b>${runningSentence(job)}</b> ` : null}${itemShortName(item)}`;
       return html`<a href="#${p ? `patch-${p.id}` : `item-${item.id}`}">${what} <span class="sub">· ${requestName(r)}${job && !patch ? html` · ${elapsed(job.startedAt, ctx)}` : null}</span></a>`;
     }),
   );
