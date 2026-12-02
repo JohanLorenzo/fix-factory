@@ -2737,8 +2737,11 @@ describe("5. stack", () => {
     sc.settle();
     sc.complete(keyOf(sc, `order:root:${hash}:`), { output: { order: ["p-test-a", "p-test-b"], flippedSoftDeps: [] } });
     sc.settle();
-    // Its author already answered three stack reviews (other reviews of the stack don't count).
+    // Its author already answered three stack reviews flagging the same patch (other reviews of the stack don't count).
     for (const n of [1, 2, 3]) {
+      sc.add({ type: "job-started", request: ID, job: `j-r${n}`, kind: "agent", name: "review-stack", pid: 1, pidStartTime: 1, cmd: [], cwd: "/wt", codeVersion: "t", sessionId: `s-r${n}`, purpose: { key: `review-stack:old:${n}`, what: "review-stack", stack: "root" } } as never);
+      sc.reports.set(`j-r${n}`, { findings: [{ patch: sha("b"), severity: "must-fix", text: "duplicates test_a's fix" }], addDeps: [], removeDeps: [], feedback: [] });
+      sc.add({ type: "job-finished", request: ID, job: `j-r${n}`, exitCode: 0, durationMs: 1 });
       sc.add({ type: "job-started", request: ID, job: `j-sr${n}`, item: "i-test-b", kind: "agent", name: "investigate-and-fix", pid: 1, pidStartTime: 1, cmd: [], cwd: "/wt", codeVersion: "t", sessionId: "s", purpose: { key: `author:i-test-b:stack-review:j-r${n}`, what: "author", item: "i-test-b", reason: "stack review" } } as never);
       sc.reports.set(`j-sr${n}`, fixed([sha("2")]));
       sc.add({ type: "job-finished", request: ID, job: `j-sr${n}`, exitCode: 0, durationMs: 1 });
@@ -2750,6 +2753,38 @@ describe("5. stack", () => {
     const flag = sc.state().needsUser.find((n) => n.key === `stack-review:i-test-b:${review}`);
     assert.equal(flag?.item, "i-test-b");
     assert.match(flag?.detail ?? "", /duplicates test_a's fix/);
+    // Its author running again since (your message to it): that run answers the ⚑.
+    sc.now += 60_000;
+    sc.add({ type: "job-started", request: ID, job: "j-told", item: "i-test-b", kind: "agent", name: "investigate-and-fix", pid: 1, pidStartTime: 1, cmd: [], cwd: "/wt", codeVersion: "t", sessionId: "s", purpose: { key: "author:i-test-b:continue:c-1", what: "author", item: "i-test-b", reason: "continue" } } as never);
+    sc.settle();
+    assert.ok(!sc.state().needsUser.some((n) => n.key === `stack-review:i-test-b:${review}`));
+  });
+
+  it("rounds an author spent on one stack review finding don't count against another: it's asked about that one", () => {
+    const sc = twoReviewed();
+    sc.complete("wt:root", { output: { path: `/wt/${ID}-root` } });
+    sc.settle();
+    const key = sc.view().jobs.find((j) => j.purpose.what === "assemble")!.purpose.key;
+    const hash = key.split(":")[2];
+    sc.complete(key, { output: { commits: [{ sha: sha("1"), newSha: sha("a") }, { sha: sha("2"), newSha: sha("b") }] } });
+    sc.settle();
+    sc.complete(`deps:root:${hash}`, { output: [] });
+    sc.complete(`effort:p-test-a:${sha("1")}`, { report: { effort: 2, reason: "r", feedback: [] } });
+    sc.complete(`effort:p-test-b:${sha("2")}`, { report: { effort: 1, reason: "r", feedback: [] } });
+    sc.settle();
+    sc.complete(keyOf(sc, `order:root:${hash}:`), { output: { order: ["p-test-a", "p-test-b"], flippedSoftDeps: [] } });
+    sc.settle();
+    for (const n of [1, 2, 3]) {
+      sc.add({ type: "job-started", request: ID, job: `j-r${n}`, kind: "agent", name: "review-stack", pid: 1, pidStartTime: 1, cmd: [], cwd: "/wt", codeVersion: "t", sessionId: `s-r${n}`, purpose: { key: `review-stack:old:${n}`, what: "review-stack", stack: "root" } } as never);
+      sc.reports.set(`j-r${n}`, { findings: [{ patch: sha("a"), severity: "must-fix", text: "typo in the message" }], addDeps: [], removeDeps: [], feedback: [] });
+      sc.add({ type: "job-finished", request: ID, job: `j-r${n}`, exitCode: 0, durationMs: 1 });
+      sc.add({ type: "job-started", request: ID, job: `j-sr${n}`, item: "i-test-a", kind: "agent", name: "investigate-and-fix", pid: 1, pidStartTime: 1, cmd: [], cwd: "/wt", codeVersion: "t", sessionId: "s", purpose: { key: `author:i-test-a:stack-review:j-r${n}`, what: "author", item: "i-test-a", reason: "stack review" } } as never);
+      sc.reports.set(`j-sr${n}`, fixed([sha("1")]));
+      sc.add({ type: "job-finished", request: ID, job: `j-sr${n}`, exitCode: 0, durationMs: 1 });
+    }
+    const review = sc.complete(keyOf(sc, `review-stack:root:${hash}:`), { report: { findings: [{ patch: sha("b"), into: sha("a"), severity: "must-fix", text: "test_b's tests belong in test_a's fix" }], addDeps: [], removeDeps: [], feedback: [] } });
+    assert.deepEqual(sc.settle().filter((k) => k.startsWith("author:")), [`author:i-test-a:stack-review:${review}`]);
+    assert.ok(!sc.state().needsUser.some((n) => n.key.startsWith("stack-review:")));
   });
 
   it("a patch whose commit comes out empty in the stack goes back to its author, told another commit covers it", () => {

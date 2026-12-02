@@ -2665,6 +2665,11 @@ class Planner {
     // At the meta bug, a burndown's stack may still get its skip-if removal; until it's submitted, its order may change.
     const submitted = Object.values(this.s.patches).some((p) => p.revision !== undefined);
     if (step < at("investigate and fix") || step > at(submitted ? "meta bug" : "submit")) return;
+    // A stack review's ⚑ about an item whose author has run since (your message, or a later finding's question) is
+    // answered by that run: the stack's next review says what's left.
+    for (const n of this.s.needsUser.filter((x) => x.key.startsWith("stack-review:") && x.item !== undefined)) {
+      if (this.view.jobs.some((j) => j.item === n.item && j.purpose.what === "author" && j.startedAt > Date.parse(n.since))) this.clear(n.key);
+    }
     for (const info of this.stackInfos.values()) this.buildStack(info);
     const items = Object.values(this.s.items);
     // Those going to try in a push of their own don't ask.
@@ -2907,6 +2912,13 @@ class Planner {
     this.clear(`failed:${review.job}`);
     if (mustFix.length > 0) {
       const byItem = new Map<ItemId, string[]>();
+      // What each item is asked about, by the patches a finding names: its rounds are those of earlier reviews that
+      // named the same ones, whichever way they went.
+      const pairs = new Map<ItemId, Set<string>>();
+      const ask = (item: ItemId, line: string, f: ReviewStackReport["findings"][number]) => {
+        byItem.set(item, [...(byItem.get(item) ?? []), line]);
+        pairs.set(item, (pairs.get(item) ?? new Set()).add(this.findingPair(f)));
+      };
       for (const f of mustFix) {
         const p = this.patchBySha(f.patch);
         // A change that belongs in another item's commit goes to that commit's author, the only one who can amend it:
@@ -2920,11 +2932,11 @@ class Planner {
             this.clear(`stack-review:${into.item}:${review.job}`);
             const said = (this.view.byKey.get(intoKey)!.findLast(succeeded) && this.rep<{ summary?: string }>(this.view.byKey.get(intoKey)!.findLast(succeeded)!).summary?.trim()) || "";
             const line = `- ${p.title}: “${into.title}” (\`git show ${into.sha.slice(0, 12)}\`, another item's patch) already makes this change, and stays: drop yours, or keep only what it adds beyond that patch. The stack review: ${f.text}${said ? ` That patch's author: ${said.slice(0, 600)}` : ""}`;
-            byItem.set(p.item, [...(byItem.get(p.item) ?? []), line]);
+            ask(p.item, line, f);
             continue;
           }
           const line = `- ${into.title}: take in the change of “${p?.title ?? f.patch}” (\`git show ${f.patch.slice(0, 12)}\`, another item's patch, which its author then drops): ${f.text}`;
-          byItem.set(into.item, [...(byItem.get(into.item) ?? []), line]);
+          ask(into.item, line, f);
           continue;
         }
         // A commit it can't place among the stack's patches is nobody's to fix: it asks you, rather than the author of
@@ -2933,7 +2945,7 @@ class Planner {
           this.raise(`stack-review:unplaced:${review.job}`, { action: "The stack review flags a commit that isn't one of the stack's patches", detail: `${f.patch.slice(0, 12)}: ${f.text}`.slice(0, 1000), job: review.job });
           continue;
         }
-        byItem.set(p.item, [...(byItem.get(p.item) ?? []), `- ${p.title}: ${f.text}`]);
+        ask(p.item, `- ${p.title}: ${f.text}`, f);
       }
       let waiting = false;
       for (const [item, lines] of byItem) {
@@ -2944,10 +2956,16 @@ class Planner {
         const key = `author:${item}${this.itemEpoch(item)}:stack-review:${review.job}`;
         // An author that already answered stack reviews of its patch this many times, or this one without changing it,
         // and is still flagged, comes to you on its item's row, where you can tell it what to do, close it or dismiss it.
-        const asked = this.view.jobs.filter((j) => j.item === item && j.purpose.key.startsWith(`author:${item}${this.itemEpoch(item)}:stack-review:`) && j.end).length;
+        const prefix = `author:${item}${this.itemEpoch(item)}:stack-review:`;
+        const same = (j: JobRecord) => {
+          const earlier = this.view.jobs.find((x) => x.job === j.purpose.key.slice(prefix.length));
+          return !!earlier && succeeded(earlier) && this.rep<ReviewStackReport>(earlier).findings.some((f) => f.severity === "must-fix" && pairs.get(item)!.has(this.findingPair(f)));
+        };
+        const rounds = this.view.jobs.filter((j) => j.item === item && j.purpose.key.startsWith(prefix) && j.end && same(j));
+        const asked = rounds.length;
         if (asked >= STACK_REVIEW_ROUNDS || this.view.byKey.get(key)?.some((j) => j.end)) {
           // What its author said to it, with the finding: you decide between them.
-          const answered = this.view.byKey.get(key)?.findLast(succeeded) ?? this.view.jobs.findLast((j) => j.item === item && j.purpose.key.startsWith(`author:${item}${this.itemEpoch(item)}:stack-review:`) && succeeded(j));
+          const answered = this.view.byKey.get(key)?.findLast(succeeded) ?? rounds.findLast(succeeded);
           const said = answered && (this.rep<{ summary?: string }>(answered).summary ?? "").trim();
           this.raise(flag, {
             action: asked >= STACK_REVIEW_ROUNDS ? `The stack review still flags its patch after ${asked} rounds with its author` : "The stack review still flags its patch after its author's answer",
@@ -2985,6 +3003,12 @@ class Planner {
         ],
       }),
     );
+  }
+
+  // A stack review's finding by the patches it names (the flagged one, and the one it belongs in), whatever their shas.
+  private findingPair(f: ReviewStackReport["findings"][number]): string {
+    const id = (sha: string | undefined) => (sha === undefined ? "" : (this.patchBySha(sha)?.id ?? sha.slice(0, 12)));
+    return `${id(f.patch)}>${id(f.into)}`;
   }
 
   patchBySha(sha: string): PatchView | undefined {
