@@ -2164,6 +2164,13 @@ describe("findings and work items that aren't test failures", () => {
     const after = d.slice(d.indexOf('data-fold="findings-folded"'));
     assert.match(after, /Issues found outside its scope \(1\)/);
     assert.match(rowOf(after, "finding-j-x:0"), /<span class="st dropped"/);
+    // Those up to you first, the most recent first.
+    r.findings["i-later"] = { job: "j-y", list: [{ title: "Later", text: "l" }] };
+    r.findings["i-earlier"] = { job: "j-w", list: [{ title: "Earlier", text: "e" }] };
+    const order = [...renderRequest(r, ctx, true).value.matchAll(/id="finding-([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(order, ["j-y:0", "j-w:0", "j-x:0", "j-x:1"]);
+    delete r.findings["i-later"];
+    delete r.findings["i-earlier"];
     assert.ok(!after.includes(cmd({ cmd: "plan-findings", request: r.id })));
     // Fixed here: a work item of this request, no longer listed here.
     r.findingsSent = { "j-x:0": r.id, "j-x:1": r.id };

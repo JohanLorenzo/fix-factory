@@ -1065,7 +1065,10 @@ function pastPlan(r: RequestState, p: RequestState["recoveryPlans"][number]): Ht
 // become a request of their own on your click. Sent ones say where they went.
 function findingsSection(r: RequestState, ctx: RenderContext): Html | null {
   // One fixed here is a work item of this request now: listed with the others, not here.
-  const listed = findingsOf(r).filter((f) => f.sentTo !== r.id);
+  // Those up to you first, then the others; the most recent first in each (a job id sorts by its start).
+  const listed = findingsOf(r)
+    .filter((f) => f.sentTo !== r.id)
+    .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || b.job.localeCompare(a.job) || a.key.localeCompare(b.key));
   if (!listed.length) return null;
   const unsent = listed.filter(isOpen);
   // Items still investigating may find more: said, not waited for.
