@@ -3051,6 +3051,28 @@ describe("6. verify on try", () => {
     assert.equal(sc.state().step, "meta bug");
   });
 
+  it("a push whose only other failure is still failing in a test another request has an item for passes: that request fixes it", () => {
+    const sc = stacked();
+    sc.testsElsewhere.set("z/test_z.js", "r-other");
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy", "-q", "x"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
+    sc.settle();
+    sc.complete(`push:${push}`, { output: { rev: "fed", landoJobId: 1, treeherderUrl: "t" } });
+    sc.settle();
+    sc.add({ type: "try-finished", request: ID, push, result: "failures", summary: "s" });
+    sc.settle();
+    sc.complete(`try-table:${push}:final`, { output: table([{ test: "z/test_z.js", config: "linux", result: "fail", failures: ["zap"], taskIds: ["T2"] }]) });
+    sc.settle();
+    assert.equal(sc.state().step, "verify on try", "not before its triage");
+    sc.complete(`triage:${push}:final:v2`, { report: { cells: [{ test: "z/test_z.js", config: "linux", verdict: "still failing", evidence: "fails in the other request's push too" }], feedback: [] } });
+    sc.settle();
+    assert.equal(sc.state().step, "meta bug");
+  });
+
   it("the pushes of a stack merged into this one, which carried its patches, are its earlier pushes for the planner", () => {
     const sc = stacked(undefined, undefined, (sc) => {
       sc.add({ type: "job-started", request: ID, job: "j-olddry", kind: "script", name: "try.ts dry-run", pid: 1, pidStartTime: 1, cmd: ["try.ts"], cwd: "/wt", codeVersion: "t", purpose: { key: "dry-run:old-1", what: "dry-run", stack: "old", push: "old-1" } } as EventInput);

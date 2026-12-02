@@ -4091,7 +4091,10 @@ class Planner {
       });
       if (!triage) continue;
       const report = this.rep<TriageTryReport>(triage);
-      if (final && !authorsOwn && report.cells.every((c) => BENIGN.has(c.verdict))) this.passing.add(push);
+      // A test none of its patches is for, that another request has a work item for, is left to that request
+      // (itemsFromTriage): no fix of this stack's to wait for.
+      const leftElsewhere = (c: TriageTryReport["cells"][number]) => c.verdict === "still failing" && !c.patch && c.test !== undefined && !this.matchPatch(c.test, patches) && this.ctx.testElsewhere?.(c.test, this.s.id) !== undefined;
+      if (final && !authorsOwn && report.cells.every((c) => BENIGN.has(c.verdict) || leftElsewhere(c))) this.passing.add(push);
       if (final) this.blamed.set(push, new Set([...own, ...report.cells.flatMap((c) => (c.verdict === "broken by patch" && c.patch ? [(this.s.patches[c.patch] ?? this.patchBySha(c.patch))?.item] : [])).filter((x) => x !== undefined)]));
       // Each author gets the cells pinned on its patch (by id; earlier reports gave a sha), and those "still failing" in
       // a test its patch fixes: its fix doesn't work there. The final run's, under a key of their own, minus what the
