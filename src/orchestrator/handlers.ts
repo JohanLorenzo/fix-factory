@@ -528,7 +528,12 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
           throw new InvalidReport(`You changed or dropped commits of your fix since it was submitted: report "fix verified locally" with your commits now, so the new version is checked and goes to Phabricator ("left as-is" is an answer that changes nothing). A dropped commit is left out of \`commits\`; its revision gets abandoned. Then end with the JSON report again.`);
         }
       }
-      const state = reported === "left as-is" && submitted && r.commits.length > 0 ? "waiting for review" : reported;
+      // Not submitted yet, its commits all still the stack's (an answer to try failures that aren't its patch's): its fix
+      // stays in the stack, as reviewed.
+      const stacked = new Set(Object.values(input.state.stacks).flatMap((st) => st.order));
+      const own = Object.values(input.state.patches).filter((p) => p.item === item && stacked.has(p.id) && !droppedPatch(input.state, p));
+      const kept = own.length > 0 && r.commits.length === own.length && r.commits.every((c) => own.some((p) => [p.sha, ...(input.state.patchShas[p.id] ?? [])].some((x) => x.startsWith(c.slice(0, 12)) || c.startsWith(x.slice(0, 12)))));
+      const state = reported === "left as-is" && submitted && r.commits.length > 0 ? "waiting for review" : reported === "left as-is" && !submitted && kept ? "reviewed" : reported;
       ev("item-state", { item, state, detail: r.summary.slice(0, 300), ...(coveredBy ? { coveredBy } : {}) });
       // Its latest report's question and refusal are the ones that stand: an earlier run's go.
       for (const n of input.state.needsUser) if (n.item === item && n.job !== job.job && (n.key.startsWith("question:") || n.key.startsWith("disagrees:"))) ev("user-done", { key: n.key, byFactory: true });

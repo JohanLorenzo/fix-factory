@@ -3298,6 +3298,27 @@ describe("6. verify on try, the request's rules", () => {
 });
 
 describe("6. verify on try, an author's answer", () => {
+  it("“left as-is” with its commits unchanged, before submission, keeps its fix in the stack", () => {
+    const sc = stacked();
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
+    sc.add({ type: "try-pushed", request: ID, push, rev: "fed", url: "u" });
+    sc.add({ type: "try-progress", request: ID, push, done: 2, total: 9, failures: 1, tests: { done: 3, total: 5 } });
+    sc.settle();
+    sc.complete(`try-table:${push}:early`, { output: table([{ test: "z/test_z.js", config: "android", result: "fail", failures: ["zap"], taskIds: ["T2"] }]) });
+    sc.settle();
+    sc.complete(`triage:${push}:early:v2`, { report: { cells: [{ test: "z/test_z.js", config: "android", verdict: "broken by patch", patch: "p-test-b", evidence: "same group" }], feedback: [] } });
+    sc.settle();
+    const b = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("author:i-test-b:") && j.end)!;
+    sc.complete(`author:i-test-b:try:${push}`, { report: fixed(commitsOf(b.name, sc.reports.get(b.job)), { state: "left as-is", disagreement: "Not mine: the test lost its Android exclusion." }) });
+    assert.equal(sc.state().items["i-test-b"].state, "reviewed");
+  });
+
+
   it("the final run's triage reads what an author answered about a failure the early one pinned on its patch", () => {
     const sc = stacked();
     const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
