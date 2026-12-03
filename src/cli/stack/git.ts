@@ -113,7 +113,10 @@ export type PickResult = { ok: true; sha: string; empty: boolean } | { ok: false
 
 // Cherry-picks `commit` onto `onto` in memory. When nothing changes (same parent, same message, no
 // diff to apply), the original commit is reused so its sha stays stable.
-export async function pick(cwd: string, onto: string, commit: CommitObject, opts: { message?: string; diff?: string } = {}): Promise<PickResult> {
+// current: the stack's commit of this version of it, picked first, so a rebuild keeps what an earlier one made of it
+// (its conflicts resolved, what you approved); then the commit itself; then resolved, an earlier resolution of its
+// conflict with the base. The message stays this commit's (edited).
+export async function pick(cwd: string, onto: string, commit: CommitObject, opts: { message?: string; diff?: string; current?: CommitObject; resolved?: CommitObject } = {}): Promise<PickResult> {
   if (commit.parents.length !== 1) {
     throw new Error(`${commit.sha} has ${commit.parents.length} parents; only linear stacks are supported`);
   }
@@ -121,13 +124,28 @@ export async function pick(cwd: string, onto: string, commit: CommitObject, opts
   if (commit.parents[0] === onto && message === commit.message && !opts.diff) {
     return { ok: true, sha: commit.sha, empty: false };
   }
-  let tree: string;
-  if (commit.parents[0] === onto) {
-    tree = commit.tree;
-  } else {
-    const m = await mergeTree(cwd, commit.parents[0], onto, commit.sha);
-    if (!m.ok) return m;
-    tree = m.tree;
+  // The stack's commit already there, as it is: kept, its sha with it.
+  if (opts.current?.parents[0] === onto && message === opts.current.message && !opts.diff) {
+    return { ok: true, sha: opts.current.sha, empty: false };
+  }
+  let tree: string | undefined;
+  const onOnto = async (c: CommitObject | undefined) => {
+    if (!c || c.parents.length !== 1) return undefined;
+    if (c.parents[0] === onto) return c.tree;
+    const m = await mergeTree(cwd, c.parents[0], onto, c.sha);
+    return m.ok ? m.tree : undefined;
+  };
+  tree = await onOnto(opts.current);
+  if (tree === undefined) {
+    if (commit.parents[0] === onto) tree = commit.tree;
+    else {
+      const m = await mergeTree(cwd, commit.parents[0], onto, commit.sha);
+      if (m.ok) tree = m.tree;
+      else {
+        tree = await onOnto(opts.resolved);
+        if (tree === undefined) return m;
+      }
+    }
   }
   if (opts.diff) {
     tree = await applyDiffToTree(cwd, tree, opts.diff);

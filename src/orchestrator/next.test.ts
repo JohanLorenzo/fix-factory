@@ -7180,8 +7180,8 @@ describe("burndown verification", () => {
     const hash = assemble.split(":")[2];
     const args = sc.plan(assemble).cli!.args;
     assert.deepEqual(args.slice(args.indexOf("--order"), args.indexOf("--order") + 2), ["--order", `${sha("7")},${sha("1")}`]);
-    // Rebuilt from its authors' commits, each keeps the bug the stack's commit had.
-    assert.deepEqual(JSON.parse(sc.plan(assemble).files!.find((f) => f.path === args[args.indexOf("--edits") + 1])!.content), { [sha("1")]: { bug: sc.state().patches["p-test-a"].bug } });
+    // Rebuilt from its authors' commits, each keeps the bug the stack's commit had, the stack's commit of it picked first.
+    assert.deepEqual(JSON.parse(sc.plan(assemble).files!.find((f) => f.path === args[args.indexOf("--edits") + 1])!.content), { [sha("1")]: { bug: sc.state().patches["p-test-a"].bug, current: sc.state().patches["p-test-a"].sha } });
     sc.complete(assemble, { output: { mapping: { [sha("1")]: sha("a"), [sha("7")]: sha("d") } } });
     sc.settle();
     sc.complete(`deps:a:${hash}`, { output: [] });

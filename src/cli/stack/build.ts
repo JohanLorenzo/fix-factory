@@ -26,6 +26,8 @@ interface ChainItem {
   commit: CommitObject;
   message?: string;
   diff?: string;
+  current?: CommitObject; // the stack's commit of it now, picked first
+  resolved?: CommitObject; // its conflict's earlier resolution
 }
 
 interface ChainResult {
@@ -40,7 +42,7 @@ async function buildChain(cwd: string, start: string, items: ChainItem[]): Promi
   const mapping: ChainResult["mapping"] = [];
   const empty: string[] = [];
   for (const [index, item] of items.entries()) {
-    const r = await pick(cwd, head, item.commit, { message: item.message, diff: item.diff });
+    const r = await pick(cwd, head, item.commit, { message: item.message, diff: item.diff, ...(item.current ? { current: item.current } : {}), ...(item.resolved ? { resolved: item.resolved } : {}) });
     if (!r.ok) {
       return { head, mapping, empty, conflict: { index, files: r.files } };
     }
@@ -174,7 +176,10 @@ export async function rewrite(
     const commit = await readCommit(cwd, ref);
     if (items.some((i) => i.commit.sha === commit.sha)) throw new Error(`${commit.sha} is listed twice in the order`);
     const edit = edits.get(commit.sha);
-    items.push({ commit, message: edit ? editMessage(commit.message, edit) : undefined, diff: edit?.diff });
+    // The stack's commit, or a resolution an earlier rebuild had: gone (pruned), the author's commit is picked.
+    const read = (sha: string | undefined) => (sha ? readCommit(cwd, sha).catch(() => undefined) : Promise.resolve(undefined));
+    const [current, resolved] = [await read(edit?.current), await read(edit?.resolved)];
+    items.push({ commit, message: edit ? editMessage(commit.message, edit) : undefined, diff: edit?.diff, ...(current ? { current } : {}), ...(resolved ? { resolved } : {}) });
   }
   for (const sha of edits.keys()) {
     if (!items.some((i) => i.commit.sha === sha)) throw new Error(`edit for ${sha}, which isn't in the order`);

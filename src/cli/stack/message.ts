@@ -56,6 +56,8 @@ export interface MessageEdit {
   bug?: number; // replaces "Bug XXXXXXX" everywhere, and the title's bug number
   message?: string; // a whole new message; the Differential Revision trailer is kept if it lacks one
   diff?: string; // unified diff applied on top of the patch (a reviewer's suggested edit)
+  current?: string; // the stack's commit of this version of it (a rebase, its conflicts resolved, maybe approved): picked first
+  resolved?: string; // a commit resolving this one's conflict with the base before: picked when it and current conflict
   revision?: string; // its Differential Revision URL, added when the message lacks the trailer (an author's own commit)
   // Other patches' revisions and bugs, for a patch with neither: a trailer naming one of those revisions goes, and so
   // does its title's bug if it's one of those bugs (back to the placeholder). A commit once mistaken for another

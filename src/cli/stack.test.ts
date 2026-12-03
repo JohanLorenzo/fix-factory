@@ -202,6 +202,30 @@ test("rewrite conflict: branch untouched by default, cherry-pick left with the e
   assert.match(readFileSync(mergeMsg, "utf8"), /^Bug 222 - Edited, r=bob\./);
 });
 
+test("rewrite picks a conflicting commit's earlier resolution instead, with its own message, and resolves nothing again", async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  await repo.commit({ "a.txt": lines(20) }, "base");
+  await repo.git(["checkout", "-q", "-b", "work"]);
+  const X = await repo.commit({ "a.txt": lines(20, { 5: "x" }) }, "Bug 1 - X, r=a.");
+  await repo.git(["checkout", "-q", "main"]);
+  await repo.commit({ "a.txt": lines(20, { 5: "m" }) }, "upstream");
+  // How a resolve-conflict resolved it, on main.
+  const R = await repo.commit({ "a.txt": lines(20, { 5: "m x" }) }, "Bug 1 - X, r=a.");
+  await repo.git(["reset", "-q", "--hard", "HEAD~1"]);
+  await repo.git(["checkout", "-q", "work"]);
+  assert.deepEqual((await rewrite(repo.dir, { base: "main", order: [X] })).conflict, { sha: X, files: ["a.txt"] });
+  const r = await rewrite(repo.dir, { base: "main", order: [X], edits: { [X]: { message: "Bug 1 - X, kept, r=a.", resolved: R } } });
+  assert.equal(r.conflict, undefined);
+  assert.match(await repo.git(["show", "work:a.txt"]), /^m x$/m);
+  assert.match(await repo.git(["log", "-1", "--format=%s", "work"]), /^Bug 1 - X, kept, r=a\./);
+  // The stack's commit of it, picked first: rebuilt again, the branch keeps it as it is.
+  const stacked = (await repo.git(["rev-parse", "work"])).trim();
+  const again = await rewrite(repo.dir, { base: "main", order: [X], edits: { [X]: { message: "Bug 1 - X, kept, r=a.", current: stacked } } });
+  assert.equal(again.conflict, undefined);
+  assert.equal((await repo.git(["rev-parse", "work"])).trim(), stacked, "its sha too: an approval of it stands");
+});
+
 test("rewrite applies a suggested-edit diff and refuses a dirty worktree", async (t) => {
   const { repo, C, A } = await fixture();
   t.after(() => repo.cleanup());

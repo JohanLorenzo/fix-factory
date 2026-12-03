@@ -2787,10 +2787,26 @@ class Planner {
     const sources = (key.includes(":deps-") ? ordered : before).map((pid) => info.patches.find((p) => p.id === pid)!.source);
     const reassembly = this.view.jobs.some((j) => j.purpose.what === "assemble" && j.purpose.stack === id && j.purpose.key !== key && !j.purpose.key.startsWith(`${key}:after:`));
     // Rebuilt from its authors' commits, each keeps what the stack's commit had: its bug, its Differential Revision.
+    // And the latest resolution of its conflict with the base, which a rebuild meeting it again picks instead.
+    const resolutions = new Map<string, string>();
+    for (const j of this.view.jobs) {
+      if (j.purpose.what !== "resolve" || j.purpose.stack !== id || !j.purpose.sha || !succeeded(j)) continue;
+      const r = this.rep<ResolveConflictReport>(j);
+      if (r.state === "resolved" && r.commit) resolutions.set(j.purpose.sha, r.commit);
+    }
+    const resolutionOf = (source: string) => [...resolutions].findLast(([sha]) => sha.startsWith(source) || source.startsWith(sha))?.[1];
     const keptEdits = Object.fromEntries(
       info.patches.flatMap((p) => {
         const pv = this.s.patches[p.id];
-        const edit = { ...(pv.bug ? { bug: pv.bug } : {}), ...(pv.revision !== undefined ? { revision: `https://phabricator.services.mozilla.com/D${pv.revision}` } : {}) };
+        const resolved = resolutionOf(p.source);
+        // The stack's commit of it, a rebase of this version of it (not of an earlier one its author changed since).
+        const current = pv.sha !== p.source && this.versionShas(p.id).includes(pv.sha) ? pv.sha : undefined;
+        const edit = {
+          ...(pv.bug ? { bug: pv.bug } : {}),
+          ...(pv.revision !== undefined ? { revision: `https://phabricator.services.mozilla.com/D${pv.revision}` } : {}),
+          ...(current ? { current } : {}),
+          ...(resolved ? { resolved } : {}),
+        };
         return Object.keys(edit).length ? [[p.source, edit]] : [];
       }),
     );
