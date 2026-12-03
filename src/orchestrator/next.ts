@@ -2746,7 +2746,8 @@ class Planner {
         // DEBUG commits go to try on top of the stack: without one, nothing carries them but a push of their own.
         if (unpushed.length) this.raise("repro-only", { action: "Only DEBUG commits are left, and no stack to push them with", detail: `${unpushed.map((g) => basename(g.item.group.tests[0])).join(", ")}: Push now on their rows pushes them on their own, or close these items.` });
       } else if (items.every((i) => !WITH_PATCHES.includes(i.state))) {
-        if (this.workListPending || this.asksYou() || this.planPending()) return;
+        // The items you accepted from its plan are made later in this pass (askedItems): none of them ended yet.
+        if (this.workListPending || this.asksYou() || this.planPending() || this.unmadeItems().length) return;
         this.note("Every item ended without a patch.");
         this.setStep("done");
       } else {

@@ -7599,6 +7599,19 @@ describe("a plan request", () => {
     assert.equal(sc.state().step, "investigate and fix", "no item yet is no reason to end");
   });
 
+  it("doesn't end when you approve its plan: the items it adds are still to be made", () => {
+    const sc = planned();
+    sc.complete("recover:plan", { report: { answer: "", plan: [{ cmd: "add-item", title, task, reason: "r" }], cannotDo: [], questions: [], feedback: [] } });
+    sc.settle();
+    const key = sc.state().needsUser.find((n) => n.key.startsWith("recovery:"))!.key;
+    sc.add({ type: "user-done", request: ID, key });
+    sc.add({ type: "item-asked", request: ID, title, task, tests: [], reason: "r" });
+    const started = sc.settle();
+    assert.equal(sc.state().step, "investigate and fix");
+    const id = Object.keys(sc.state().items)[0];
+    assert.ok(started.includes(`wt:${id}`), started.join(", "));
+  });
+
   it("names a work item you accept by its title, even when it names tests", () => {
     const sc = planned();
     sc.complete("recover:plan", { report: { answer: "", plan: [], cannotDo: [], questions: [], feedback: [] } });
