@@ -5213,7 +5213,10 @@ class Planner {
     }
     // Not while an item is still being fixed (a test you asked to fix once the others landed): its patches come on top.
     const fixing = this.newItems.size > 0 || this.asksYou() || Object.values(this.s.items).some((i) => !SETTLED.includes(i.state) && i.state !== "blocked" || ["reviewed", "in stack", "in try"].includes(i.state));
-    if (patches.length > 0 && patches.every(landed) && !fixing) {
+    // Not those of an item closed without landing (handed back to you, left as-is): nothing of the request's to wait for.
+    const closed = (p: PatchView) => p.item !== undefined && TERMINAL.includes(this.s.items[p.item]?.state) && this.s.items[p.item].state !== "landed";
+    const live = patches.filter((p) => !closed(p));
+    if (live.length > 0 && live.every(landed) && !fixing) {
       this.setStep("done");
       return;
     }

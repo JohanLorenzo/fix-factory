@@ -4392,6 +4392,20 @@ describe("10. an author dropping a patch of its fix", () => {
   });
 });
 
+describe("10. done", () => {
+  it("is done once its patches landed, but for those of an item handed back to you: nothing of the request's to wait for", () => {
+    const sc = inReview();
+    const [a, b] = polled("published");
+    sc.complete("poll:0", { output: [a, { ...b, status: "changes-planned" }] });
+    sc.settle();
+    assert.notEqual(sc.state().step, "done");
+    const other = Object.values(sc.state().patches).find((p) => p.revision === 101)!;
+    command(sc, { cmd: "hand-back", item: other.item });
+    sc.settle();
+    assert.equal(sc.state().step, "done");
+  });
+});
+
 describe("10. backouts", () => {
   it("an author's question still waiting for you keeps the request open after its patches landed, and reopens one already done", () => {
     const sc = inReview();
