@@ -3798,12 +3798,12 @@ class Planner {
       const mine = Object.values(this.s.patches).filter((p) => p.item === n.item);
       this.settleDisowned(push, n.item!, mine, failures.map((f) => ({ test: f.test, verdict: "broken by patch" as const, evidence: f.line })), lines, rep.disagreement ?? rep.summary ?? answer, job);
     }
+    // No push on try or about to be (none approved and not made, none made and not finished): its items aren't "on
+    // try", also between the stack's pushes while it's verified. Not a push of DEBUG commits of their own: it verifies
+    // nothing.
+    const pending = Object.values(this.s.pushes).some((p) => !DEBUG_PUSH.test(p.id) && (p.rev !== undefined ? p.result === undefined : this.view.done.has(`approve-push:${p.id}`) && p.declined === undefined));
+    if (!pending) for (const item of Object.values(this.s.items)) if (item.state === "in try") this.setItem(item.id, this.submittedItem(item.id) ? "waiting for review" : "in stack");
     if (this.s.step !== "verify on try") {
-      // The pushes asked since it was verified done (none approved and not made, none made and not finished): no
-      // longer "on try".
-      // Not a push of DEBUG commits of their own: it verifies nothing.
-      const pending = Object.values(this.s.pushes).some((p) => !DEBUG_PUSH.test(p.id) && (p.rev !== undefined ? p.result === undefined : this.view.done.has(`approve-push:${p.id}`) && p.declined === undefined));
-      if (!pending) for (const item of Object.values(this.s.items)) if (item.state === "in try") this.setItem(item.id, this.submittedItem(item.id) ? "waiting for review" : "in stack");
       this.askedVerify(new Set([...this.changedSinceTry(), ...this.fixesToVerify()]));
       return;
     }

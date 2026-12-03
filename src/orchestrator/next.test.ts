@@ -3237,6 +3237,26 @@ describe("6. verify on try", () => {
     assert.ok(sc.open().includes(`approve-push:${push.replace(/-1$/, "-a1-1")}`));
   });
 
+  it("the stack's items aren't on try anymore once its push finished, while it's verified", () => {
+    const sc = stacked();
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy", "-q", "x"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
+    sc.settle();
+    sc.complete(`push:${push}`, { output: { rev: "fed", landoJobId: 1, treeherderUrl: "t" } });
+    sc.settle();
+    sc.add({ type: "try-pushed", request: ID, push, rev: "fed", url: "u" });
+    sc.settle();
+    assert.equal(sc.state().items["i-test-a"].state, "in try");
+    sc.add({ type: "try-finished", request: ID, push, result: "failures", summary: "s" });
+    sc.settle();
+    assert.equal(sc.state().step, "verify on try");
+    assert.equal(sc.state().items["i-test-a"].state, "in stack");
+  });
+
   it("a failure already on central becomes a work item when the pushes carry your commits (tryWith)", () => {
     const sc = stacked();
     const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
