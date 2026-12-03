@@ -4431,8 +4431,11 @@ describe("10. an author dropping a patch of its fix", () => {
     assert.ok(!sc.state().stacks.root.order.includes("p-test-b"), "out of the stack");
     const flag = sc.state().needsUser.find((n) => n.key === "abandon:p-test-b");
     assert.equal(flag?.action, "Abandon D100 on Phabricator");
+    // A resubmit it was asked before its author dropped it goes: nothing to resubmit.
+    sc.add({ type: "needs-user", request: ID, key: "resubmit:root:phab-1:x", action: "Resubmit D100", detail: "d", stack: "root", patch: "p-test-b" });
     sc.settle();
     assert.ok(sc.open().includes("abandon:p-test-b"), "until you abandon it");
+    assert.ok(!sc.open().includes("resubmit:root:phab-1:x"));
   });
 });
 

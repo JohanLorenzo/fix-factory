@@ -4716,6 +4716,11 @@ class Planner {
     if (this.s.step !== "review comments" && this.s.step !== "landing" && !revisions.some((p) => p.review !== undefined)) return;
     const lastPoll = this.view.jobs.filter((j) => j.purpose.what === "poll" && succeeded(j)).at(-1);
     for (const n of this.s.needsUser.filter((x) => x.key.startsWith("resubmit:"))) {
+      // Its author dropped it (its revision to abandon): nothing to resubmit.
+      if (n.patch !== undefined && this.s.patches[n.patch] && droppedPatch(this.s, this.s.patches[n.patch])) {
+        this.clear(n.key);
+        continue;
+      }
       // Done once Phabricator has a diff newer than the request (polls from before diffs were read: the next poll).
       const diff = n.patch === undefined ? undefined : this.s.patches[n.patch]?.review?.diff;
       const raised = this.view.raised.get(n.key) ?? Infinity;
