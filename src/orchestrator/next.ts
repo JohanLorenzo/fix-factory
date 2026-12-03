@@ -4755,9 +4755,17 @@ class Planner {
       const base = this.phabBase(p);
       if (!st || !base) continue;
       // Its very commit (an answer that left it as you sent it) needs no interdiff.
-      const inter = base === p.sha ? undefined : this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:as-sent:msg-v2`, () =>
+      const inter = base === p.sha ? undefined : this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:as-sent:msg-v3`, () =>
         this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, "--as-sent", base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
       );
+      // Asked to resubmit before its interdiff could say why (lines next to its change changed on central): asked again,
+      // saying so.
+      const stale = "its diff on Phabricator no longer applies to central, which changed lines next to it: Lando would fail to land it · interdiff below";
+      if (inter && this.out<{ method?: string }>(inter).method === "context-changed" && n.detail !== stale && this.unsent(p, this.out<{ diff: string }>(inter).diff)) {
+        this.clear(n.key);
+        this.raise(`${n.key}:context`, { action: n.action, detail: stale, ...(n.stack ? { stack: n.stack } : {}), patch: p.id });
+        continue;
+      }
       // Phabricator has that code already: nothing to resubmit, only its replies to post (an answer that changed no code).
       if (base === p.sha || (inter && !this.unsent(p, this.out<{ diff: string }>(inter).diff))) {
         const replies = unpostedReplies(p);

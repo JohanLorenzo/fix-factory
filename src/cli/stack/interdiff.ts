@@ -81,6 +81,24 @@ async function conflictedFile(cwd: string, oldC: Awaited<ReturnType<typeof readC
   return hunks.length ? text.slice(0, start) + hunks.join("") : "";
 }
 
+// The base's own changes to a file next to (within 3 lines of) what the old version changes there: its hunks, every
+// changed line marked ~, under the file's header.
+// lines: the new base's line ranges of those hunks' changes.
+async function baseChangesNear(cwd: string, oldC: Awaited<ReturnType<typeof readCommit>>, newC: Awaited<ReturnType<typeof readCommit>>, file: string): Promise<{ text: string; lines: (readonly [number, number])[] }> {
+  const ranges = (text: string) => [...text.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].map((m) => [Number(m[1]), Number(m[1]) + Number(m[2] ?? "1")] as const);
+  const mine = ranges(await git(cwd, ["diff", "--no-color", "--no-ext-diff", "-U0", oldC.parents[0], oldC.sha, "--", file]));
+  const text = await git(cwd, ["diff", "--no-color", "--no-ext-diff", "-U1", oldC.parents[0], newC.parents[0], "--", file]);
+  const start = text.search(/^@@/m);
+  if (start < 0) return { text: "", lines: [] };
+  const near = text
+    .slice(start)
+    .split(/^(?=@@)/m)
+    .filter((h) => ranges(h).some(([a, b]) => mine.some(([c, d]) => a <= d + 3 && c <= b + 3)));
+  const lines = near.flatMap((h) => [...h.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? /gm)].map((m) => [Number(m[1]), Number(m[1]) + Number(m[2] ?? "1")] as const));
+  const hunks = near.map((h) => h.replace(/^([+-])/gm, "~$1"));
+  return { text: hunks.length ? `--- a/${file}\n+++ b/${file}\n${hunks.join("")}` : "", lines };
+}
+
 // What changed in a patch between two versions, ignoring what the base contributed.
 // asSent: the old version is what Phabricator has, which Lando applies as it is.
 export async function interdiff(cwd: string, oldRef: string, newRef: string, opts: { asSent?: boolean } = {}): Promise<InterdiffResult> {
@@ -113,15 +131,27 @@ async function codeInterdiff(cwd: string, oldC: Awaited<ReturnType<typeof readCo
   // against the new one. Those that conflicted: as Phabricator shows them, what changed only with the base marked.
   const forced = (await git(cwd, ["merge-tree", "--write-tree", "--no-messages", "-X", "theirs", `--merge-base=${oldC.parents[0]}`, newC.parents[0], oldC.sha])).split("\n")[0].trim();
   const merged = await git(cwd, ["diff", "--no-color", "--no-ext-diff", forced, newC.tree, "--", ".", ...oldOnNew.files.map((f) => `:(exclude,literal)${f}`)]);
-  let conflicted = "";
-  for (const f of oldOnNew.files) conflicted += await conflictedFile(cwd, oldC, newC, f);
-  // Only lines next to its change changed on the base (both added a line at one place, say): the same change, which
-  // Phabricator's diff can't apply to anymore.
-  if (!conflicted.trim() && !merged.trim()) {
-    return { diff: `# the same change, but lines next to it changed on the new base (${oldOnNew.files.join(", ")}): the old version's diff no longer applies to it, Lando would fail to apply what Phabricator has\n`, method: "context-changed" };
-  }
   // The base's commits that changed those files: where its lines changed under it (a call it edits given an argument).
   const by = (await git(cwd, ["log", "--no-merges", "--format=%h %s", `${oldC.parents[0]}..${newC.parents[0]}`, "--", ...oldOnNew.files])).trim().split("\n").filter(Boolean);
   const changedBy = by.length ? ` by ${by.slice(0, 3).join("; ")}${by.length > 3 ? ` and ${by.length - 3} more` : ""}` : "";
+  let conflicted = "";
+  for (const f of oldOnNew.files) conflicted += await conflictedFile(cwd, oldC, newC, f);
+  // Only lines next to its change changed on the base (both added a line at one place, say): the same change, which
+  // Phabricator's diff can't apply to anymore. What the base changed there, pale (~), and by which commits.
+  if (!conflicted.trim() && !merged.trim()) {
+    let near = "";
+    const nearBy = new Set<string>();
+    for (const f of oldOnNew.files) {
+      const n = await baseChangesNear(cwd, oldC, newC, f);
+      near += n.text;
+      // The commits that made those lines what they are.
+      for (const [a, b] of n.lines) {
+        const log = await git(cwd, ["log", "--no-merges", "--no-patch", "--format=%h %s", `-L${a},${Math.max(a, b - 1)}:${f}`, `${oldC.parents[0]}..${newC.parents[0]}`]);
+        for (const l of log.split("\n").filter((x) => /^[0-9a-f]{7,} /.test(x))) nearBy.add(l);
+      }
+    }
+    const by2 = nearBy.size ? ` by ${[...nearBy].slice(0, 3).join("; ")}` : changedBy;
+    return { diff: `# the same change, but the new base changed lines next to it${by2}, so the old version's diff no longer applies: Lando would fail to apply what Phabricator has\n${near}`, method: "context-changed" };
+  }
   return { diff: `# ${oldOnNew.files.join(", ")} conflicted with the new base, changed there${changedBy}: the old version against the new one, ignoring whitespace; a line starting with ~ changed only with the base, and a line the patch changes that the base changed too shows both changes\n${conflicted}${merged}`, method: "conflicts-resolved" };
 }

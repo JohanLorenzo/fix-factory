@@ -359,7 +359,8 @@ test("interdiff of a rebase that conflicts only because the base added a line wh
   const neu = await repo.commit({ "a.txt": lines(20, { 10: "10\nupstream\nmine" }) }, "Bug 1 - A, r=x.");
   const r = await interdiff(repo.dir, old, neu, { asSent: true });
   assert.equal(r.method, "context-changed");
-  assert.match(r.diff, /^# the same change, but lines next to it changed on the new base \(a\.txt\)/);
+  assert.match(r.diff, /^# the same change, but the new base changed lines next to it by [0-9a-f]+ upstream, so the old version's diff no longer applies/);
+  assert.match(r.diff, /^~\+upstream$/m, "what the base changed there, pale");
 });
 
 test("interdiff of a conflicted file marks with ~ upstream's lines next to the patch's, not the patch's own", async (t) => {
