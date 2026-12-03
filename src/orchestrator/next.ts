@@ -4755,7 +4755,7 @@ class Planner {
       const base = this.phabBase(p);
       if (!st || !base) continue;
       // Its very commit (an answer that left it as you sent it) needs no interdiff.
-      const inter = base === p.sha ? undefined : this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:as-sent:msg`, () =>
+      const inter = base === p.sha ? undefined : this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${p.sha.slice(0, 12)}:as-sent:msg-v2`, () =>
         this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, "--as-sent", base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
       );
       // Phabricator has that code already: nothing to resubmit, only its replies to post (an answer that changed no code).
