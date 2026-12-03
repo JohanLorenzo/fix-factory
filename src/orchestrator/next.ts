@@ -4160,13 +4160,17 @@ class Planner {
           c.verdict === "broken by patch" && c.patch ? (this.s.patches[c.patch] ?? this.patchBySha(c.patch))?.item : c.verdict === "still failing" && c.test ? this.matchPatch(c.test, patches)?.item : undefined;
         if (item) cellsOf.set(item, [...(cellsOf.get(item) ?? []), c]);
       }
-      for (const [item, cells] of cellsOf) {
+      for (const [item, all] of cellsOf) {
         // A push of an older version of its patches: their author changed them since (not the factory's rebases and
-        // reorders, which keep what was pushed).
-        if (this.changedSince(item, push)) continue;
+        // reorders, which keep what was pushed), which may have fixed what it found. Not a build it broke: nothing ran
+        // on it, and its change since may not touch that code; told from the latest push of its patches, once.
+        const changed = this.changedSince(item, push);
+        const builds = all.filter((c) => c.verdict === "broken by patch" && (c.config ?? "").startsWith("build-"));
+        if (changed && (!builds.length || this.latestPushOf(item) !== push)) continue;
+        const cells = changed ? builds : all;
         const lines = (list: typeof cells) => list.map((c) => `- ${c.test ?? c.taskId ?? "a job"}${c.config ? ` on ${c.config}` : ""}${c.verdict === "still failing" ? " (still failing with your fix)" : ""}: ${c.evidence}`);
         const fresh = cells.filter((c) => !toldCells.has(`${c.test} ${c.config}`));
-        if (fresh.length) this.routeToAuthor(item, push, lines(fresh), earlyTriage ? ":final" : "");
+        if (fresh.length) this.routeToAuthor(item, push, lines(fresh), `${earlyTriage ? ":final" : ""}${changed ? ":build" : ""}`, changed);
         // Pinned on it again after its author answered them leaving its commits as they were: yours to settle. Each
         // answer covers what it was told: the early run's cells, or (with no early run, or in the final one) all.
         const answer = (x: string) => this.view.byKey.get(`author:${item}${this.itemEpoch(item)}:try:${push}${x}`)?.find(succeeded);
@@ -4242,12 +4246,25 @@ class Planner {
     return before !== undefined && this.jobCommits(before).join() === this.jobCommits(j).join();
   }
 
-  private routeToAuthor(item: ItemId, push: PushId, lines: string[], suffix = ""): void {
+  // The latest push that had a version of the item's patches.
+  private latestPushOf(item: ItemId): PushId | undefined {
+    const shas = Object.values(this.s.patches).filter((p) => p.item === item).flatMap((p) => this.s.patchShas[p.id] ?? [p.sha]);
+    const same = (a: string, b: string) => a.startsWith(b.slice(0, 12)) || b.startsWith(a.slice(0, 12));
+    const had = Object.values(this.s.pushes).filter((p) => {
+      const dry = this.view.byKey.get(`dry-run:${p.id}`)?.find(succeeded);
+      return p.rev !== undefined && dry !== undefined && this.out<DryRunResult>(dry).commits.some((c) => shas.some((x) => same(c, x)));
+    });
+    return had.sort((a, b) => (this.view.pushedAt.get(a.id) ?? 0) - (this.view.pushedAt.get(b.id) ?? 0)).at(-1)?.id;
+  }
+
+  // olderVersion: its commits changed since the push (failures it may have fixed).
+  private routeToAuthor(item: ItemId, push: PushId, lines: string[], suffix = "", olderVersion = false): void {
     if (this.s.followUps?.includes(`${push} ${item}`)) return;
     // A push that didn't carry the fix its author already made for failures try found: its failures say nothing about
     // that fix, which goes to try in a push of its own.
     if (Object.values(this.s.patches).some((p) => p.item === item && this.s.tryNeeded[p.id] && !this.s.tryNeeded[p.id].verified && !this.carries(push, p.id))) return;
-    this.resumeAuthor(item, `author:${item}${this.itemEpoch(item)}:try:${push}${suffix}`, "try", `Try push ${this.s.pushes[push].rev} found these failures, which point at your patch:\n${lines.join("\n")}\n\nThe logs are under ${artifactsDir(this.config)}/<task id>. Fix them by amending your commit, then end with the JSON report again.`);
+    const which = olderVersion ? " (an earlier version of your commits: check whether your change since fixed them, and fix them if it didn't)" : "";
+    this.resumeAuthor(item, `author:${item}${this.itemEpoch(item)}:try:${push}${suffix}`, "try", `Try push ${this.s.pushes[push].rev}${which} found these failures, which point at your patch:\n${lines.join("\n")}\n\nThe logs are under ${artifactsDir(this.config)}/<task id>. Fix them by amending your commit, then end with the JSON report again.`);
   }
 
   // -------------------------------------------------------------------------

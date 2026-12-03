@@ -67,7 +67,9 @@ A tick runs on any change to `commands.jsonl` or a job file, and at least every 
   verification waits for the work list's first run on each un-skip push, not for the push to finish.
 - **Try failures:**
   - **Matched:** a failure in a test that a patch touches, or that its group fixes, goes to that patch's author (not
-    by folder: a burndown's patches share one). If the author says it isn't its patch's, it's triaged as unmatched. Pinned on it again, an Opus agent (`settle-disowned`) reads the profiles and settles it: not its patch, its failures are fixed apart (as your Not its patch does); its patch, its author is told what decided it. You're asked only when it can't tell, or when the author still disagrees.
+    by folder: a burndown's patches share one); not when its author changed its commits since the push, unless it
+    broke a build (nothing ran on it, and the change may not touch it: told once, from the latest push of the
+    patch). If the author says it isn't its patch's, it's triaged as unmatched. Pinned on it again, an Opus agent (`settle-disowned`) reads the profiles and settles it: not its patch, its failures are fixed apart (as your Not its patch does); its patch, its author is told what decided it. You're asked only when it can't tell, or when the author still disagrees.
   - **When:** once half the test tasks the push asked for have finished, or 2 h after it started; again when it ends.
   - **Unmatched:** Sonnet (`triage-try`) classifies each one, using its log and the test's history on central:
     - caused by a patch (a product change breaking another test) → that patch's author;

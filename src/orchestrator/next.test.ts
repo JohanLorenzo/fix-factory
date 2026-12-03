@@ -3054,6 +3054,42 @@ describe("6. verify on try", () => {
     return { sc, push, settle };
   }
 
+  it("a build a patch broke goes to its author even when it changed its commits since the push: those may not touch it", () => {
+    const sc = stacked();
+    const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
+    sc.complete(planKey, { report: { pushes: [{ purpose: "verify", tryArgs: ["fuzzy", "-q", "x"], rebuild: 5 }], feedback: [] } });
+    const [dry] = sc.settle();
+    const push = sc.purpose(dry).push!;
+    sc.complete(dry, { output: { command: ["./mach", "try", "fuzzy", "-q", "x"], taskCount: 5, tasks: [], tryTaskConfig: {}, commits: [sha("c"), sha("d")], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: `approve-push:${push}` });
+    sc.settle();
+    sc.complete(`push:${push}`, { output: { rev: "fed", landoJobId: 1, treeherderUrl: "t" } });
+    sc.settle();
+    // Its author amended its commit since (a later run of its own).
+    sc.add({ type: "job-started", request: ID, job: "j-amend", item: "i-test-b", kind: "agent", name: "investigate-and-fix", pid: 1, pidStartTime: 1, cmd: ["claude"], cwd: "/wt/b", codeVersion: "t", sessionId: "s-b", purpose: { key: "author:i-test-b:continue:x", what: "author", item: "i-test-b", reason: "continue" } } as EventInput);
+    sc.reports.set("j-amend", fixed([sha("e")]));
+    sc.add({ type: "job-finished", request: ID, job: "j-amend", exitCode: 0, durationMs: 1 });
+    sc.add({ type: "try-finished", request: ID, push, result: "failures", summary: "s" });
+    sc.settle();
+    sc.complete(`try-table:${push}:final`, { output: table([], [{ taskId: "T1", jobName: "build-linux64/debug", reason: "busted" }]) });
+    sc.settle();
+    sc.complete(`triage:${push}:final:v2`, {
+      report: {
+        cells: [
+          { test: "z/test_z.js", config: "linux", verdict: "broken by patch", patch: "p-test-b", evidence: "submenu closed" },
+          { test: "b/x.cpp", config: "build-linux64/debug", taskId: "T1", verdict: "broken by patch", patch: "p-test-b", evidence: "x.cpp:3: error: unreachable" },
+        ],
+        feedback: [],
+      },
+    });
+    const started = sc.settle();
+    assert.ok(started.includes(`author:i-test-b:try:${push}:build`));
+    const message = sc.plan(`author:i-test-b:try:${push}:build`).agent?.message ?? "";
+    assert.match(message, /an earlier version of your commits: check whether your change since fixed them/);
+    assert.match(message, /b\/x\.cpp on build-linux64\/debug: x\.cpp:3: error: unreachable/);
+    assert.doesNotMatch(message, /submenu closed/, "a test failure of the older version may be fixed: only the build");
+  });
+
   it("an author's disowned failures, settled as not its patch, become a work item of their own: not yours", () => {
     const { sc, push, settle } = disowned();
     sc.complete(settle, { report: { verdict: "not its patch", reason: "The profile shows the patched code never ran.", feedback: [] } });
