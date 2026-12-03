@@ -4714,7 +4714,7 @@ class Planner {
       if (!waiting && !this.s.needsUser.some((n) => n.item === p.item && (n.key.startsWith("question:") || n.key.startsWith("disagrees:")))) continue;
       if (waiting && this.s.needsUser.some((n) => n.patch === p.id && (n.key.startsWith("resubmit:") || n.key.startsWith("reply:")))) continue;
       // By its diff's commit: a rewrite that changed only its message or its sha doesn't make it again.
-      const inter = this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${(p.diffSha ?? p.sha).slice(0, 12)}:as-sent`, () =>
+      const inter = this.want(`interdiff:${p.id}:phab-${base.slice(0, 12)}:${(p.diffSha ?? p.sha).slice(0, 12)}:as-sent-v2`, () =>
         this.cli("interdiff", "stack.ts", ["interdiff", "--cwd", st.worktree, "--as-sent", base, p.sha], { cwd: st.worktree, priority: REVIEW_PRIORITY, purpose: { patch: p.id, stack: st.id } }),
       );
       if (!waiting) continue;
@@ -4723,7 +4723,13 @@ class Planner {
       const seen = this.view.jobs.filter((j) => j.purpose.what === "interdiff" && j.purpose.patch === p.id && succeeded(j) && j.end!.at <= dismissed).at(-1);
       if (inter && seen && this.out<{ diff: string }>(seen).diff === this.out<{ diff: string }>(inter).diff) continue;
       if (inter && this.unsent(p, this.out<{ diff: string }>(inter).diff)) {
-        this.raise(`resubmit:${st.id}:phab-${p.review!.diff!.id}:${p.sha.slice(0, 12)}`, { action: `Resubmit D${p.revision}`, detail: "it differs from what Phabricator has · interdiff below", stack: st.id, patch: p.id });
+        const stale = this.out<{ method?: string }>(inter).method === "context-changed";
+        this.raise(`resubmit:${st.id}:phab-${p.review!.diff!.id}:${p.sha.slice(0, 12)}`, {
+          action: `Resubmit D${p.revision}`,
+          detail: stale ? "its diff on Phabricator no longer applies to central, which changed lines next to it: Lando would fail to land it · interdiff below" : "it differs from what Phabricator has · interdiff below",
+          stack: st.id,
+          patch: p.id,
+        });
       }
     }
     // What a resubmit would send: the patch as it is against what Phabricator has, its commit message too (msg).

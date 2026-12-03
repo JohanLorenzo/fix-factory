@@ -115,5 +115,10 @@ async function codeInterdiff(cwd: string, oldC: Awaited<ReturnType<typeof readCo
   const merged = await git(cwd, ["diff", "--no-color", "--no-ext-diff", forced, newC.tree, "--", ".", ...oldOnNew.files.map((f) => `:(exclude,literal)${f}`)]);
   let conflicted = "";
   for (const f of oldOnNew.files) conflicted += await conflictedFile(cwd, oldC, newC, f);
+  // Only lines next to its change changed on the base (both added a line at one place, say): the same change, which
+  // Phabricator's diff can't apply to anymore.
+  if (!conflicted.trim() && !merged.trim()) {
+    return { diff: `# the same change, but lines next to it changed on the new base (${oldOnNew.files.join(", ")}): the old version's diff no longer applies to it, Lando would fail to apply what Phabricator has\n`, method: "context-changed" };
+  }
   return { diff: `# ${oldOnNew.files.join(", ")} conflicted with the new base: the old version against the new one, ignoring whitespace; a line starting with ~ changed only with the base\n${conflicted}${merged}`, method: "conflicts-resolved" };
 }

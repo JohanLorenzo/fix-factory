@@ -325,6 +325,19 @@ test("interdiff of a rebase over a conflicting upstream change shows how the con
   assert.doesNotMatch(r.diff, /elsewhere/);
 });
 
+test("interdiff of a rebase that conflicts only because the base added a line where the patch adds one says the change is the same, but Phabricator's diff no longer applies", async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  const base = await repo.commit({ "a.txt": lines(20) }, "base");
+  const old = await repo.commit({ "a.txt": lines(20, { 10: "10\nmine" }) }, "Bug 1 - A, r=x.");
+  await repo.git(["checkout", "-q", "--detach", base]);
+  await repo.commit({ "a.txt": lines(20, { 10: "10\nupstream" }) }, "upstream");
+  const neu = await repo.commit({ "a.txt": lines(20, { 10: "10\nupstream\nmine" }) }, "Bug 1 - A, r=x.");
+  const r = await interdiff(repo.dir, old, neu, { asSent: true });
+  assert.equal(r.method, "context-changed");
+  assert.match(r.diff, /^# the same change, but lines next to it changed on the new base \(a\.txt\)/);
+});
+
 test("interdiff of a conflicted file marks with ~ upstream's lines next to the patch's, not the patch's own", async (t) => {
   const repo = await makeRepo();
   t.after(() => repo.cleanup());
