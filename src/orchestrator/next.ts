@@ -667,7 +667,7 @@ class Planner {
       const phab = p.review?.diff?.commit;
       if (phab && (phab === p.approved.sha || this.ctx.fingerprint(phab) === p.approved.fingerprint)) continue;
       const approved = p.approved.sha;
-      this.want(`interdiff-approved:${p.id}:${approved.slice(0, 12)}:${p.sha.slice(0, 12)}`, () =>
+      this.want(`interdiff-approved:${p.id}:${approved.slice(0, 12)}:${p.sha.slice(0, 12)}:v2`, () =>
         this.cli("approved-interdiff", "stack.ts", ["interdiff", "--cwd", p.worktree, approved, p.sha], { cwd: p.worktree, purpose: { patch: p.id, sha: p.sha, approved } }),
       );
     }

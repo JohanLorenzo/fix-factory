@@ -120,5 +120,8 @@ async function codeInterdiff(cwd: string, oldC: Awaited<ReturnType<typeof readCo
   if (!conflicted.trim() && !merged.trim()) {
     return { diff: `# the same change, but lines next to it changed on the new base (${oldOnNew.files.join(", ")}): the old version's diff no longer applies to it, Lando would fail to apply what Phabricator has\n`, method: "context-changed" };
   }
-  return { diff: `# ${oldOnNew.files.join(", ")} conflicted with the new base: the old version against the new one, ignoring whitespace; a line starting with ~ changed only with the base\n${conflicted}${merged}`, method: "conflicts-resolved" };
+  // The base's commits that changed those files: where its lines changed under it (a call it edits given an argument).
+  const by = (await git(cwd, ["log", "--no-merges", "--format=%h %s", `${oldC.parents[0]}..${newC.parents[0]}`, "--", ...oldOnNew.files])).trim().split("\n").filter(Boolean);
+  const changedBy = by.length ? ` by ${by.slice(0, 3).join("; ")}${by.length > 3 ? ` and ${by.length - 3} more` : ""}` : "";
+  return { diff: `# ${oldOnNew.files.join(", ")} conflicted with the new base, changed there${changedBy}: the old version against the new one, ignoring whitespace; a line starting with ~ changed only with the base, and a line the patch changes that the base changed too shows both changes\n${conflicted}${merged}`, method: "conflicts-resolved" };
 }
