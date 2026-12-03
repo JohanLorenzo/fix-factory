@@ -586,6 +586,7 @@ class Planner {
     this.askedTests();
     this.askedItems();
     this.reportedFailures();
+    this.depsDropped();
     this.recordFailing();
     // Your messages to authors whose worktree is being restored, and your restarts of them.
     for (const q of this.s.queuedAuthors ?? []) {
@@ -1717,6 +1718,27 @@ class Planner {
     if (changed && !submitted && at(this.s.step) > at("investigate and fix")) this.setStep("investigate and fix");
   }
 
+
+  // A patch needing another (a hard dependency) whose item closed without it landing (left as-is: fixed elsewhere,
+  // say), its commit dropped: what its fix took from that one is gone. Its author is told, once, and makes it stand
+  // alone (its next report's landsAfter drops the dependency) or says why it doesn't need it.
+  private depsDropped(): void {
+    for (const p of Object.values(this.s.patches)) {
+      const item = p.item === undefined ? undefined : this.s.items[p.item];
+      if (!item || TERMINAL.includes(item.state) || droppedPatch(this.s, p)) continue;
+      for (const d of p.deps.filter((x) => x.kind === "hard")) {
+        const needed = this.s.patches[d.needs];
+        const of = needed?.item === undefined ? undefined : this.s.items[needed.item];
+        if (!needed || !of || of.id === item.id || !TERMINAL.includes(of.state) || of.state === "landed" || this.s.landedAt[needed.id]) continue;
+        this.resumeAuthor(
+          item.id,
+          `author:${item.id}${this.itemEpoch(item.id)}:dep-dropped:${needed.id}`,
+          "dep",
+          `Your fix needs ${needed.title.replace(/,\s*r[=?].*$/, "")} (${needed.sha.slice(0, 12)}): ${d.reason}\nThat commit left the stack: its item is ${of.state}${of.detail ? ` (${of.detail})` : ""}. What your fix took from it is gone. Make your fix stand without it, bringing what it needs from it into your own commits (and dropping it from landsAfter), or say why it doesn't need it anymore. Then end with the JSON report again.`,
+        );
+      }
+    }
+  }
 
   // Tests you asked to fix once the request was done reopen it: on to landing when it has patches on Phabricator (the
   // new ones go on top of its stack), otherwise back to fixing.

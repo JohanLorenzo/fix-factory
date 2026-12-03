@@ -3054,6 +3054,18 @@ describe("6. verify on try", () => {
     return { sc, push, settle };
   }
 
+  it("a patch whose hard dependency's item closed without landing has its author told, once: what it took from it is gone", () => {
+    const sc = stacked();
+    sc.add({ type: "dep", request: ID, dep: { patch: "p-test-b", needs: "p-test-a", kind: "hard", reason: "its head.js wait fixes this race", source: "agent", reported: "abc" } });
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "already fixed on central" });
+    const started = sc.settle();
+    const key = started.find((k) => k.startsWith("author:i-test-b:dep-dropped:p-test-a"));
+    assert.ok(key, "its author is resumed");
+    assert.match(sc.plan(key!).agent?.message ?? "", /its head\.js wait fixes this race\nThat commit left the stack: its item is left as-is \(already fixed on central\)\. What your fix took from it is gone/);
+    sc.complete(key!, { report: fixed([sha("b2")]) });
+    assert.ok(!sc.settle().some((k) => k.includes("dep-dropped")), "once");
+  });
+
   it("a build a patch broke goes to its author even when it changed its commits since the push: those may not touch it", () => {
     const sc = stacked();
     const planKey = sc.view().jobs.find((j) => j.purpose.what === "plan-pushes")!.purpose.key;
