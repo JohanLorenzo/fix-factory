@@ -848,6 +848,19 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
         done(false, `the investigation of ${itemName(c.item)} can only be restarted after a first one`);
         break;
       }
+      // Its author running (a first run that just got its build slot, say): told this, rather than a second session in
+      // its worktree, whose report would replace the other's.
+      const running = authorJobsOf(view!, c.item).find((j) => j.end === undefined);
+      if (running) {
+        if (!running.sessionId) {
+          done(false, `the author of ${itemName(c.item)} is starting: send it again once it runs`);
+          break;
+        }
+        ev({ type: "agent-message", item: c.item, job: running.job, session: running.sessionId, msg: c.id, text: c.prompt });
+        effects.push({ type: "inbox", session: running.sessionId, message: { id: c.id, text: c.prompt, t: c.t } });
+        done(true, `its author is running: told it this instead of starting another${c.reason ? `; ${c.reason}` : ""}`);
+        break;
+      }
       const key = `author:${c.item}${itemEpochOf(view, c.item)}:start:${c.id}`;
       ev({ type: "author-told", item: c.item, text: c.prompt, key });
       // A fresh start answers the ⚑s its failed or stopped runs raised.

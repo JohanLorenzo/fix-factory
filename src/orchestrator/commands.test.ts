@@ -607,6 +607,17 @@ describe("commands", () => {
     assert.equal(executed(sc).at(-1)?.ok, false, "an item without an earlier run can't be started again");
   });
 
+  it("start-agent on an item whose author is running tells that run instead of starting a second session in its worktree", () => {
+    const sc = withPatch();
+    sc.add({ type: "job-started", request: ID, job: "j-run", item: "i-a", kind: "agent", name: "investigate-and-fix", pid: 1, pidStartTime: 1, cmd: ["claude"], cwd: "/wt/a", codeVersion: "t", sessionId: "s-run", purpose: { key: "author:i-a:initial-2", what: "author", item: "i-a", reason: "initial" } } as never);
+    const c = cmd({ cmd: "start-agent", item: "i-a", prompt: "Only add the Android skip-if.", reason: "r" });
+    run(sc, c);
+    assert.equal(sc.view().byKey.get(`author:i-a:start:${c.id}`), undefined, "no second session");
+    const told = sc.events.find((e) => e.type === "agent-message" && e.msg === c.id);
+    assert.deepEqual(told && told.type === "agent-message" && [told.job, told.text], ["j-run", "Only add the Android skip-if."]);
+    assert.match(executed(sc).at(-1)?.detail ?? "", /^its author is running: told it this instead of starting another/);
+  });
+
   it("command-executed names its cmd, so the page can say what was refused", () => {
     const sc = withPatch();
     run(sc, cmd({ cmd: "start-agent", item: "i-nope", prompt: "x", reason: "r" }));
