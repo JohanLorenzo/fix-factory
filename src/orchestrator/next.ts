@@ -244,6 +244,8 @@ const at = (step: RequestStep) => REQUEST_STEPS.indexOf(step);
 // A push of their own for DEBUG commits (debugPushes): planned as plan:debug:<h>, its pushes debug-<h>-<n>.
 export const DEBUG_PLAN = /^plan:debug:[0-9a-f]+$/;
 const DEBUG_PUSH = /^debug-([0-9a-f]+)-/;
+// Why the factory withdraws a stack's pushes waiting for your approval while one of its items is being fixed again.
+const HELD_STACK = "not needed anymore: the stack takes new fixes first";
 type ReproGroup = { item: ItemView; commits: string[]; since: number; verification?: string };
 
 export function debugPlanPushes(s: RequestState, planKey: string): PushView[] {
@@ -3305,65 +3307,72 @@ class Planner {
     const since = this.sinceLastPush(info, ask);
     if (since === null && !this.view.byKey.has(planKey)) return undefined;
     const asks = ask ? [] : this.openAsks(info);
-    const planned = this.planPushes(planKey, {
-      goal: `verify the fixes of the ${info.folder ? `${info.folder} ` : ""}stack: every failure below should be gone, with no new one; run too what a patch's author says its verification needs (\`itsAuthorSays\`: jobs beyond its test's configs, a build)${ask ? `. The user asked for this push: “${ask.text}”` : asks.length ? `. The user asked for a push of the stack before it was verified, and this one answers it: “${asks.join("\n")}”` : ""}`,
-      failuresFile,
-      initialPushFile: initialFile,
-      branch,
-      worktree: info.wt,
-      base: stack.base ?? this.config.baseRef,
-      since: since && since !== null
-        ? ` The stack was pushed before (${since.rev}: ${since.summary}). What changed since, each changed patch with its interdiff and what its author said it fixes, and that push's failures, are in ${since.file}. Return \`regressions\`: each failure of that push the stack caused (not pre-existing, not infra), in one line, with the patch that broke it (\`causedBy\`), its \`status\`, and how: for "fixed", the patch whose change since then fixes it (\`fixedBy\`, its id), judged from its interdiff, not only its author's word; "patch removed" when the patch that caused it left the stack; "pre-existing" only when central shows the same failure. A regression nothing fixes isn't worth a push: plan none for it, and say so in its \`how\`.`
-        : "",
-    }, {
-      cwd: info.wt,
-      purpose: { stack: info.id },
-      files: [
-        {
-          path: failuresFile,
-          content:
-            JSON.stringify(
-              [
-                ...info.patches.map((p) => {
-                  const said = this.s.items[p.item].investigation?.verification;
-                  return { patch: p.id, title: this.s.patches[p.id].title, ...(said ? { itsAuthorSays: said } : {}), ...this.s.items[p.item].group };
-                }),
-                // Not fixed yet: DEBUG commits on top of the stack log (and widen) these failures, to reproduce them.
-                ...this.debugGroups()
-                  .filter((g) => g.item.id !== ANNOTATIONS_ITEM)
-                  .map((g) => ({ debugCommits: g.commits, toReproduce: true, ...g.item.group })),
-              ],
-              null,
-              2,
-            ) + "\n",
-        },
-        {
-          path: initialFile,
-          content:
-            JSON.stringify(
-              [
-                ...this.signalPushes().map((id) => {
-                  const push = this.s.pushes[id];
-                  const table = this.view.byKey.get(`try-table:${id}:final`)?.find(succeeded);
-                  return { push: id, purpose: push.purpose, command: push.command, rev: push.rev, result: push.result, summary: push.summary, resultsTable: table ? outPath(this.config, table.job) : undefined };
-                }),
-                // This stack's pushes already made (those of stacks merged into it too): their local commits tell whether
-                // they tested the same changes.
-                ...this.madePushes(info.id)
-                  .map((id) => this.s.pushes[id])
-                  .map((p) => {
-                    const dry = this.view.byKey.get(`dry-run:${p.id}`)!.find(succeeded)!;
-                    return { push: p.id, earlierVerificationOfThisStack: true, commits: this.out<DryRunResult>(dry).commits, purpose: p.purpose, command: p.command, rev: p.rev, result: p.result ?? "running", summary: p.summary };
+    // A plan whose every push the factory withdrew while the stack waited for an item's fix is planned again once the
+    // stack is back, under new ids: its fix may have changed nothing (the same code, the same plan), and a withdrawn
+    // push isn't asked again.
+    let planned: ReturnType<Planner["planPushes"]>;
+    for (let again = 0; ; again++) {
+      planned = this.planPushes(again ? `${planKey}:again${again}` : planKey, {
+        goal: `verify the fixes of the ${info.folder ? `${info.folder} ` : ""}stack: every failure below should be gone, with no new one; run too what a patch's author says its verification needs (\`itsAuthorSays\`: jobs beyond its test's configs, a build)${ask ? `. The user asked for this push: “${ask.text}”` : asks.length ? `. The user asked for a push of the stack before it was verified, and this one answers it: “${asks.join("\n")}”` : ""}`,
+        failuresFile,
+        initialPushFile: initialFile,
+        branch,
+        worktree: info.wt,
+        base: stack.base ?? this.config.baseRef,
+        since: since && since !== null
+          ? ` The stack was pushed before (${since.rev}: ${since.summary}). What changed since, each changed patch with its interdiff and what its author said it fixes, and that push's failures, are in ${since.file}. Return \`regressions\`: each failure of that push the stack caused (not pre-existing, not infra), in one line, with the patch that broke it (\`causedBy\`), its \`status\`, and how: for "fixed", the patch whose change since then fixes it (\`fixedBy\`, its id), judged from its interdiff, not only its author's word; "patch removed" when the patch that caused it left the stack; "pre-existing" only when central shows the same failure. A regression nothing fixes isn't worth a push: plan none for it, and say so in its \`how\`.`
+          : "",
+      }, {
+        cwd: info.wt,
+        purpose: { stack: info.id },
+        files: [
+          {
+            path: failuresFile,
+            content:
+              JSON.stringify(
+                [
+                  ...info.patches.map((p) => {
+                    const said = this.s.items[p.item].investigation?.verification;
+                    return { patch: p.id, title: this.s.patches[p.id].title, ...(said ? { itsAuthorSays: said } : {}), ...this.s.items[p.item].group };
                   }),
-                ...this.answeredByUser((p) => this.view.byKey.get(`dry-run:${p.id}`)?.[0].purpose.stack === info.id),
-              ],
-              null,
-              2,
-            ) + "\n",
-        },
-        ...(since ? [{ path: since.file, content: JSON.stringify(since.content, null, 2) + "\n" }] : []),
-      ],
-    }, (i) => `${this.verifyPrefix(info, ask)}-${i + 1}`, info.wt, info.id, since?.push);
+                  // Not fixed yet: DEBUG commits on top of the stack log (and widen) these failures, to reproduce them.
+                  ...this.debugGroups()
+                    .filter((g) => g.item.id !== ANNOTATIONS_ITEM)
+                    .map((g) => ({ debugCommits: g.commits, toReproduce: true, ...g.item.group })),
+                ],
+                null,
+                2,
+              ) + "\n",
+          },
+          {
+            path: initialFile,
+            content:
+              JSON.stringify(
+                [
+                  ...this.signalPushes().map((id) => {
+                    const push = this.s.pushes[id];
+                    const table = this.view.byKey.get(`try-table:${id}:final`)?.find(succeeded);
+                    return { push: id, purpose: push.purpose, command: push.command, rev: push.rev, result: push.result, summary: push.summary, resultsTable: table ? outPath(this.config, table.job) : undefined };
+                  }),
+                  // This stack's pushes already made (those of stacks merged into it too): their local commits tell whether
+                  // they tested the same changes.
+                  ...this.madePushes(info.id)
+                    .map((id) => this.s.pushes[id])
+                    .map((p) => {
+                      const dry = this.view.byKey.get(`dry-run:${p.id}`)!.find(succeeded)!;
+                      return { push: p.id, earlierVerificationOfThisStack: true, commits: this.out<DryRunResult>(dry).commits, purpose: p.purpose, command: p.command, rev: p.rev, result: p.result ?? "running", summary: p.summary };
+                    }),
+                  ...this.answeredByUser((p) => this.view.byKey.get(`dry-run:${p.id}`)?.[0].purpose.stack === info.id),
+                ],
+                null,
+                2,
+              ) + "\n",
+          },
+          ...(since ? [{ path: since.file, content: JSON.stringify(since.content, null, 2) + "\n" }] : []),
+        ],
+      }, (i) => `${this.verifyPrefix(info, ask)}${again ? `-a${again}` : ""}-${i + 1}`, info.wt, info.id, since?.push);
+      if (!planned?.ids.length || !planned.ids.every((id) => this.s.pushes[id]?.declined === HELD_STACK)) break;
+    }
     return planned && { ids: planned.ids, made: planned.made };
   }
 
@@ -3806,7 +3815,7 @@ class Planner {
     for (const st of this.liveStacks().filter((x) => !this.stackInfos.has(x.id))) {
       for (const push of Object.values(this.s.pushes)) {
         if (this.view.byKey.get(`dry-run:${push.id}`)?.[0].purpose.stack === st.id && this.s.needsUser.some((n) => n.key === `approve-push:${push.id}`)) {
-          this.event(this.ev("try-declined", { push: push.id, text: "not needed anymore: the stack takes new fixes first", by: "factory" }));
+          this.event(this.ev("try-declined", { push: push.id, text: HELD_STACK, by: "factory" }));
         }
       }
     }
