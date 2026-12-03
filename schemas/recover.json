@@ -509,6 +509,30 @@
               "reason"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "open-request"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "description": "The request, standing on its own as if the user had typed it in the factory’s box: what to do, its evidence, and the request it comes from."
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cmd",
+              "text",
+              "reason"
+            ],
+            "additionalProperties": false
           }
         ]
       }

@@ -358,6 +358,14 @@ describe("commands", () => {
     assert.deepEqual(sc.state().askedItems?.at(-1) && [sc.state().askedItems!.at(-1)!.title, sc.state().askedItems!.at(-1)!.task], ["Fix the kill", "Kill the right process."]);
   });
 
+  it("open-request makes a request of its text, as the factory's box does, and notes it here", () => {
+    const sc = withPatch();
+    const made = commandEffects(cmd({ cmd: "open-request", text: "Audit the netwerk run-sequentially annotations.", reason: "the user wants it apart" }), { config, state: sc.state(), view: sc.view(), exists: () => false, fingerprint: () => undefined, report: () => undefined, plan: () => undefined });
+    const created = made.find((e) => e.type === "event" && e.event.type === "request-created");
+    assert.ok(created?.type === "event" && created.event.type === "request-created" && created.event.kind === "unrouted" && created.event.request !== ID && created.event.text === "Audit the netwerk run-sequentially annotations.");
+    assert.ok(made.some((e) => e.type === "event" && e.event.request === ID && e.event.type === "note" && e.event.text.includes(created.event.request)));
+  });
+
   it("tell-factory starts the recover agent, whose plan comes to you; a reply resumes it", () => {
     const sc = withPatch();
     const c = cmd({ cmd: "tell-factory", text: "Lando was down, re-push" });

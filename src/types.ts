@@ -324,7 +324,8 @@ export type PlannedCommand =
   | { cmd: "move-groups"; to: RequestId; groups: { item: ItemId; why: string }[]; reason: string } // to another request of the same split, with their history
   | { cmd: "fix-tests"; tests: string[]; reason: string }
   | { cmd: "add-item"; title: string; task: string; tests?: string[]; findings?: string[]; reason: string } // a work item that isn't a test failure: task, what its author does
-  | { cmd: "verify-stack"; reason: string }; // a try push of the stack as it stands, without going back a step // a group for each, from the try pushes' failures, even ones already on central // new requests taking these groups, with their history; this one archived // you take them over in a session of your own: the factory writes its prompt
+  | { cmd: "verify-stack"; reason: string }
+  | { cmd: "open-request"; text: string; reason: string }; // a request of its own, made of that text as if typed in the factory's box // a try push of the stack as it stands, without going back a step // a group for each, from the try pushes' failures, even ones already on central // new requests taking these groups, with their history; this one archived // you take them over in a session of your own: the factory writes its prompt
 
 // ---------------------------------------------------------------------------
 // Agent reports: the structured_output of each prompt. The JSON schemas in

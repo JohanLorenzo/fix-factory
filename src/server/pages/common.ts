@@ -343,6 +343,7 @@ export const COMMAND_LABELS: Record<Command["cmd"], string> = {
   "move-groups": "move of work items to another request",
   "fix-tests": "tests to fix too",
   "add-item": "new work item",
+  "open-request": "new request",
   "plan-findings": "request made of its findings",
   "fix-finding": "work item made of a finding",
   "drop-finding": "finding dropped",

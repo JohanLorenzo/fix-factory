@@ -513,6 +513,14 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true, c.reason);
       break;
     }
+    case "open-request": {
+      // As if typed in the factory's box: route-request makes it a request of its own.
+      const request = newRequestId(c, ctx.exists);
+      effects.push({ type: "event", event: { type: "request-created", request, kind: "unrouted", text: c.text, command: c.id } });
+      ev({ type: "note", text: `Asked for a new request, ${request}: ${c.reason}` });
+      done(true, request);
+      break;
+    }
     case "fix-finding": {
       // On topic after all (a plan request's, say): a work item here, its task what its finder wrote.
       const f = findingsOf(s).find((x) => x.key === c.key);
@@ -1024,7 +1032,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
   return effects;
 }
 
-const PLANNED = new Set<string>(["retry-job", "cancel-job", "resume-agent", "start-agent", "set-state", "redo-step", "edit-config", "shell", "hand-off", "split-request", "split-off", "move-groups", "fix-tests", "verify-stack", "add-item"] satisfies PlannedCommand["cmd"][]);
+const PLANNED = new Set<string>(["retry-job", "cancel-job", "resume-agent", "start-agent", "set-state", "redo-step", "edit-config", "shell", "hand-off", "split-request", "split-off", "move-groups", "fix-tests", "verify-stack", "add-item", "open-request"] satisfies PlannedCommand["cmd"][]);
 
 export const STOPPED = "stopped by you";
 

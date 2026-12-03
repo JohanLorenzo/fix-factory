@@ -488,6 +488,8 @@ function plannedText(c: PlannedCommand, r: RequestState): string {
       return `fix these failures too, though already on central: ${c.tests.map((t) => t.split("/").pop()).join(", ")}`;
     case "add-item":
       return `add the work item “${c.title}”${c.tests?.length ? `, for ${c.tests.map((t) => t.split("/").pop()).join(", ")}` : ""}`;
+    case "open-request":
+      return `make a new request of: “${c.text}”`;
     case "verify-stack":
       return "push the stack to try as it stands, for your approval, without going back a step";
     case "move-groups":
