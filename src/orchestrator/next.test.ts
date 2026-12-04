@@ -7651,6 +7651,8 @@ describe("a plan request", () => {
     assert.equal(author.name, "investigate-and-fix");
     assert.match(String(author.agent?.vars?.test), /^the work item “xpcshell: the Android kill timer/);
     assert.match(String(author.agent?.vars?.failureSummary), /isn't a test failure[\s\S]*What to do: remotexpcshelltests\.py starts/);
+    // Asked for by the user: this request's, whatever its text says of its scope.
+    assert.match(String(author.agent?.vars?.failureSummary), /The user asked for this work item in this request: it is this request's to fix/);
     // What its author found outside its scope is the request's, its latest report's replacing an earlier one's.
     sc.complete(`author:${id}:initial`, { report: { state: "left as-is", summary: "s", cause: "c", verification: "v", commits: [], landsAfter: [], feedback: [], findings: [{ title: "mozdevice's pidof misses renamed processes", text: "In task abc." }] } });
     assert.deepEqual(sc.state().findings?.[id]?.list.map((f) => f.title), ["mozdevice's pidof misses renamed processes"]);

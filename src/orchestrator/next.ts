@@ -389,14 +389,18 @@ function changedWhy(summary: string | undefined): string {
 }
 
 // What an item's author fixes, its prompt's {test} and {failureSummary}: its test's failure, or, for an item that isn't
-// one (add-item), the problem its task describes.
+// one (add-item), the problem its task describes. Such an item is one the user asked for in this request (an
+// agent's finding they clicked Fix it on, an item they added or accepted from a plan): theirs to fix here, even where
+// its text says it's outside the request or another request's to fix.
 export function authorAssignment(group: FailureGroup, summary: string): { test: string; failureSummary: string } {
   const tests = group.tests;
   if (group.task !== undefined) {
     const named = tests.length ? ` Tests that fail because of it: ${tests.join(", ")}.` : "";
+    const asked =
+      " The user asked for this work item in this request: it is this request's to fix, whatever the request's text and constraints cover, even where what to do says it's outside this request or another request's to fix. Another request's patch that landed is in central: fix it here, as a follow-up on top of it; one not landed yet is a dependency of yours, not a reason to leave it.";
     return {
       test: `the work item “${group.message}”`,
-      failureSummary: `it isn't a test failure: the guide's "failure" is the problem it describes, its reproduction a run that shows that problem, and its fix what it asks for. What to do: ${group.task}${named}${summary ? ` ${summary}` : ""}`,
+      failureSummary: `it isn't a test failure: the guide's "failure" is the problem it describes, its reproduction a run that shows that problem, and its fix what it asks for. What to do: ${group.task}${named}${asked}${summary ? ` ${summary}` : ""}`,
     };
   }
   return { test: tests.length > 1 ? `${tests[0]} (and ${tests.length - 1} other tests)` : tests[0], failureSummary: summary };
