@@ -2319,6 +2319,17 @@ class Planner {
     );
     if (!imp) return;
     const patches = commits.map((sha, i) => ({ id: patchAt(this.s, item.id, author.job, i), sha }));
+    // A DEBUG commit never lands: among a fix's commits, it would be linted, reviewed and submitted like one of them.
+    const debug = item.id === ANNOTATIONS_ITEM ? [] : patches.filter((p) => /^(?:Bug \S+ - )?DEBUG\b/.test(this.s.patches[p.id]?.title ?? ""));
+    if (debug.length && author.purpose.reason !== "debug-commit") {
+      this.resumeAuthor(
+        item.id,
+        `author:${item.id}${e}:debug-commit:${author.job}`,
+        "debug-commit",
+        `${debug.map((p) => p.sha.slice(0, 12)).join(", ")} ${debug.length === 1 ? "is a DEBUG commit" : "are DEBUG commits"}: it never lands, so it isn't one of your fix's \`commits\`. Leave it out of them (it can stay on top of your fix in your branch). To have it run on try again, report "needs a try repro" with it. Change nothing else, then end with the JSON report again.`,
+      );
+      return;
+    }
     // Only annotation patches go under the meta bug: any other needs a bug of its own, an open one or a draft.
     const bugless = patches.filter((p) => this.s.patches[p.id] && lacksBug(this.s.patches[p.id]));
     if (bugless.length && item.id !== ANNOTATIONS_ITEM && author.purpose.reason !== "bug") {

@@ -1237,6 +1237,19 @@ describe("4. investigate and fix", () => {
     }
   });
 
+  it("a DEBUG commit among a fix's commits goes back to its author, before its bug or its lint", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1")], { bugDraft }) });
+    sc.settle();
+    const job = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+    sc.complete(`import:${job}`, { output: imported(sha("1"), "Bug XXXXXXX - DEBUG - Log test_a, r=smaug.", ["a/test_a.js"]) });
+    const resumed = `author:i-test-a:debug-commit:${job}`;
+    assert.deepEqual(sc.settle(), [resumed]);
+    assert.match(sc.plan(resumed).agent?.message ?? "", /is a DEBUG commit: it never lands/);
+    assert.ok(![...sc.view().byKey.keys()].some((k) => k.startsWith("msg:") || k.startsWith("lint:")));
+  });
+
   it("a fix without a bug or a draft goes back to its author once, before anything else; with a draft it goes on", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");
