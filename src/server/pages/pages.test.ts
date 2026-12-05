@@ -869,6 +869,29 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(h, /<div class="action" data-key="approve:focus:1234"><span class="flag">Review and approve each patch in stack-viewer<\/span><a class="btn small primary" href="\/requests\/r-20261007-focus\/stacks\/focus\/review"/);
   });
 
+  it("an approved patch not on Phabricator yet offers moz-phab --single in its ⋯ menu, unless it needs a patch under it that isn't there either", () => {
+    const r = approvedAll(get("r-20261007-focus"));
+    const menu = () => /<details class="menu">[^]*?<\/details>/.exec(rowOf(renderRequest(r, ctx, true).value, "patch-p-focus"))?.[0] ?? "";
+    assert.match(menu(), /moz-phab submit --single p-focus00000<\/textarea><button type="button" class="btn small primary" data-mozphab="[^"]*" title="Runs it here[^"]*">moz-phab --single<\/button>/);
+    // Needing a patch under it, not sent: disabled, saying which.
+    const stack = Object.values(r.stacks).find((s) => s.order.includes("p-focus"))!;
+    const item = r.patches["p-focus"].item!;
+    r.items["i-under"] = { ...structuredClone(r.items[item]), id: "i-under" };
+    r.patches["p-under"] = { ...structuredClone(r.patches["p-focus"]), id: "p-under", item: "i-under", sha: "u".repeat(40), title: "Bug 1 - Under it, r=x" };
+    stack.order.unshift("p-under");
+    r.patches["p-focus"].deps = [{ patch: "p-focus", needs: "p-under", kind: "hard", reason: "conflicts", source: "textual" }];
+    assert.match(menu(), /moz-phab submit --single p-focus00000<\/textarea><button[^>]* disabled title="Doesn&#39;t apply on central without “Bug 1 - Under it, r=x”, not on Phabricator yet: send it first">moz-phab --single<\/button>/);
+    // Once that one is on Phabricator, it goes.
+    r.patches["p-under"].revision = 7;
+    assert.match(menu(), /title="Runs it here[^"]*">moz-phab --single<\/button>/);
+    // Not approved, or already on Phabricator: not offered.
+    delete r.patches["p-focus"].approved;
+    assert.doesNotMatch(menu(), /--single/);
+    r.patches["p-focus"].approved = { sha: r.patches["p-focus"].sha, fingerprint: "fp", t: r.createdAt };
+    r.patches["p-focus"].revision = 8;
+    assert.doesNotMatch(menu(), /--single/);
+  });
+
   it("8. submit: the summary line tells try from the pushes made, not a declined one", () => {
     const r = structuredClone(get("r-20261007-focus"));
     r.pushes.x = { id: "x", purpose: "p", command: [], declined: "no" };

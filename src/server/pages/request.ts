@@ -7,7 +7,7 @@ import type { BugDraft, ItemId, ItemView, PatchId, JobView, NeedsUser, PatchView
 import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { isAnswered } from "../../state/landing.ts";
 import { escapeHtml, html, join, raw, type Html } from "../html.ts";
-import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, fixFindingButton, dropFindingButton, fileFindingButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, summaryId, untakenFix } from "./actions.ts";
+import { actionsSummary, flagCopy, flagPlaceOf, renderAction, recoveryAnswers, pollPhabButton, pushDebugButton, terminalButton, verifyStackButton, verifyStackBox, redoAnnotationsButton, approvePushControls, bugBox, continueBox, copyButton, handBackButton, flagControls, flagItemOf, planFindingsButton, fixFindingButton, dropFindingButton, fileFindingButton, flagText, plannedLabel, recoveryPlanFor, hasAuthorSession, stackViewerLink, submitControls, singleSubmitEntry, summaryId, untakenFix } from "./actions.ts";
 import { answerTo } from "../review-annotations.ts";
 import { SETTLED, SUBMIT_HOLD_MS, TERMINAL } from "../../orchestrator/next.ts";
 import { outOfLatestFix } from "../../state/patch-ids.ts";
@@ -1320,9 +1320,10 @@ function hoverInfo(r: RequestState, p: PatchView, item: ItemView | undefined, ct
   return parts.length ? html`<span class="onhover">${parts}</span>` : null;
 }
 
-// What's rarely needed on a patch's row, in a ⋯ menu: checking Phabricator now, dropping its group.
+// What's rarely needed on a patch's row, in a ⋯ menu: submitting it alone, checking Phabricator now, dropping its group.
 function rowMenu(r: RequestState, p: PatchView | undefined, item: ItemView | undefined, ctx: RenderContext): Html | null {
   const items = [
+    p ? singleSubmitEntry(r, p, ctx) : null,
     p?.revision !== undefined && r.step !== "done" ? pollPhabButton(r.id, requestUrl(r.id)) : null,
     item ? debugPushEntry(r, item) : null,
     item ? terminalButton(r, item.id, ctx) : null,

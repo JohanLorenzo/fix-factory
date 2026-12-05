@@ -1,5 +1,5 @@
 import type { BugDraft, JobView, NeedsUser, PatchView, PlannedCommand, PushView, RefusedCommand, RequestState, StackView } from "../../types.ts";
-import { unapproved } from "../../state/approval.ts";
+import { reviewStatus, unapproved } from "../../state/approval.ts";
 import { md } from "./md.ts";
 import type { FindingEntry } from "../../state/issue-findings.ts";
 import { jobUrl, machProfileLinks } from "./activity.ts";
@@ -457,6 +457,33 @@ function mozPhabButton(r: RequestState, stack: StackView, disabled: string | und
   const request = r.id;
   const id = `mozphab-${request}-${stack.id}${single ? `-${single.slice(0, 12)}` : ""}`;
   return mozPhabControl(id, single ? "moz-phab --single" : "moz-phab submit", mozPhabCommand(r, stack, ctx.mozPhab, single), { request, stack: stack.id, ...(single ? { single } : {}) }, disabled);
+}
+
+// In an approved patch's ⋯ menu, before it's on Phabricator: moz-phab submit --single, to send that one ahead of the
+// rest of its stack (an urgent fix). Not while it needs patches under it that aren't on Phabricator yet (its hard
+// deps, as the stack's deps job found them on its base, and theirs): alone, it doesn't apply on central.
+export function singleSubmitEntry(r: RequestState, p: PatchView, ctx: RenderContext): Html | null {
+  const stack = stackOfPatch(r, p.id);
+  if (!stack || p.revision !== undefined || isLanded(r, p) || reviewStatus(p, ctx.fingerprint) !== "approved") return null;
+  if (/^(WIP|DEBUG)\b/i.test(p.title) || /DO NOT LAND/i.test(p.title)) return null;
+  const needs = unsentDeps(r, p, stack);
+  const why = needs.length ? `Doesn't apply on central without ${needs.map((d) => `“${d.title}”`).join(", ")}, not on Phabricator yet: send ${needs.length === 1 ? "it" : "them"} first` : undefined;
+  return html`<span>${mozPhabButton(r, stack, why, ctx, p.sha)}${why ? html` <span class="sub">${why}</span>` : null}</span>`;
+}
+
+// The patches of its stack a patch needs (hard deps, theirs too) that are neither landed nor on Phabricator.
+function unsentDeps(r: RequestState, p: PatchView, stack: StackView): PatchView[] {
+  const seen = new Set<string>();
+  const visit = (q: PatchView) => {
+    for (const d of q.deps) {
+      const n = r.patches[d.needs];
+      if (d.kind !== "hard" || !n || !stack.order.includes(n.id) || seen.has(n.id) || isLanded(r, n)) continue;
+      seen.add(n.id);
+      visit(n);
+    }
+  };
+  visit(p);
+  return stack.order.filter((id) => seen.has(id)).map((id) => r.patches[id]).filter((n) => n.revision === undefined);
 }
 
 // A planned command in plain words.
