@@ -181,6 +181,12 @@ describe("POST /api/commands", () => {
     );
     assert.equal((await post(body, "application/json", { "X-Send-Key": "nope" })).status, 400);
   });
+
+  it("doesn't gzip what it sends to this machine", async () => {
+    const r = await fetch(`${base}/client.js`, { headers: { "Accept-Encoding": "gzip" } });
+    assert.equal(r.headers.get("content-encoding"), null);
+    assert.equal(r.headers.get("vary"), "Accept-Encoding");
+  });
 });
 
 describe("GET /events", () => {

@@ -5,6 +5,7 @@ import { StringDecoder } from "node:string_decoder";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
+import { gzipSync } from "node:zlib";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { findTranscript, parseStreamJson } from "../agents/run.ts";
 import { toolsBin, viewerCommand } from "../cli/tools.ts";
@@ -937,9 +938,26 @@ function errorMessage(e: unknown): string {
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string | Buffer): void {
-  const buf = typeof body === "string" ? Buffer.from(body, "utf8") : body;
-  res.writeHead(status, { "Content-Type": type, "Content-Length": buf.length, "Cache-Control": "no-store" });
+  let buf = typeof body === "string" ? Buffer.from(body, "utf8") : body;
+  const headers: Record<string, string | number> = { "Content-Type": type, "Cache-Control": "no-store" };
+  if (buf.length > GZIP_FROM_BYTES) {
+    headers.Vary = "Accept-Encoding";
+    if (!fromThisMachine(res.req) && /\bgzip\b/.test(res.req.headers["accept-encoding"] ?? "")) {
+      buf = gzipSync(buf, { level: 5 });
+      headers["Content-Encoding"] = "gzip";
+    }
+  }
+  headers["Content-Length"] = buf.length;
+  res.writeHead(status, headers);
   res.end(res.req.method === "HEAD" ? undefined : buf);
+}
+
+// A page opened from another machine (over tailscale, from a train) comes gzipped: the factory's page is megabytes of
+// HTML, an eighth of that once gzipped. From this machine, zipping it would only cost time.
+const GZIP_FROM_BYTES = 1024;
+function fromThisMachine(req: IncomingMessage): boolean {
+  const a = req.socket.remoteAddress ?? "";
+  return a === "::1" || a.startsWith("127.") || a.startsWith("::ffff:127.");
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
