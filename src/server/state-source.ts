@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, watch } from "node:fs";
 import type { PlanningPass } from "../state/planning-pass.ts";
 import { join } from "node:path";
-import type { CommandInput } from "../state/commands.ts";
+import { pageKeyOf, type CommandInput } from "../state/commands.ts";
 import type { Event, RequestId, RequestState } from "../types.ts";
 
 // What the web server reads. The integrator wires this to src/state/.
@@ -21,6 +21,8 @@ export interface StateSource {
 // which adds id, v and t.
 export interface CommandSink {
   append(command: CommandInput): void;
+  // Whether a page's send with this key was already appended (see pageCommandId).
+  sent(key: string): boolean;
   // The commands sent that the orchestrator hasn't run yet, without their id, v and t.
   pending?(): object[];
 }
@@ -73,6 +75,9 @@ export class MemoryCommandSink implements CommandSink {
   readonly commands: CommandInput[] = [];
   append(command: CommandInput): void {
     this.commands.push(command);
+  }
+  sent(key: string): boolean {
+    return this.commands.some((c) => pageKeyOf(c.id) === key);
   }
 }
 

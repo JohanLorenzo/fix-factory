@@ -207,17 +207,12 @@ const SEND_SCRIPT = `
       return;
     }
     button.disabled = true;
-    fetch("/api/commands", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(cfg.patch
-        ? { cmd: "comment-fix", request: cfg.request, patch: cfg.patch, text: c.comments.map(function (x) { return x.text; }).join("\\n\\n") }
-        : { cmd: "stack-comments", request: cfg.request, stack: cfg.stack, comments: c.comments })
-    }).then(function (r) {
-      return r.json().then(function (body) {
-        if (!r.ok) throw new Error(body.error || r.statusText);
-        button.textContent = "Sent " + c.comments.length + (c.comments.length === 1 ? " commit's comments" : " commits' comments");
-      });
+    button.textContent = "Sending…";
+    ffSend(cfg.patch
+      ? { cmd: "comment-fix", request: cfg.request, patch: cfg.patch, text: c.comments.map(function (x) { return x.text; }).join("\\n\\n") }
+      : { cmd: "stack-comments", request: cfg.request, stack: cfg.stack, comments: c.comments }
+    ).then(function () {
+      button.textContent = "Sent " + c.comments.length + (c.comments.length === 1 ? " commit's comments" : " commits' comments");
     }).catch(function (e) {
       button.disabled = false;
       button.textContent = "Failed: " + e.message;
@@ -257,16 +252,8 @@ const REVIEW_SCRIPT = `
 
   function post(command) {
     command.request = cfg.request;
-    return fetch("/api/commands", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(command)
-    }).then(function (r) {
-      return r.json().then(function (body) {
-        if (!r.ok) throw new Error(body.error || r.statusText);
-        return body;
-      });
-    });
+    // Sent until it gets through (send.js).
+    return ffSend(command);
   }
   // The commit's annotation changed in place: its badge, actions and comments.
   function update(sha, change) {
@@ -448,6 +435,7 @@ export function injectSendButton(
     // A version changed since you approved it: a lighter green than an approved one's stripe, not stack-viewer's yellow.
     (cfg.annotations ? `<style>.sv-status-changed { background: color-mix(in srgb, var(--accent) 40%, var(--bg)); }</style>` : "") +
     `<script type="application/json" id="ff-review-config">${jsonForScript(cfg)}</script>` +
+    `<script src="/send.js"></script>` +
     (cfg.annotations ? `<script src="/bug-watch.js"></script><script>${REVIEW_SCRIPT}</script>` : `<script>${SEND_SCRIPT}</script>`);
   const i = page.lastIndexOf("</body>");
   return i < 0 ? page + snippet : page.slice(0, i) + snippet + page.slice(i);

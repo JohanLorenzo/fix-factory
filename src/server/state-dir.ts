@@ -2,10 +2,10 @@
 // and commands.jsonl appended to.
 import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
-import { appendCommand, loadCursor, readCommands, type CommandInput } from "../state/commands.ts";
+import { appendCommand, commandsPath, loadCursor, pageKeyOf, readCommands, type CommandInput } from "../state/commands.ts";
 import { listRequests, readEventsFrom, tailEvents } from "../state/events.ts";
 import { foldEvents } from "../state/fold.ts";
-import { checkId } from "../state/jsonl.ts";
+import { checkId, readJsonLinesFrom } from "../state/jsonl.ts";
 import { planningPassPath, readPlanningPass, type PlanningPass } from "../state/planning-pass.ts";
 import type { Event, RequestId, RequestState } from "../types.ts";
 import type { CommandSink, StateSource } from "./state-source.ts";
@@ -183,6 +183,19 @@ export class StateDirCommandSink implements CommandSink {
   }
   append(command: CommandInput): void {
     appendCommand(this.stateDir, command);
+  }
+  // The keys in commands.jsonl, read on from where the last call stopped: the file is the record, so a send that
+  // reached the server before it restarted is found too.
+  private keys = new Set<string>();
+  private keysOffset = 0;
+  sent(key: string): boolean {
+    const { lines, offset } = readJsonLinesFrom(commandsPath(this.stateDir), this.keysOffset);
+    for (const l of lines) {
+      const k = pageKeyOf((l.value as { id?: unknown }).id);
+      if (k) this.keys.add(k);
+    }
+    this.keysOffset = offset;
+    return this.keys.has(key);
   }
   pending(): object[] {
     return readCommands(this.stateDir, loadCursor(this.stateDir))

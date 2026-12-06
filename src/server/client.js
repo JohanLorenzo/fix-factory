@@ -526,16 +526,8 @@
     var button = event.submitter || form.querySelector("button");
     if (button && button.dataset.copy) button = null;
     if (button) button.disabled = true;
-    fetch(form.action, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(new FormData(form)),
-    })
-      .then(function (r) {
-        return r.json().then(function (body) {
-          if (!r.ok) throw new Error(body.error || r.statusText);
-        });
-      })
+    // Sent until it gets through (send.js): the button stays disabled meanwhile.
+    ffSend(new URLSearchParams(new FormData(form)))
       .then(function () {
         if (form.dataset.key) filing.delete(form.dataset.key);
         form.querySelectorAll("input[type=text], textarea:not([hidden])").forEach(function (i) {
@@ -663,7 +655,7 @@
     var area = document.getElementById(button.dataset.copy);
     if (!area) return;
     // A moz-phab command's ⧉ tells the factory you copied it, as running it does.
-    if (button.dataset.copyMozphab) postJson("/api/commands", copiedCommand(JSON.parse(button.dataset.copyMozphab)));
+    if (button.dataset.copyMozphab) ffSend(copiedCommand(JSON.parse(button.dataset.copyMozphab)));
     var done = function () {
       // An icon is marked, not relabelled: its box doesn't shift.
       if (!button.classList.contains("icon")) return say(button, "Copied", 1500);
@@ -759,7 +751,7 @@
   var reloading = false;
   function reloadWhenIdle() {
     reloading = true;
-    if (typing()) setTimeout(reloadWhenIdle, 5000);
+    if (typing() || ffSend.pending()) setTimeout(reloadWhenIdle, 5000);
     else location.reload();
   }
 

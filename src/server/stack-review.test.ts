@@ -40,11 +40,12 @@ function loadPage() {
     querySelectorAll: () => [{ contentWindow: frame }],
   };
   window.document = document;
-  const fetch = (_url: string, init: { body: string }) => {
-    sent.push(JSON.parse(init.body));
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
+  // send.js's, which sends it as JSON.
+  const ffSend = (command: unknown) => {
+    sent.push(structuredClone(command));
+    return Promise.resolve({ ok: true });
   };
-  runInNewContext(script, { window, document, fetch, setTimeout: () => 0, JSON, Number, String });
+  runInNewContext(script, { window, document, ffSend, setTimeout: () => 0, JSON, Number, String });
   return { sent, marked, updated, button, filing, fire: (type: string, detail: object) => {
       let prevented = false;
       listeners.get(type)!({ detail, preventDefault: () => (prevented = true) });

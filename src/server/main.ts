@@ -40,7 +40,7 @@ export function main(args: string[]): FactoryServer {
   if (values.fixtures) {
     const state = new FixtureStateSource(resolve(values.fixtures));
     const stopWatching = state.watch();
-    const sink: CommandSink = { append: (c) => process.stdout.write(JSON.stringify(c) + "\n") };
+    const sink: CommandSink = { append: (c) => process.stdout.write(JSON.stringify(c) + "\n"), sent: () => false };
     // interdiffFile paths in the fixtures are relative to the fixture directory.
     config.stateDir = resolve(values.fixtures);
     server = createFactoryServer({ config, state, sink });

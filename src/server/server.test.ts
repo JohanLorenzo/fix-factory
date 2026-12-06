@@ -167,6 +167,20 @@ describe("POST /api/commands", () => {
   it("rejects other content types", async () => {
     assert.equal((await post("x", "text/plain")).status, 415);
   });
+
+  it("appends a page's send once, however many times its answer is lost", async () => {
+    sink.commands.length = 0;
+    const body = JSON.stringify([{ cmd: "tell-factory", text: "a" }, { cmd: "tell-factory", text: "b" }]);
+    for (let i = 0; i < 2; i++) {
+      const r = await post(body, "application/json", { Accept: "application/json", "X-Send-Key": "0123456789abcdef" });
+      assert.deepEqual(await r.json(), { ok: true, appended: 2 });
+    }
+    assert.deepEqual(
+      sink.commands.map((c) => c.id),
+      ["c-20261015-090000-0123456789abcdef", "c-20261015-090000-0123456789abcdef-2"],
+    );
+    assert.equal((await post(body, "application/json", { "X-Send-Key": "nope" })).status, 400);
+  });
 });
 
 describe("GET /events", () => {

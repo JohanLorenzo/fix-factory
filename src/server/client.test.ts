@@ -17,6 +17,7 @@ function loadPage(visibilityState: "visible" | "hidden", fields: Field[] = []) {
   const sent: { url: string; body: unknown; keepalive: unknown }[] = [];
   const selectors: string[] = [];
   let reloads = 0;
+  let unsent = 0;
   const document = {
     visibilityState,
     cookie: "",
@@ -48,6 +49,7 @@ function loadPage(visibilityState: "visible" | "hidden", fields: Field[] = []) {
       sent.push({ url, body: JSON.parse(init.body), keepalive: init.keepalive });
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
     },
+    ffSend: Object.assign(() => Promise.resolve({ ok: true }), { pending: () => unsent }),
     ResizeObserver: class {
       observe() {}
     },
@@ -71,6 +73,9 @@ function loadPage(visibilityState: "visible" | "hidden", fields: Field[] = []) {
     selectors,
     document,
     reloads: () => reloads,
+    setUnsent(n: number) {
+      unsent = n;
+    },
     hello: (id: string) => sse.get("hello")!({ data: JSON.stringify(id) }),
     ping: () => sse.get("ping")!({ data: "" }),
     connections: () => connections,
@@ -176,6 +181,17 @@ describe("reload after a server restart", () => {
     assert.equal(page.reloads(), 0);
     // Sent: the field is emptied but its form wasn't re-rendered.
     field.value = "";
+    mock.timers.tick(5000);
+    assert.equal(page.reloads(), 1);
+  });
+
+  it("waits while something you did hasn't been sent", () => {
+    const page = loadPage("visible");
+    page.setUnsent(1);
+    page.hello("2");
+    mock.timers.tick(5000);
+    assert.equal(page.reloads(), 0);
+    page.setUnsent(0);
     mock.timers.tick(5000);
     assert.equal(page.reloads(), 1);
   });

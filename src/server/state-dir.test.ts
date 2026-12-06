@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { readCommands } from "../state/commands.ts";
+import { pageCommandId, readCommands } from "../state/commands.ts";
 import { appendEvent, eventsPath, type EventInput } from "../state/events.ts";
 import { foldEvents } from "../state/fold.ts";
 import type { Event } from "../types.ts";
@@ -202,6 +202,15 @@ describe("StateDirCommandSink", () => {
     assert.equal(commands[0].cmd, "presence");
     assert.match(commands[0].id, /^c-/);
     assert.match(readFileSync(join(stateDir, "commands.jsonl"), "utf8"), /"visible":true/);
+  });
+
+  it("finds a page's send in commands.jsonl, also one appended before it started", () => {
+    new StateDirCommandSink(stateDir).append({ cmd: "presence", visible: true, id: pageCommandId("2026-10-15T09:00:00.000Z", "00000000000000aa", 1) });
+    const sink = new StateDirCommandSink(stateDir);
+    assert.equal(sink.sent("00000000000000aa"), true);
+    assert.equal(sink.sent("00000000000000bb"), false);
+    sink.append({ cmd: "presence", visible: true, id: pageCommandId("2026-10-15T09:00:00.000Z", "00000000000000bb", 2) });
+    assert.equal(sink.sent("00000000000000bb"), true);
   });
 
   it("lists the commands the orchestrator hasn't run yet, without presence", () => {

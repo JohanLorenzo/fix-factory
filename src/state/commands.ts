@@ -40,6 +40,17 @@ export function newCommandId(t: Iso): string {
   return `c-${t.replace(/[-:.]/g, "").replace("T", "-").slice(0, 15)}-${randomBytes(4).toString("hex")}`;
 }
 
+// A command sent from a page carries the key the page chose for that send (16 hex digits) in its id, so the send,
+// when the page tries it again after losing the answer, is found already done: c-<time>-<key>, then -2, -3… for the
+// other commands of the same send.
+export function pageCommandId(t: Iso, key: string, n: number): string {
+  return newCommandId(t).replace(/[0-9a-f]{8}$/, key) + (n > 1 ? `-${n}` : "");
+}
+
+export function pageKeyOf(id: unknown): string | undefined {
+  return typeof id === "string" ? /^c-\d{8}-\d{6}-([0-9a-f]{16})(?:-\d+)?$/.exec(id)?.[1] : undefined;
+}
+
 export function appendCommand(stateDir: string, command: CommandInput): Command {
   const t = command.t ?? new Date().toISOString();
   const full = { ...command, v: command.v ?? 1, t, id: command.id ?? newCommandId(t) } as Command;

@@ -102,6 +102,9 @@ cache/artifacts/<taskId>/...      # downloaded try logs and profiles; gone a day
   orchestrator (when it executes an approved recovery plan, it appends that plan's commands; when route-request says
   text from the main box is about an existing request, it appends a `tell-factory` for that request). Readers must ignore
   event types and fields they don't know.
+- The pages send commands through `send.js`, which tries a send again until it gets through, with the same key
+  (`X-Send-Key`, 16 hex digits). The server puts it in the ids of the send's commands (`c-<time>-<key>`, then `-2`,
+  `-3`…) and appends nothing when commands.jsonl already has it: a send whose answer was lost isn't appended twice.
 
 ## Where files are
 

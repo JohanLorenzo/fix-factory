@@ -28,7 +28,7 @@ import { AGENT_FILE_CSP, AGENT_FILES, agentFilePath, itemFilePath, renderAgentFi
 import { pushTasks } from "./pages/tasks.ts";
 import type { DryRunResult } from "../cli/try.ts";
 import { dryRunJobs, type TryJob } from "../cli/task-set.ts";
-import type { CommandInput } from "../state/commands.ts";
+import { pageCommandId, type CommandInput } from "../state/commands.ts";
 import type { CommandSink, StateSource } from "./state-source.ts";
 import { runDir, runExit, sendInput, startRun } from "../cli/mozphab.ts";
 import { mozPhabCommand, mozPhabReorgCommand, reorgStack } from "./pages/actions.ts";
@@ -78,6 +78,7 @@ const STATIC: Record<string, { file: string; type: string }> = {
   "/client.js": { file: "client.js", type: "text/javascript; charset=utf-8" },
   "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
   "/bug-watch.js": { file: "bug-watch.js", type: "text/javascript; charset=utf-8" },
+  "/send.js": { file: "send.js", type: "text/javascript; charset=utf-8" },
 };
 
 const MAX_BODY = 1 << 20;
@@ -789,8 +790,15 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       }
       commands.push(v.command);
     }
-    for (const c of commands) {
-      opts.sink.append(c);
+    // A page's send carries a key (send.js): sent again because its answer was lost, it is answered as it was the
+    // first time, without appending it twice.
+    const key = req.headers["x-send-key"];
+    if (key !== undefined && (typeof key !== "string" || !/^[0-9a-f]{16}$/.test(key))) {
+      throw new HttpError(400, "X-Send-Key must be 16 hex digits");
+    }
+    if (key === undefined || !opts.sink.sent(key)) {
+      const t = new Date(now()).toISOString();
+      commands.forEach((c, i) => opts.sink.append(key === undefined ? c : { ...c, t, id: pageCommandId(t, key, i + 1) }));
     }
     if (wantsJson(req)) {
       send(res, 200, "application/json", JSON.stringify({ ok: true, appended: commands.length }));
