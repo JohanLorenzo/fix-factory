@@ -2214,6 +2214,15 @@ describe("findings and work items that aren't test failures", () => {
     assert.match(h, /<summary>Its text in full<\/summary><div class="testplan">[\s\S]*<b>The kill<\/b>/, "all of it, as markdown");
     assert.doesNotMatch(row, /tests\.firefox\.dev/);
   });
+
+  it("links the bug and the tests a work item's title names", () => {
+    const r = structuredClone(get("r-20261015-downloads-stuck"));
+    const id = "i-fetch";
+    r.items[id].group = { message: "browser_dbg-reloading.js intermittent (bug 2097040)", tests: ["devtools/client/debugger/test/mochitest/browser_dbg-reloading.js"], configs: [], task: "Find the race." };
+    const row = rowOf(renderRequest(r, ctx, true).value, `item-${id}`);
+    assert.ok(row.includes('<a href="https://tests.firefox.dev/test.html?test=devtools%2Fclient%2Fdebugger%2Ftest%2Fmochitest%2Fbrowser_dbg-reloading.js" target="_blank" rel="noopener">browser_dbg-reloading.js</a> intermittent ('), row);
+    assert.ok(row.includes('<a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2097040" target="_blank" rel="noopener">bug 2097040</a>)'));
+  });
 });
 
 describe("a request's text", () => {

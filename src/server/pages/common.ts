@@ -572,7 +572,8 @@ export function linkRequestText(text: string): Html {
 // The same, each test linked to its dashboard on tests.firefox.dev (manifests aren't tests).
 export function groupLinks(r: RequestState, i: ItemView): Html {
   const tests = i.group.tests;
-  if (i.group.task !== undefined) return html`${i.group.message}`;
+  // An item that isn't a test failure: its title, with the bugs and the tests it names linked.
+  if (i.group.task !== undefined) return linkify(i.group.message, tests.filter((t) => !/\.(toml|ini)$/.test(t)));
   if (tests.length > 3) {
     return html`${groupLabel(r, i)}`;
   }
