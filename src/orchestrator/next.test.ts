@@ -6338,10 +6338,11 @@ describe("9. changes after submission", () => {
       sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
       sc.settle();
       const plans = sc.view().jobs.filter((j) => j.purpose.key.startsWith("test-plan:p-test-a:"));
-      return plans.filter((j) => !before.includes(j.job)).map((j) => JSON.parse(sc.plan(j.purpose.key).files![1].content).map((x: { thisVersion?: boolean }) => x.thisVersion));
+      return plans.filter((j) => !before.includes(j.job)).map((j) => JSON.parse(sc.plan(j.purpose.key).files![1].content).map((x: { thisVersion?: boolean; commit?: string; current?: string }) => [x.thisVersion, x.commit?.slice(0, 1), x.current?.slice(0, 1)]));
     };
-    assert.deepEqual(thisVersion("verified"), [[true]]);
-    assert.deepEqual(thisVersion("changed"), [[false]]);
+    assert.deepEqual(thisVersion("verified"), [[[true, undefined, undefined]]]);
+    // Another version: the commit it had and this one, for its writer to judge what changed since.
+    assert.deepEqual(thisVersion("changed"), [[[false, "f", "7"]]]);
   });
 
   it("a patch's changed code pushed on its own (its item's push, on today's central) needs no stack push", () => {

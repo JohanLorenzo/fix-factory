@@ -757,6 +757,13 @@ class Planner {
         const jobs = this.view.tryFailures.filter((f) => f.push === push && failed.has(f.jobName));
         return jobs.length ? { ...x, failedJobs: jobs.map((f) => ({ jobName: f.jobName, url: `https://treeherder.mozilla.org/jobs?repo=try&revision=${x.rev}&selectedTaskRun=${f.taskId}.${f.retryId ?? 0}` })) } : x;
       };
+      // A push of an earlier version: the commit it had, and this one, for its writer to see what changed since and judge
+      // whether the push still shows this one works (a reworded message or a nit: it does). Outside the key too.
+      const withEarlier = <T extends (typeof results)[number]>(x: T, commits: string[]) => {
+        if (!("thisVersion" in x) || x.thisVersion !== false) return x;
+        const had = commits.find((c) => shas.some((s) => same(c, s)));
+        return had ? { ...x, commit: had, current: p.sha } : x;
+      };
       // The version changes with the prompt: an earlier version's session isn't resumed.
       const version = `test-plan:${p.id}:${TEST_PLAN_VERSION}:`;
       // passes-v1: plans written before told to confirm a push's runs with fx-tests --test are rewritten in their session;
@@ -775,7 +782,7 @@ class Planner {
       const dir = author?.cwd ?? p.worktree;
       const files = [
         { path: investigationFile, content: JSON.stringify({ tests: item.group.tests, failure: item.group.message, ...inv, ...(alsoFixes.length ? { alsoFixes } : {}) }, null, 2) + "\n" },
-        { path: pushesFile, content: JSON.stringify(results.map((x, i) => withFailedJobs(x, had[i].push.id)), null, 2) + "\n" },
+        { path: pushesFile, content: JSON.stringify(results.map((x, i) => withEarlier(withFailedJobs(x, had[i].push.id), had[i].commits)), null, 2) + "\n" },
       ];
       // New results go to the session that wrote it, which keeps what you asked of it.
       const last = this.view.jobs.findLast((j) => j.purpose.what === "test-plan" && j.purpose.patch === p.id && j.purpose.key.startsWith(version) && j.sessionId && succeeded(j));
