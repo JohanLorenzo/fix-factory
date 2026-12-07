@@ -3808,6 +3808,8 @@ class Planner {
           return undefined;
         }
       } else if (r.state !== "resolved" || !r.commit) {
+        // Not left in progress: the stack's other jobs run in its worktree.
+        if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: t.wt, purpose }))) return undefined;
         this.raise(`failed:${res.job}`, owner ? { action: `Its DEBUG commits don't apply on top of ${t.where}`, detail: r.explanation.slice(0, 500), job: res.job, item: owner.item.id } : { action: this.requestDebugCommits().includes(sha) ? `Its DEBUG commit ${sha.slice(0, 12)} doesn't apply on top of ${t.where}` : `A commit of try push ${tryWith!.slice(0, 12)} doesn't apply on top of ${t.where}`, detail: r.explanation.slice(0, 500), job: res.job });
         return undefined;
       }

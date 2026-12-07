@@ -2100,6 +2100,8 @@ describe("4b. try repro", () => {
     other.settle();
     const job = other.complete(`resolve:root:try-${tb2.split(":")[2]}:${sha("7")}`, { report: { state: "semantic", explanation: "the jobs it adds were redone differently", feedback: [] } });
     other.settle();
+    other.complete(`abort:${job}`, { output: "" });
+    other.settle();
     const n = other.state().needsUser.find((x) => x.key === `failed:${job}`)!;
     assert.deepEqual([n.action, n.item], ["A commit of try push 164da8583219 doesn't apply on top of the stack", undefined]);
   });
@@ -2434,7 +2436,9 @@ describe("4b. try repro", () => {
     assert.deepEqual(failures.filter((f: { toReproduce?: boolean }) => f.toReproduce).map((f: { tests: string[] }) => f.tests), [["a/test_a.js"], ["a/test_c.js"]]);
 
     const { sc: sc2, resolve: resolve2 } = conflicted();
-    sc2.complete(resolve2, { report: { state: "semantic", explanation: "both rewrite the same setup", feedback: [] } });
+    const resolved2 = sc2.complete(resolve2, { report: { state: "semantic", explanation: "both rewrite the same setup", feedback: [] } });
+    assert.deepEqual(sc2.settle(), [`abort:${resolved2}`], "not left in progress in the stack's worktree");
+    sc2.complete(`abort:${resolved2}`, { output: "" });
     assert.deepEqual(sc2.settle(), []);
     const n = sc2.state().needsUser.find((x) => x.key.startsWith("failed:"))!;
     assert.deepEqual([n.action, n.item, n.detail], ["Its DEBUG commits don't apply on top of the stack", "i-test-a", "both rewrite the same setup"]);
