@@ -3131,6 +3131,9 @@ class Planner {
     for (const stack of this.liveStacks()) {
       const info = this.stackInfos.get(stack.id);
       if (at(this.s.step) <= at("verify on try") && !info?.ready) continue;
+      // A dropped patch leaves the stack first (droppedPatches): rebuilt with it, the commit its author folded it into
+      // would lose what it already has.
+      if (stack.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) continue;
       const edits: Record<PatchId, number> = {};
       for (const pid of stack.order) {
         const p = this.s.patches[pid];

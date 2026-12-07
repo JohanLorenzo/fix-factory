@@ -3903,6 +3903,16 @@ describe("7. meta bug", () => {
     assert.deepEqual(JSON.parse(sc.plan(again).files![0].content), { [sha("g")]: { bug: 999, revision: "https://phabricator.services.mozilla.com/D7" } });
   });
 
+  it("waits for a patch its author dropped to leave the stack: rebuilt with it, the commit it was folded into would lose it", () => {
+    const sc = annotated();
+    // test_b's author folded its patch into another commit; its item isn't reviewed yet, so it's still in the stack.
+    sc.add({ type: "item-patches", request: ID, item: "i-test-b", job: "j-x", patches: [] });
+    sc.add({ type: "meta-bug", request: ID, bug: 999 });
+    sc.add({ type: "user-done", request: ID, key: "meta-bug:root" });
+    assert.ok(sc.state().stacks.root.order.includes("p-test-b"));
+    assert.ok(!sc.settle().some((k) => k.startsWith("rewrite-bugs:")));
+  });
+
   it("a patch already on Phabricator gets its Differential Revision line along with its bug", () => {
     const sc = annotated();
     const { deps: _d, review: _r, replyDrafts: _rd, id, ...p } = sc.state().patches["p-test-a"];
