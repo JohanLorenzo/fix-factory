@@ -6238,6 +6238,21 @@ it("an addressed commit that conflicts on today's central goes to resolve-confli
     assert.equal(landingState(sc.state(), sc.state().patches["p-test-a"]).commentsAddressed, true);
   });
 
+  it("a stack rebuilt before an answer to review comments is imported takes that answer's code, not the stack's earlier commit", () => {
+    const sc = stacked();
+    const { deps: _d, review: _r, replyDrafts: _rd, id, ...p } = sc.state().patches["p-test-a"];
+    sc.add({ type: "patch", request: ID, patch: id, ...p, revision: 101 });
+    const comment = { id: 7, author: "smaug", file: "a/test_a.js", line: 3, length: 1, text: "Use waitForCondition", done: false };
+    sc.add({ type: "review-status", request: ID, patch: "p-test-a", revision: 101, status: "needs-revision", reviewers: [], comments: [comment], author: "me" });
+    const classify = sc.settle().find((k) => k.startsWith("classify-comments:"))!;
+    sc.complete(classify, { report: { comments: [{ id: 7, kind: "change request", impliesChange: true }], feedback: [] } });
+    const [address] = sc.settle();
+    sc.complete(address, { report: { state: "addressed", summary: "s", commits: [sha("7")], replies: [], feedback: [] } });
+    const assemble = sc.settle().find((k) => k.startsWith("assemble:"))!;
+    const args = sc.plan(assemble).cli!.args;
+    const edits = JSON.parse(sc.plan(assemble).files!.find((f) => f.path === args[args.indexOf("--edits") + 1])!.content);
+    assert.deepEqual(edits[sha("7")], { revision: "https://phabricator.services.mozilla.com/D101" }, `no current: ${sha("d")} has the code it replaces`);
+  });
   it("nits on an answer to review comments get one author pass, with no review after it, then the resubmit", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-revision", [{ id: 7, author: "smaug", text: "Use waitForCondition", done: false, length: 1 }], "blocking") });

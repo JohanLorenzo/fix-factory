@@ -3209,7 +3209,8 @@ class Planner {
     const source = first && this.jobCommits(first)[patchIndex(this.s, p.item!, first.job, pid)];
     const hist = this.s.patchShas[pid] ?? [];
     const from = source === undefined ? -1 : hist.findIndex((x) => x.startsWith(source) || source.startsWith(x));
-    return from >= 0 ? hist.slice(from) : [p.sha];
+    // Its author's commit not imported yet: that commit alone, not the patch's sha, an earlier version's.
+    return from >= 0 ? hist.slice(from) : source !== undefined ? [source] : [p.sha];
   }
 
   private codeOf(pid: PatchId): string | undefined {
