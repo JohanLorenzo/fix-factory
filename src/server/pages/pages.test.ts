@@ -983,6 +983,16 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.match(fold, /<details class="row b-closed"[^>]*><summary><span class="st abandoned" title="Left as-is[^"]*">/);
   });
 
+  it("an item you closed whose patch is still in the stack is listed with the closed ones", () => {
+    const r = structuredClone(get("r-20261007-focus"));
+    const item = r.patches["p-focus"].item!;
+    r.items[item].state = "handed back";
+    const h = renderRequest(r, ctx, true).value;
+    const fold = h.slice(h.indexOf('data-fold="closed-groups"'));
+    assert.ok(h.includes('data-fold="closed-groups"'), "a Closed section");
+    assert.match(fold, /id="patch-p-focus"/);
+  });
+
   it("8. submit: checks pass, stack-viewer link, moz-phab command to copy", () => {
     const h = renderRequest(approvedAll(get("r-20261007-focus")), ctx, true).value;
     assert.doesNotMatch(h, /class="bad"/);

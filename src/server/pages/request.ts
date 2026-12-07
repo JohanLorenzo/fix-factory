@@ -194,7 +194,8 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
   const back = requestUrl(r.id);
   const stacks = liveStacks(r);
   const stacked = new Set(Object.values(r.stacks).flatMap((s) => s.order));
-  const stackedItems = new Set(stacks.flatMap((s) => livePatches(r, s).map((p) => p.item)));
+  // Not by a patch the stack doesn't show (its item closed, its author dropped it): that item is listed elsewhere.
+  const stackedItems = new Set(stacks.flatMap((s) => livePatches(r, s).filter((p) => !isDropped(r, p)).map((p) => p.item)));
   // Patches without a group (annotation patches) get a row of their own.
   const loose = Object.values(r.patches).filter((p) => !stacked.has(p.id) && itemOf(r, p) === undefined);
   const unstacked = Object.values(r.items).filter((i) => !stackedItems.has(i.id));
