@@ -552,6 +552,8 @@ class Planner {
       return;
     }
     if (this.s.step === "done") {
+      // A reorg asked for while its patches landed: nothing left to order.
+      for (const n of this.s.needsUser) if (n.key.startsWith("land:")) this.clear(n.key);
       // Landed patches may still be backed out (their revisions reopen): watched for a few days.
       this.pollPhab();
       this.backouts();
