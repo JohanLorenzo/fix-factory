@@ -666,10 +666,12 @@ details.tp-panel { display: inline-block; font-weight: normal; }
 details.tp-panel > summary { list-style: none; }
 details.tp-panel > summary::-webkit-details-marker { display: none; }
 .tp-backdrop { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / .45); display: flex; align-items: center; justify-content: center; cursor: default; }
-.tp-box { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .35); width: min(1000px, calc(100vw - 40px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; font-size: 13px; color: var(--text-primary); text-align: left; white-space: normal; }
+.tp-box { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .35); width: min(1000px, calc(100vw - 40px)); height: 80vh; display: flex; flex-direction: column; font-size: 13px; color: var(--text-primary); text-align: left; white-space: normal; }
 .tp-headline { padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
 .tp-headline .tp-close { margin-left: auto; }
-.tp-list { overflow: auto; padding: 0 14px; flex: 1; min-height: 0; }
+.tp-list { overflow: auto; overscroll-behavior: contain; padding: 0 14px; flex: 1; min-height: 0; }
+/* The page behind a panel (the test plans', a moz-phab run's) doesn't scroll. */
+html:has(details.tp-panel[open], .mp-backdrop) { overflow: hidden; }
 .tp-entry { display: flex; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-top: 1px solid var(--border); cursor: pointer; }
 .tp-entry.tp-done { cursor: default; }
 /* Checked: you accepted it. */
