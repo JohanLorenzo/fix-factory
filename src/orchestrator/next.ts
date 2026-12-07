@@ -23,7 +23,7 @@ import type { BugInfo, BugLandings } from "../cli/bugzilla.ts";
 import { itemDir, keptDir } from "../lib/kept.ts";
 import { REQUEST_STEPS } from "../server/commands.ts";
 import { isReviewComment, landingState, unpostedRedrafts, unpostedReplies } from "../state/landing.ts";
-import { BRANCH_MOVED, CANNOT_START, COMMITS_CHANGED, disowned as disownedFlag, unreachable } from "../state/flags.ts";
+import { BRANCH_MOVED, CANNOT_START, COMMITS_CHANGED, disowned as disownedFlag, LANDO_UNAVAILABLE, unreachable } from "../state/flags.ts";
 import type { SubtractResult } from "../cli/stack/subtract.ts";
 import { ANNOTATIONS_ITEM, lacksBug, needsMetaBug, sameBugDraft } from "../state/meta-bug.ts";
 import type { EventInput } from "../state/events.ts";
@@ -961,6 +961,10 @@ class Planner {
     const detail = (last.end?.error ?? `exit code ${last.end?.exitCode}`).slice(0, 500);
     if (last.purpose.what === "push" && detail.startsWith(COMMITS_CHANGED)) {
       this.raise(`failed:${last.job}`, { action: `Push ${last.purpose.push} not made: the stack's code changed since its dry run. Ask the factory to plan it again (redo-step)`, detail, job: last.job });
+      return;
+    }
+    if (last.purpose.what === "push" && LANDO_UNAVAILABLE.test(last.end?.error ?? "")) {
+      this.raise(`failed:${last.job}`, { action: `Push ${last.purpose.push} not made: Lando was unavailable (HTTP 503). Retry it once Lando is back`, detail, job: last.job });
       return;
     }
     if (last.purpose.what === "route") {

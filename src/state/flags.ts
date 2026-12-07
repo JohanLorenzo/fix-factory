@@ -45,13 +45,21 @@ export function unreachable(error: string | undefined): boolean {
   return error !== undefined && /\bfetch failed\b|\bcurl: \((6|7|28|35|56)\)|\b(ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b/.test(error);
 }
 
+// Lando answering mach try's submission with 503 (Service Unavailable): it took nothing, nothing was pushed.
+export const LANDO_UNAVAILABLE = /\bLando returned HTTP 503\b/;
+
+// A push that failed before anything was pushed: the stack changed since its dry run, or Lando refused it.
+export function notPushed(error: string | undefined): boolean {
+  return error !== undefined && (error.startsWith(COMMITS_CHANGED) || LANDO_UNAVAILABLE.test(error));
+}
+
 // You can retry any job but a push that may have been made: a refused one only while its push isn't made,
 // declined, or being (or already) pushed by another job.
 export function canRetry(r: RequestState, job: Pick<JobView, "job" | "name" | "purpose" | "error">): boolean {
   // A moz-phab run of the page's has no plan to start again: you run it again from its button.
   if (job.purpose?.what === "mozphab") return false;
   if (!isPushJob(job)) return true;
-  if (job.error?.startsWith(COMMITS_CHANGED) !== true) return false;
+  if (!notPushed(job.error)) return false;
   const id = job.purpose?.push;
   const push = id === undefined ? undefined : r.pushes[id];
   if (push?.rev !== undefined || push?.declined !== undefined) return false;

@@ -1,5 +1,5 @@
 // One test per step transition of docs/MVP.md, plus the rules of docs/ORCHESTRATOR.md.
-import { BRANCH_MOVED } from "../state/flags.ts";
+import { BRANCH_MOVED, canRetry } from "../state/flags.ts";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { InvalidReport } from "./handlers.ts";
@@ -657,6 +657,22 @@ describe("try pushes, failing", () => {
     assert.deepEqual(sc.settle(), []);
     assert.deepEqual(sc.open(), [`failed:${job}`]);
     assert.match(sc.state().needsUser[0].action, /^Push A not made: the stack's code changed since its dry run/);
+  });
+
+  it("offers to retry a push Lando refused as unavailable (HTTP 503): nothing was pushed", () => {
+    const sc = new Scenario("try-push", { rev: "abc" });
+    sc.step();
+    sc.settle();
+    sc.add({ type: "try-planned", request: ID, push: "A", purpose: "p", command: ["./mach", "try", "fuzzy"] });
+    sc.startJob({ purpose: { key: "dry-run:A", what: "dry-run", push: "A", args: ["fuzzy", "-q", "x"], cwd: "/wt/s" }, kind: "script", name: "try.ts dry-run", cwd: "/wt/s", cli: { tool: "try.ts", args: [] } });
+    sc.complete("dry-run:A", { output: { command: ["./mach", "try", "fuzzy"], taskCount: 1, tasks: [], tryTaskConfig: {}, commits: ["a"], warnings: [] } });
+    sc.add({ type: "user-done", request: ID, key: "approve-push:A" });
+    sc.settle();
+    const job = sc.complete("push:A", { exitCode: 1, error: `mach try exited with 1: ${"x".repeat(600)}\nabort: error submitting patches to Lando.\nLando returned HTTP 503 (Service Unavailable) for https://lando.moz.tools/try/patches.` });
+    assert.deepEqual(sc.settle(), [], "not on its own");
+    assert.deepEqual(sc.open(), [`failed:${job}`]);
+    assert.match(sc.state().needsUser[0].action, /^Push A not made: Lando was unavailable/);
+    assert.ok(canRetry(sc.state(), sc.state().jobs[job]));
   });
 });
 
