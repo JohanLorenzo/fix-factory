@@ -5404,6 +5404,18 @@ describe("9. a try push of a submitted stack", () => {
     assert.ok(!sc.open().some((k) => k.startsWith("submit-new:")), "nothing new left to submit");
   });
 
+  it("a stack you submitted part of before the submit step loses the unsent patch of an item you closed", () => {
+    const sc = stacked();
+    assert.equal(sc.state().step, "verify on try");
+    const { deps: _d, review: _r, replyDrafts: _rd, id, ...a } = sc.state().patches["p-test-a"];
+    sc.add({ type: "patch", request: ID, patch: id, ...a, revision: 101 });
+    sc.add({ type: "item-state", request: ID, item: "i-test-b", state: "handed back" });
+    const left = sc.settle().find((k) => k.startsWith("left:root:"))!;
+    assert.ok(left, "taken out of the stack");
+    const args = sc.plan(left).cli!.args;
+    assert.equal(args[args.indexOf("--order") + 1], sc.state().patches["p-test-a"].sha);
+  });
+
   it("a new patch on top of a submitted stack that another patch of it already covers goes back to its author", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });

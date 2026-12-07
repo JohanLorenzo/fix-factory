@@ -4970,15 +4970,16 @@ class Planner {
 
   // Once submitted, a stack isn't assembled again: patches of items that left the request (split off, moved, handed
   // back or closed) and never reached Phabricator leave it by a rewrite, and the ⚑ asking to submit new ones is counted
-  // again.
+  // again. Also a stack you submitted part of before the request got to submit (moz-phab up to a patch, --single).
   private leftPatches(): void {
-    if (this.s.step !== "review comments" && this.s.step !== "landing") return;
+    const reviewing = this.s.step === "review comments" || this.s.step === "landing";
     const gone = (pid: PatchId) => {
       const p = this.s.patches[pid];
       const item = p.item ? this.s.items[p.item] : undefined;
       return p.revision === undefined && item !== undefined && ["taken over", "handed back", "left as-is"].includes(item.state);
     };
     for (const st of this.liveStacks()) {
+      if (!reviewing && !st.order.some((pid) => this.s.patches[pid]?.revision !== undefined)) continue;
       const left = st.order.filter(gone);
       if (!left.length) continue;
       const order = st.order.filter((pid) => !gone(pid));
