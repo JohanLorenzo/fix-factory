@@ -257,7 +257,7 @@ export function renderRequestBody(r: RequestState, ctx: RenderContext): Html {
           "wip",
           "wip-section",
           // One stack: its patches' viewer is for what's in progress (landed ones aren't in it).
-          sectionHead("Work in progress", wip.length, costOf(r, [...new Set(wip.flatMap((x) => (x === undefined ? [] : r.items[x]?.jobs ?? [])))].map((j) => r.jobs[j]), ctx), null, one ? html`<span class="sec-link">${submitControls(r, one, back, ctx, !trySection)}${stackViewerLink(r, one)}</span>` : null),
+          sectionHead("Work in progress", wip.length, costOf(r, [...new Set(wip.flatMap((x) => (x === undefined ? [] : r.items[x]?.jobs ?? [])))].map((j) => r.jobs[j]), ctx), null, one ? html`<span class="sec-link">${submitControls(r, one, back, ctx, !trySection)}${testPlansPanel(r, one, ctx)}${stackViewerLink(r, one)}</span>` : null),
           html`${stacks.map((s) => stackSection(r, s, ctx, stacks.length > 1))}
     ${loose.length ? html`<h3>Patches</h3><div class="rows">${loose.map((p) => patchRow(r, p, ctx))}</div>` : null}
     ${
@@ -419,7 +419,7 @@ function stackSection(r: RequestState, s: StackView, ctx: RenderContext, header:
 
 // Verifying and submitting a stack, under it when there are several (one stack's are on the section headings).
 function stackSubmit(r: RequestState, s: StackView, ctx: RenderContext, submitted = livePatches(r, s).some((p) => p.revision !== undefined) && r.step !== "done"): Html {
-  return html`<div class="stack-submit">${submitted ? verifyStackButton() : null}${submitControls(r, s, requestUrl(r.id), ctx)}</div>${submitted ? verifyStackBox(r.id, requestUrl(r.id)) : null}`;
+  return html`<div class="stack-submit">${submitted ? verifyStackButton() : null}${submitControls(r, s, requestUrl(r.id), ctx)}${testPlansPanel(r, s, ctx)}</div>${submitted ? verifyStackBox(r.id, requestUrl(r.id)) : null}`;
 }
 
 function stackMenu(r: RequestState, s: StackView, ctx: RenderContext): Html | null {
@@ -1006,21 +1006,69 @@ function testPlanSection(r: RequestState, p: PatchView, back: string): Html | nu
   const id = `test-plan-${p.id}`;
   const status = sent ? html`<span class="sub">on D${sent.revision} since ${formatDate(sent.t)}${sent.text !== text ? ", not this version" : ""}</span>` : null;
   // Being set: the button would come back until Phabricator has it.
-  const setting = Object.values(r.jobs).some((j) => j.purpose?.key.startsWith(`set-test-plan:${p.id}:`) && j.endedAt === undefined);
+  const setting = settingTestPlan(r, p);
   const set =
     p.revision === undefined || sent?.text === text
       ? null
       : setting
         ? html`<span class="sub working">setting it on D${p.revision}</span>`
         : html`<form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "set-test-plan", request: r.id, patch: p.id, text }], back)}<button class="btn small primary">${sent ? `Update D${p.revision}'s test plan` : `Set as D${p.revision}'s test plan`}</button></form>`;
-  const revise =
-    p.testPlan === undefined
-      ? null
-      : html`<form class="cmd revise joined" method="post" action="/api/commands">${commandFields([{ cmd: "revise-test-plan", request: r.id, patch: p.id }], back)}<button type="button" class="btn small" data-copy="${id}">Copy</button><textarea name="text" required rows="2" placeholder="What should change? The agent that wrote it gets this"></textarea><button class="btn small" title="Enter sends; Shift+Enter for a new line">Send</button></form>`;
-  // A version other than the revision's: what changed from that one, its lines struck out or added.
+  const revise = p.testPlan === undefined ? null : reviseTestPlanBox(r, p, back, id);
+  return html`<div class="parthead"><h4 class="part">Test plan</h4>${status}<textarea hidden id="${id}">${text}</textarea>${revise ? null : html`<button type="button" class="btn small" data-copy="${id}">Copy</button>`}${set}</div><div class="testplan">${testPlanBody(r, p, text)}${revise}</div>`;
+}
+
+function settingTestPlan(r: RequestState, p: PatchView): boolean {
+  return Object.values(r.jobs).some((j) => j.purpose?.key.startsWith(`set-test-plan:${p.id}:`) && j.endedAt === undefined);
+}
+
+// A version other than the revision's: what changed from that one, its lines struck out or added.
+function testPlanBody(r: RequestState, p: PatchView, text: string): Html {
+  const sent = p.testPlanSent;
   const tests = itemOf(r, p)?.group.tests;
-  const body = sent && sent.text !== text ? join(lineDiff(sent.text, text).map(({ op, lines }) => (op === "=" ? md(lines.join("\n"), tests) : html`<div class="${op === "-" ? "tp-del" : "tp-add"}" title="${op === "-" ? `On D${sent.revision}, not in this version` : `New in this version`}">${md(lines.join("\n"), tests)}</div>`)), "") : md(text, tests);
-  return html`<div class="parthead"><h4 class="part">Test plan</h4>${status}<textarea hidden id="${id}">${text}</textarea>${revise ? null : html`<button type="button" class="btn small" data-copy="${id}">Copy</button>`}${set}</div><div class="testplan">${body}${revise}</div>`;
+  return sent && sent.text !== text ? join(lineDiff(sent.text, text).map(({ op, lines }) => (op === "=" ? md(lines.join("\n"), tests) : html`<div class="${op === "-" ? "tp-del" : "tp-add"}" title="${op === "-" ? `On D${sent.revision}, not in this version` : `New in this version`}">${md(lines.join("\n"), tests)}</div>`)), "") : md(text, tests);
+}
+
+// copy: the id of the hidden textarea with its text, for its Copy button.
+function reviseTestPlanBox(r: RequestState, p: PatchView, back: string, copy?: string): Html {
+  return html`<form class="cmd revise joined" method="post" action="/api/commands">${commandFields([{ cmd: "revise-test-plan", request: r.id, patch: p.id }], back)}${copy ? html`<button type="button" class="btn small" data-copy="${copy}">Copy</button>` : null}<textarea name="text" required rows="2" placeholder="What should change? The agent that wrote it gets this"></textarea><button class="btn small" title="Enter sends; Shift+Enter for a new line">Send</button></form>`;
+}
+
+// The test plans of a stack's patches, in a panel its button opens, to review and send them together once the stack is
+// on Phabricator: each with its checkbox (checked when its revision doesn't have it yet), its box to have it revised,
+// and while its agent writes it, that agent's line. Its Send button sets the checked ones on their revisions.
+function testPlansPanel(r: RequestState, s: StackView, ctx: RenderContext): Html | null {
+  const writing = (p: PatchView) => Object.values(r.jobs).findLast((j) => j.purpose?.what === "test-plan" && j.purpose.patch === p.id && j.endedAt === undefined);
+  const patches = livePatches(r, s)
+    .filter((p) => !isDropped(r, p) && (p.testPlan ?? p.testPlanSent?.text ?? writing(p)) !== undefined)
+    .reverse();
+  if (!patches.length) return null;
+  const back = requestUrl(r.id);
+  const fold = `test-plans-${s.id}`;
+  const form = `tp-send-${r.id}-${s.id}`;
+  const content = () => {
+    let checked = 0;
+    const entries = patches.map((p) => {
+      const text = p.testPlan ?? p.testPlanSent?.text;
+      const sent = p.testPlanSent;
+      const job = writing(p);
+      const why =
+        text === undefined ? "Being written" : p.revision === undefined ? "Not on Phabricator yet" : settingTestPlan(r, p) ? `Being set on D${p.revision}` : sent?.text === text ? `D${p.revision} has it` : job ? "Being revised" : undefined;
+      if (!why) checked++;
+      const box = html`<input type="checkbox" name="command" form="${form}" value="${JSON.stringify({ cmd: "set-test-plan", request: r.id, patch: p.id, text })}"${why ? html` disabled title="${why}"` : html` checked title="Send it to D${p.revision}"`}>`;
+      const status = why ?? (sent ? `Updates D${p.revision}'s, set ${formatDate(sent.t)}` : `For D${p.revision}`);
+      const link = p.revision ? html`<a class="phab" href="${phabUrl(p.revision)}" title="D${p.revision}" target="_blank" rel="noopener">${PHAB_ICON}</a>` : null;
+      return html`<div class="tp-entry"><label class="tp-check">${box}</label><div class="tp-main"><div class="tp-title">${link}<b>${p.title}</b> <span class="sub">${status}</span></div>${
+        text === undefined ? null : html`<div class="testplan">${testPlanBody(r, p, text)}</div>`
+      }${job ? html`<div class="jobs">${jobLine(r, job, ctx)}</div>` : p.testPlan !== undefined ? reviseTestPlanBox(r, p, back) : null}</div></div>`;
+    });
+    return html`<div class="tp-list">${entries}</div><form class="cmd tp-foot" id="${form}" method="post" action="/api/commands"><input type="hidden" name="back" value="${back}"><button class="btn primary" data-tp-send${checked ? null : html` disabled`}>${sendTestPlansLabel(checked)}</button></form>`;
+  };
+  return html`<details class="tp-panel" data-fold="${fold}"><summary class="btn small" title="Review the stack's test plans, and set them on their revisions together">Test plans</summary><div class="tp-backdrop"><div class="tp-box" role="dialog" aria-label="Test plans"><div class="tp-headline"><b>Test plans</b><button type="button" class="btn small tp-close" title="Escape">Close</button></div>${foldContent(r, ctx, fold, content)}</div></div></details>`;
+}
+
+// Same text as client.js's.
+function sendTestPlansLabel(n: number): string {
+  return `Send ${n} test plan${n === 1 ? "" : "s"}`;
 }
 
 // The lines of b against a's, by their longest common subsequence: runs of kept (=), removed (-) and added (+) lines.

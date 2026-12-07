@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { FixtureStateSource } from "../state-source.ts";
+import { escapeHtml } from "../html.ts";
 import type { RequestState, StackView } from "../../types.ts";
-import { groupLabel, isLandable, jobLabel, linkify, linkRequestText, pushStatus, requestName, type RenderContext } from "./common.ts";
+import { groupLabel, isLandable, jobLabel, linkify, linkRequestText, pushStatus, stackOfPatch, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, itemSentence, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
 import { configTable, diff, lineDiff, parseConfig, nextPushLine, notStackedHead, renderRequest, requestSummary } from "./request.ts";
@@ -1988,6 +1989,30 @@ describe("test plan", () => {
     r.patches["p-panel"].testPlan = "- Seen on central.\n- Reproduced on try.";
     row = rowOf(renderRequest(r, ctx, true).value, "patch-p-panel");
     assert.match(row, /<li>Seen on central\.<\/li>[^]*<div class="tp-del"[^>]*>[^]*Before: failed\.[^]*<div class="tp-add"[^>]*>[^]*Reproduced on try\./);
+  });
+});
+
+describe("the stack's test plans panel", () => {
+  const panel = (r: RequestState) => /<details class="tp-panel"[^]*?<\/form><\/div><\/div><\/details>/.exec(renderRequest(r, ctx, true).value)?.[0] ?? "";
+  it("lists each plan with a checkbox, checked when its revision doesn't have it, a box to revise it, and one Send for the checked ones", () => {
+    const r = structuredClone(get("r-20261005-newtab"));
+    assert.equal(panel(r), "", "no plan, no panel");
+    r.patches["p-panel"].testPlan = "- Widened the race: 0/20 with the fix.";
+    let h = panel(r);
+    assert.match(h, /<summary class="btn small"[^>]*>Test plans<\/summary>/);
+    assert.ok(h.includes(`<input type="checkbox" name="command" form="tp-send-${r.id}-${stackOfPatch(r, "p-panel")!.id}" value="${escapeHtml(JSON.stringify({ cmd: "set-test-plan", request: r.id, patch: "p-panel", text: r.patches["p-panel"].testPlan }))}" checked`));
+    assert.ok(h.includes(cmd({ cmd: "revise-test-plan", request: r.id, patch: "p-panel" })));
+    assert.match(h, /<button class="btn primary" data-tp-send>Send 1 test plan<\/button>/);
+    // Its revision has it: not checked, nothing to send.
+    r.patches["p-panel"].testPlanSent = { revision: 327083, text: r.patches["p-panel"].testPlan, t: "2026-10-16T08:00:00.000Z" };
+    h = panel(r);
+    assert.match(h, /value="[^"]*" disabled title="D327083 has it">/);
+    assert.match(h, /data-tp-send disabled>Send 0 test plans</);
+    // Its agent revising it: that agent's line, which opens on what it does, in place of the box.
+    r.jobs["j-tp"] = { job: "j-tp", kind: "agent", name: "write-test-plan", startedAt: r.createdAt, purpose: { key: "test-plan:p-panel:v:revise:c", what: "test-plan", patch: "p-panel" } } as never;
+    h = panel(r);
+    assert.match(h, /<details class="job" data-fold="job-j-tp" data-watch="[^"]*j-tp\/activity" data-live>/);
+    assert.doesNotMatch(h, /revise-test-plan/);
   });
 });
 

@@ -661,3 +661,19 @@ details.fold.config > .config-entries { padding: 0 0 2px 1.1em; }
 .rbody .sec-head > .sec-link { margin-left: auto; font-weight: normal; cursor: default; }
 .rbody .sec-head > .sec-link + .sec-cost { margin-left: 8px; }
 .rbody .sec-head > .sub { margin-left: 8px; font-weight: normal; }
+/* A stack's test plans, in a panel its button opens (request.ts testPlansPanel). */
+details.tp-panel { display: inline-block; font-weight: normal; }
+details.tp-panel > summary { list-style: none; }
+details.tp-panel > summary::-webkit-details-marker { display: none; }
+.tp-backdrop { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / .45); display: flex; align-items: center; justify-content: center; cursor: default; }
+.tp-box { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .35); width: min(1000px, calc(100vw - 40px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; font-size: 13px; color: var(--text-primary); text-align: left; white-space: normal; }
+.tp-headline { padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+.tp-headline .tp-close { margin-left: auto; }
+.tp-list { overflow: auto; padding: 0 14px; flex: 1; min-height: 0; }
+.tp-entry { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.tp-check { flex: none; padding-top: 2px; }
+.tp-main { flex: 1; min-width: 0; }
+.tp-title { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
+.tp-title .sub { margin-left: auto; white-space: nowrap; }
+.tp-main > form.revise { margin-top: 6px; }
+.tp-foot { padding: 10px 14px; display: flex; justify-content: flex-end; border-top: 1px solid var(--border); }

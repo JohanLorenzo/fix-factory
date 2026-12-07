@@ -107,22 +107,60 @@
   }
   // A hidden textarea is a copy button's text, not yours: Firefox's form restore, after a reload, can refill it
   // with an older page's text.
+  // So is a checkbox you changed (a test plan to send), by what it sends: a new version of it comes as it's rendered.
   function typedFields(el) {
-    return Array.prototype.filter
+    var typed = Array.prototype.filter
       .call(el.querySelectorAll("input[type=text], textarea:not([hidden])"), function (i) {
         return i.value !== "" && i.value !== i.defaultValue;
       })
       .map(function (i) {
         return { key: fieldKey(i), value: i.value };
       });
+    el.querySelectorAll("input[type=checkbox]").forEach(function (i) {
+      if (i.checked !== i.defaultChecked) typed.push({ key: "checkbox#" + i.value, checked: i.checked });
+    });
+    return typed;
   }
   function restoreFields(root, typed) {
-    if (!typed.length) return;
-    root.querySelectorAll("input[type=text], textarea:not([hidden])").forEach(function (i) {
-      var t = typed.find(function (x) { return x.key === fieldKey(i); });
-      if (t) i.value = t.value;
+    if (typed.length) {
+      root.querySelectorAll("input[type=text], textarea:not([hidden])").forEach(function (i) {
+        var t = typed.find(function (x) { return x.key === fieldKey(i); });
+        if (t) i.value = t.value;
+      });
+      root.querySelectorAll("input[type=checkbox]:not(:disabled)").forEach(function (i) {
+        var t = typed.find(function (x) { return x.key === "checkbox#" + i.value; });
+        if (t) i.checked = t.checked;
+      });
+    }
+    countTestPlans(root);
+  }
+
+  // A stack's Send button of its test plans says how many are checked.
+  function countTestPlans(root) {
+    root.querySelectorAll("form.tp-foot").forEach(function (form) {
+      var n = document.querySelectorAll('input[type=checkbox][form="' + CSS.escape(form.id) + '"]:checked').length;
+      var button = form.querySelector("[data-tp-send]");
+      button.textContent = "Send " + n + " test plan" + (n === 1 ? "" : "s");
+      button.disabled = n === 0;
     });
   }
+  document.addEventListener("change", function (event) {
+    if (event.target.matches && event.target.matches("input[type=checkbox][form]")) countTestPlans(document);
+  });
+  // The test plans' panel closes with its Close button, a click beside it, or Escape (not while a moz-phab run's
+  // panel is over it).
+  document.addEventListener("click", function (event) {
+    var t = event.target;
+    if (!t.closest) return;
+    var panel = (t.classList.contains("tp-backdrop") || t.closest(".tp-close")) && t.closest("details.tp-panel");
+    if (panel) panel.open = false;
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || mozPhab) return;
+    document.querySelectorAll("details.tp-panel[open]").forEach(function (d) {
+      d.open = false;
+    });
+  });
 
   // The header's height, which wraps on narrow windows, for the room scrolling to a link leaves above it.
   var header = document.querySelector("header");
@@ -607,7 +645,7 @@
   // Not its buttons.
   document.addEventListener("click", function (event) {
     var head = event.target.closest && event.target.closest(".sec > h3.sec-head");
-    if (!head || event.target.closest("button, a, form, input, textarea")) return;
+    if (!head || event.target.closest("button, a, form, input, textarea, summary, .tp-backdrop")) return;
     var section = head.parentElement;
     var key = keyOf(section);
     var folded = section.classList.toggle("folded");
