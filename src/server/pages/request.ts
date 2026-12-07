@@ -1612,7 +1612,8 @@ function sinceSection(r: RequestState, p: PushView, ctx: RenderContext): Html | 
     return null;
   }
   const prev = r.pushes[since];
-  const changes = Object.values(r.pushChanges).find((c) => c.since === since);
+  // Its own stack's (an asked push's: its item's), another stack's compared with the same push being another list.
+  const changes = latest?.since === since ? latest : Object.values(r.pushChanges).find((c) => c.since === since);
   const title = (id: string) => (r.patches[id] ? patchTitle(r.patches[id]) : id);
   // Those nothing fixes first: this push won't fix them; each with a box to tell the author of the patch that broke it.
   const link = (id: string) => html`<a href="#patch-${id}">${title(id)}</a>`;

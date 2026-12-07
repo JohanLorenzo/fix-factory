@@ -2031,10 +2031,12 @@ describe("a push after an earlier one of the stack", () => {
     r.pushes.prev = { id: "prev", purpose: "verify", command: [], number: 1, rev: "abc", url: "https://treeherder.mozilla.org/jobs?repo=try&revision=abc", result: "failures", summary: "20 failed" };
     r.pushes.asked = { id: "asked", purpose: "what its author asked for", command: [] };
     r.needsUser.push({ key: "approve-push:asked", action: "Approve", detail: "", item, push: "asked", since: r.createdAt });
-    r.pushChanges = { [`asked:${item}`]: { since: "prev", changes: [{ patch: "p-panel", status: "changed", old: "a", new: "b", interdiffFile: "x.diff" }], removed: [] } };
+    // The stack's own changes since that same push come first: not this push's.
+    r.pushChanges = { root: { since: "prev", changes: [{ patch: "p-glean", status: "changed", old: "c", new: "e" }], removed: [] }, [`asked:${item}`]: { since: "prev", changes: [{ patch: "p-panel", status: "changed", old: "a", new: "b", interdiffFile: "x.diff" }], removed: [] } };
     const row = rowOf(renderRequest(r, { ...ctx, readData: (f) => (f === "x.diff" ? "-old\n+new\n" : undefined) }, true).value, "push-asked");
     assert.match(row, /Changed since push .*20 failed/);
     assert.match(row, /<b>changed<\/b>: <a href="#patch-p-panel">[^]*<summary>Interdiff<\/summary>/);
+    assert.doesNotMatch(row, /patch-p-glean/);
   });
 
   it("shows that push's regressions with what claims to fix each, then what changed since, with interdiffs", () => {
