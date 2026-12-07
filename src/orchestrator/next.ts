@@ -3163,12 +3163,25 @@ class Planner {
   // -------------------------------------------------------------------------
   // 6. Verify on try
 
-  // Its author commit's patch-id, from the import of its author's commits (none from before patch-ids).
-  // The shas a patch has had since its author's latest commit for it.
+  // The shas a patch has had since its author's latest commit for it, or the earliest of its author's runs before that
+  // with the same code (git patch-id): a nits pass that only reworded its message keeps it the version try ran.
   private versionShas(pid: PatchId): string[] {
     const p = this.s.patches[pid];
     const author = p.item ? this.authorReport(p.item) : undefined;
-    const source = author?.commits[patchIndex(this.s, p.item!, author.job.job, pid)];
+    let first = author?.job;
+    if (author) {
+      const code = (j: JobRecord) => {
+        const imp = this.view.byKey.get(`import:${j.job}`)?.find(succeeded);
+        return imp ? this.out<ImportedCommit[]>(imp)[patchIndex(this.s, p.item!, j.job, pid)]?.patchId : undefined;
+      };
+      const mine = code(author.job);
+      const jobs = this.authorJobs(p.item!).filter((j) => succeeded(j) && this.jobCommits(j).length > 0);
+      for (const prev of jobs.slice(0, jobs.indexOf(author.job)).reverse()) {
+        if (!mine || code(prev) !== mine) break;
+        first = prev;
+      }
+    }
+    const source = first && this.jobCommits(first)[patchIndex(this.s, p.item!, first.job, pid)];
     const hist = this.s.patchShas[pid] ?? [];
     const from = source === undefined ? -1 : hist.findIndex((x) => x.startsWith(source) || source.startsWith(x));
     return from >= 0 ? hist.slice(from) : [p.sha];

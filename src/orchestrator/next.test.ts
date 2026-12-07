@@ -6311,6 +6311,39 @@ describe("9. changes after submission", () => {
     assert.deepEqual(changedSince("changed", false, "backed out").map((t) => t.slice(0, 15)), ["Verify D101, wh"]);
   });
 
+  it("a test plan keeps the pushes of a version its author's nits pass only reworded as this version's", () => {
+    const thisVersion = (code: string) => {
+      const sc = inReview();
+      const verify = Object.values(sc.state().pushes).find((x) => x.rev && x.id !== "initial")!;
+      const dry = sc.view().byKey.get(`dry-run:${verify.id}`)![0].job;
+      sc.outputs.set(dry, JSON.stringify({ ...JSON.parse(sc.outputs.get(dry)!), commits: sc.state().stacks.root.order.map((pid) => sc.state().patches[pid].sha.slice(0, 12)) }));
+      const first = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+      const imp = sc.view().byKey.get(`import:${first}`)![0].job;
+      sc.outputs.set(imp, JSON.stringify(JSON.parse(sc.outputs.get(imp)!).map((c: object) => ({ ...c, patchId: "verified" }))));
+      sc.showTestPlans = true;
+      sc.settle();
+      for (const j of sc.view().jobs.filter((j) => j.purpose.what === "test-plan" && !j.end)) sc.complete(j.purpose.key, { report: { testPlan: "- Try: [push](u) passed.", feedback: [] } });
+      sc.settle();
+      const before = sc.view().jobs.filter((j) => j.purpose.key.startsWith("test-plan:p-test-a:")).map((j) => j.job);
+      const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "nits", { message: "m" }, "investigating");
+      assert.ok(plan && plan !== "busy");
+      plan.purpose.key = "author:i-test-a:nits:c-1";
+      sc.startJob(plan);
+      const job = sc.complete(plan.purpose.key, { report: fixed([sha("7")]) });
+      sc.settle();
+      sc.complete(`import:${job}`, { output: imported(sha("7"), "Bug 999 - Fix a, r=smaug.", ["a/test_a.js"], 999).map((c) => ({ ...c, revision: 101, patchId: code })) });
+      sc.settle();
+      sc.complete(`msg:p-test-a:${sha("7")}`, { output: "m" });
+      sc.settle();
+      sc.complete(`lint:p-test-a:${sha("7")}`, { output: lintOk });
+      sc.settle();
+      const plans = sc.view().jobs.filter((j) => j.purpose.key.startsWith("test-plan:p-test-a:"));
+      return plans.filter((j) => !before.includes(j.job)).map((j) => JSON.parse(sc.plan(j.purpose.key).files![1].content).map((x: { thisVersion?: boolean }) => x.thisVersion));
+    };
+    assert.deepEqual(thisVersion("verified"), [[true]]);
+    assert.deepEqual(thisVersion("changed"), [[false]]);
+  });
+
   it("a patch's changed code pushed on its own (its item's push, on today's central) needs no stack push", () => {
     const run = (own: boolean) => {
       const sc = inReview();
