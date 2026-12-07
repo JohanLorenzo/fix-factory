@@ -3563,7 +3563,10 @@ class Planner {
         const last = this.authorJobs(item.id).filter(succeeded).at(-1)!;
         const report = this.rep<InvestigateReport>(last);
         const carried = report.tryRequest !== undefined && (!report.tryCommits?.length || report.commits.every((c) => report.tryCommits!.includes(c)));
-        return { item, commits: report.commits, since: last.end!.at, verification: report.verification, carried };
+        // Its DEBUG commits on what they need of its own (its fix, not reviewed yet), but for what the stack has already.
+        const stacked = this.liveStacks().flatMap((st) => st.order.flatMap((pid) => this.s.patchShas[pid] ?? []));
+        const commits = report.tryRequest === undefined && report.tryCommits?.length ? report.tryCommits.filter((c) => !stacked.some((x) => x.startsWith(c))) : report.commits;
+        return { item, commits, since: last.end!.at, verification: report.verification, carried };
       })
       // A push you asked for, through its author, that carries them all: no other.
       .filter((g) => !g.carried)

@@ -1978,12 +1978,12 @@ describe("4b. try repro", () => {
   const open = (sc: Scenario) => sc.view().jobs.filter((j) => !j.end && !j.purpose.key.startsWith("test-plan:")).map((j) => j.purpose.key);
   // Groups a (and c, in a/test_c.js, given DEBUG commits) wait for a try repro with DEBUG commit d (and e); b is
   // reviewed: the stack is built with b's patch alone, up to its verify push's try branch.
-  const waitingStack = (two = false) => {
+  const waitingStack = (two = false, tryCommits?: string[]) => {
     const groups = [group("ka", "a/test_a.js", "boom"), group("kb", "a/test_b.js", "bang"), ...(two ? [group("kc", "a/test_c.js", "crash")] : [])];
     const sc = workList(groups);
     for (const g of groups) investigating(sc, `i-${g.tests[0].slice(2, -3).replace("_", "-")}`);
     const repro = (item: string, commit: string) => {
-      sc.complete(`author:${item}:initial`, { report: fixed([commit], { state: "needs a try repro", summary: "the race only shows on mac debug", profiles: [{ profile: "profile_test_a.js.json.gz", finding: "no marker says which race" }], profileGap: "no marker says which of the two loads won; a DEBUG log of both" }) });
+      sc.complete(`author:${item}:initial`, { report: fixed([commit], { state: "needs a try repro", summary: "the race only shows on mac debug", profiles: [{ profile: "profile_test_a.js.json.gz", finding: "no marker says which race" }], profileGap: "no marker says which of the two loads won; a DEBUG log of both", ...(tryCommits && item === "i-test-a" ? { tryCommits } : {}) }) });
       sc.settle();
       assert.equal(sc.state().items[item].state, "waiting for a try repro");
     };
@@ -2393,6 +2393,11 @@ describe("4b. try repro", () => {
     sc.add({ type: "try-pushed", request: ID, push: `debug-${h}-1`, rev: "fed", url: "u" });
     sc.add({ type: "try-finished", request: ID, push: `debug-${h}-1`, result: "failures", summary: "1 failure" });
     assert.ok(sc.settle().some((k) => k.startsWith("author:i-test-a:repro:")), "its results go to its author");
+  });
+
+  it("a DEBUG commit built on its author's fix not in the stack yet goes to try on that fix, but for what the stack has", () => {
+    const sc = waitingStack(false, [sha("2"), sha("f"), sha("d")]);
+    assert.deepEqual(sc.plan(keyOf(sc, "try-branch:root:")).cli?.args.slice(-3), ["--leave-conflict", sha("f"), sha("d")]);
   });
 
   it("a DEBUG commit conflicting on the try branch is its author's however short a sha either side names it by", () => {

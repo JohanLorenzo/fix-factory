@@ -274,7 +274,7 @@
       "items": {
         "type": "string"
       },
-      "description": "With tryRequest: the commits the push carries, oldest first (your fix, your DEBUG commits, or both, from any branch), when not your reported commits. The factory puts them on today's central, with the request's tryWith commits."
+      "description": "With tryRequest: the commits the push carries, oldest first (your fix, your DEBUG commits, or both, from any branch), when not your reported commits. The factory puts them on today's central, with the request's tryWith commits. With \"needs a try repro\": when your DEBUG commits build on commits of yours the stack doesn't have (your fix, not reviewed yet), those and your DEBUG commits, oldest first; the push puts them on top of the stack."
     },
     "coveredBy": {
       "type": "string",
