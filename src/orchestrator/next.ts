@@ -5331,17 +5331,26 @@ class Planner {
         this.clear(landKey);
         if (o.order.join() === st.order.join() || !o.order.length) continue;
       }
+      // Every patch on Phabricator still open landable: the stack lands as Phabricator has it, in any order. It keeps that
+      // order (those not sent yet above), so there's nothing to reorg.
+      const phabNow = this.phabOrder(st) ?? st.submittedOrder?.filter((pid) => this.s.patches[pid]?.revision !== undefined);
+      const allLandable = phabNow !== undefined && o.order.filter((pid) => this.s.patches[pid]?.revision !== undefined).every((pid) => o.landable.includes(pid));
+      const target = allLandable ? [...phabNow.filter((pid) => o.order.includes(pid)), ...o.order.filter((pid) => !phabNow.includes(pid))] : o.order;
       // Landed patches leave the order once central has them: one landed on autoland only stays at the bottom, as the
       // patches above it build on it; the rewrite on central finds those it has empty.
-      const landedHere = st.order.filter((pid) => !o.order.includes(pid) && landed(this.s.patches[pid]));
-      const rebuilt = [...landedHere, ...o.order];
+      const landedHere = st.order.filter((pid) => !target.includes(pid) && landed(this.s.patches[pid]));
+      const rebuilt = [...landedHere, ...target];
       // v2: earlier versions gave landed patches an edit, which the rewrite refused. v3: with the landed patches central
       // doesn't have yet. v4: those central has under their revision left out, rather than picked again (a commit Lando
       // reformatted conflicts). v5: also when the branch was left on central.
       const rwKey = `rewrite-land:${st.id}:${h}:v5`;
-      if (o.order.join() !== st.order.join() || this.view.byKey.has(rwKey)) {
+      // In its landing order already: an earlier reorder that failed asks nothing anymore.
+      if (target.join() === st.order.join() && !this.view.byKey.has(rwKey)) {
+        for (const n of this.s.needsUser) if (n.key.startsWith("failed:") && this.view.jobs.some((j) => j.job === n.job && j.purpose.stack === st.id && j.purpose.reason === "landing order")) this.clear(n.key);
+      }
+      if (target.join() !== st.order.join() || this.view.byKey.has(rwKey)) {
         // Landed patches get no edit.
-        const e = this.rewriteEdits(`land-${st.id}-${h}`, o.order.map((pid) => this.s.patches[pid]));
+        const e = this.rewriteEdits(`land-${st.id}-${h}`, target.map((pid) => this.s.patches[pid]));
         const rw = this.want(rwKey, () =>
           // On the latest central: what lands goes on top of it.
           this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--fetch", "--branch", st.branch, "--order", rebuilt.map((pid) => this.s.patches[pid].sha).join(","), ...this.landedArgs(rebuilt.map((pid) => this.s.patches[pid])), ...e.args], {

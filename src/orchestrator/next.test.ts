@@ -6863,15 +6863,17 @@ describe("10. landing: the reorg flag", () => {
     assert.ok(sc.open().some((k) => k.startsWith("land:root:")));
     return { sc, order };
   };
-  it("says how many are still to land when that changes, the stack's order unchanged", () => {
+  it("asks no reorg once every patch is landable: the stack lands as Phabricator has it", () => {
     const { sc, order } = reordered();
     // Something that makes them landable changes (a dep): ordered again, the same order, one more landable.
     sc.add({ type: "dep", request: ID, dep: { patch: order[1], needs: "elsewhere", kind: "hard", reason: "r", source: "agent" } });
     const key = sc.settle().find((k) => k.startsWith("order-landable:"))!;
     sc.complete(key, { output: { order: sc.state().stacks.root.order, flippedSoftDeps: [], landable: [...order] } });
-    sc.settle();
-    const flags = sc.state().needsUser.filter((n) => n.key.startsWith("land:root:"));
-    assert.deepEqual(flags.map((n) => n.action), ["Stack reordered: 2 landable patches moved to the bottom"], "the earlier flag replaced");
+    // Back in Phabricator's order, which lands as it is.
+    const back = sc.settle().find((k) => k.startsWith("rewrite-land:"))!;
+    const args = sc.plan(back).cli!.args;
+    assert.equal(args[args.indexOf("--order") + 1], sc.state().stacks.root.submittedOrder!.map((pid) => sc.state().patches[pid].sha).join(","));
+    assert.deepEqual(sc.state().needsUser.filter((n) => n.key.startsWith("land:root:")), [], "the earlier flag withdrawn");
   });
 
   const pollAgain = (sc: Scenario, out: unknown) => {
@@ -6977,7 +6979,7 @@ describe("10. landing: the reorg flag", () => {
     assert.deepEqual(sc.open().filter((k) => k.startsWith("land:")), [], "Phabricator has that order already");
   });
 
-  it("a rewrite that failed twice asks you; a later rewrite of the stack in another order that goes through answers it", () => {
+  it("a rewrite that failed twice asks you; once the stack's landing order needs no rewrite, it asks nothing", () => {
     const sc = inReview();
     const [d100, d101] = polled("accepted");
     sc.complete("poll:0", { output: [{ ...d100, status: "needs-review", reviewers: [{ name: "smaug", status: "pending" }] }, d101] });
@@ -6997,12 +6999,9 @@ describe("10. landing: the reorg flag", () => {
     sc.settle();
     const again = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:") && j.purpose.key !== key)!.purpose.key;
     sc.complete(again, { output: { order: ["p-test-a", "p-test-b"], flippedSoftDeps: [], landable: ["p-test-a", "p-test-b"] } });
-    const back = sc.settle().find((k) => k.startsWith("rewrite-land:"))!;
-    assert.notEqual(back, rewrite);
-    assert.equal(sc.open().filter((k) => k.startsWith("failed:")).length, 1, "still asked while the new one runs");
-    sc.complete(back, { output: { mapping: { [sha("f")]: sha("7"), [sha("e")]: sha("8") } } });
-    sc.settle();
-    assert.deepEqual(sc.open().filter((k) => k.startsWith("failed:")), []);
+    // Accepted on Phabricator in its order: the stack takes that order, nothing to rewrite, and the failure asks nothing.
+    assert.ok(!sc.settle().some((k) => k.startsWith("rewrite-land:")));
+    assert.deepEqual(sc.open().filter((k) => k.startsWith("failed:") || k.startsWith("land:")), []);
   });
 
   it("asks for no reorg when the landing reorder gives back the order you submitted", () => {
