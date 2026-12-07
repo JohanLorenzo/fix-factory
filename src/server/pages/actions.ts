@@ -471,7 +471,7 @@ export function submitUpToEntry(r: RequestState, p: PatchView, ctx: RenderContex
   const under = open.slice(0, at);
   const unready = under.filter((q) => wipTitle(q.title) || reviewStatus(q, ctx.fingerprint) !== "approved");
   const why = unready.length ? `Sends the patches under it too: ${unready.map((q) => `“${q.title}”`).join(", ")} ${unready.length === 1 ? "isn't" : "aren't"} approved, or ${unready.length === 1 ? "is" : "are"} WIP/DEBUG` : undefined;
-  return html`<span>${mozPhabButton(r, stack, why, ctx, undefined, p.sha)}${why ? html` <span class="sub">${why}</span>` : null}</span>`;
+  return html`<span>${mozPhabButton(r, stack, why, ctx, undefined, p.sha)}${why ? html` <span class="sub" title="${why}">${why}</span>` : null}</span>`;
 }
 
 function wipTitle(title: string): boolean {
@@ -487,7 +487,7 @@ export function singleSubmitEntry(r: RequestState, p: PatchView, ctx: RenderCont
   if (wipTitle(p.title)) return null;
   const needs = unsentDeps(r, p, stack);
   const why = needs.length ? `Doesn't apply on central without ${needs.map((d) => `“${d.title}”`).join(", ")}, not on Phabricator yet: send ${needs.length === 1 ? "it" : "them"} first` : undefined;
-  return html`<span>${mozPhabButton(r, stack, why, ctx, p.sha)}${why ? html` <span class="sub">${why}</span>` : null}</span>`;
+  return html`<span>${mozPhabButton(r, stack, why, ctx, p.sha)}${why ? html` <span class="sub" title="${why}">${why}</span>` : null}</span>`;
 }
 
 // The patches of its stack a patch needs (hard deps, theirs too) that are neither landed nor on Phabricator.
