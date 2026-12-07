@@ -221,11 +221,20 @@ export async function unknownReviewers(names: string[], conduit: Conduit = makeC
 // request with <script>, <iframe> or <link …> in it, escaped or not: a zero-width space after each "<" before a
 // letter gets the text through, shown the same. Phabricator doesn't render code in a link's text, showing its
 // brackets and backticks: they're dropped from the text of [`x` job](url).
+// It also refuses some shell commands in backticks (`taskset -c 0,1`, `uname -a`: command substitution to it): refused,
+// the text goes again with a zero-width space opening each code span, shown the same, but carried by a copied command,
+// so only then.
 export async function setTestPlan(revision: number, text: string, conduit: Conduit = makeConduit()): Promise<{ revision: number; testPlan: string }> {
   const value = text
     .replace(/\[([^\]\n]*`[^\]\n]*)\]\(/g, (_, label: string) => `[${label.replaceAll("`", "")}](`)
     .replace(/<(?=[A-Za-z])/g, "<\u200b");
-  await conduit("differential.revision.edit", { objectIdentifier: `D${revision}`, transactions: [{ type: "testPlan", value }] });
+  const edit = (v: string) => conduit("differential.revision.edit", { objectIdentifier: `D${revision}`, transactions: [{ type: "testPlan", value: v }] });
+  try {
+    await edit(value);
+  } catch (e) {
+    if (!/HTTP 406/.test(String(e))) throw e;
+    await edit(value.replace(/`([^`\n]+)`/g, "`\u200b$1`"));
+  }
   return { revision, testPlan: text };
 }
 

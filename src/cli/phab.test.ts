@@ -215,6 +215,18 @@ test("setTestPlan gets a tag past Phabricator's firewall, which refuses <script>
   assert.equal((calls[0][1].transactions as { value: string }[])[0].value, "delaying the module `<\u200bscript>` by 500ms, a < b");
 });
 
+test("setTestPlan refused by Phabricator's firewall (a shell command in backticks) sends it again, each code span opening with a zero-width space", async () => {
+  const values: string[] = [];
+  const conduit: Conduit = async (_method, params) => {
+    const v = (params.transactions as { value: string }[])[0].value;
+    values.push(v);
+    if (/`taskset/.test(v)) throw new Error("differential.revision.edit: HTTP 406");
+    return { object: { id: 5 } };
+  };
+  await setTestPlan(1, "- Pinned with `taskset -c 0,1`, then `--verify`.", conduit);
+  assert.deepEqual(values, ["- Pinned with `taskset -c 0,1`, then `--verify`.", "- Pinned with `\u200btaskset -c 0,1`, then `\u200b--verify`."]);
+});
+
 test("setTestPlan drops the backticks of a link's text, which Phabricator shows rather than renders", async () => {
   const calls: [string, Record<string, unknown>][] = [];
   const conduit: Conduit = async (method, params) => (calls.push([method, params]), { object: { id: 5 } });
