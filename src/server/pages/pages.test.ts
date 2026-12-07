@@ -1307,6 +1307,11 @@ describe("one fixture per step of docs/MVP.md", () => {
     const landed = structuredClone(get("r-20261001-mouse-button"));
     landed.patches["p-m1"].review!.parent = 326000;
     assert.match(renderRequest(landed, ctx, true).value, /class="lando"/);
+    // Above an abandoned revision: Lando lands it, the abandoned one closed.
+    const m2 = landed.patches["p-m2"];
+    landed.patches["p-m0"] = { ...structuredClone(m2), id: "p-m0", item: undefined, revision: 325990, review: { ...structuredClone(m2.review!), revision: 325990, status: "abandoned", parent: 326000 } };
+    landed.patches["p-m1"].review!.parent = 325990;
+    assert.match(renderRequest(landed, ctx, true).value, /class="lando"/);
     const above = structuredClone(get("r-20261001-mouse-button"));
     above.patches["p-m1"].review!.parent = 325999;
     assert.doesNotMatch(renderRequest(above, ctx, true).value, /class="lando"/);

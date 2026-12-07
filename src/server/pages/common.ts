@@ -202,7 +202,8 @@ export function landoReady(r: RequestState, p: PatchView): boolean {
   const seen = new Set<string>([p.id]);
   for (let parent = p.review?.parent; parent !== undefined; ) {
     const below = byRev.get(parent);
-    if (!below || seen.has(below.id) || !(isLanded(r, below) || isLandable(r, below))) return false;
+    // Abandoned: closed, to Lando, which lands what's above it.
+    if (!below || seen.has(below.id) || !(isLanded(r, below) || isLandable(r, below) || below.review?.status === "abandoned")) return false;
     seen.add(below.id);
     parent = below.review?.parent;
   }
