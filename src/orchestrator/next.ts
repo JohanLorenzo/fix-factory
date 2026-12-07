@@ -1863,24 +1863,36 @@ class Planner {
 
   // Whether an interdiff against what Phabricator has holds anything worth a resubmit: code, or a first line that
   // changed other than by reviewers Phabricator already has (one added there by hand). A change to the rest of the
-  // commit message alone isn't: it goes with the next resubmit.
-  private unsent(p: PatchView, diff: string): boolean {
+  // commit message alone isn't, it goes with the next resubmit: unless it's what was asked of its author (answered: an
+  // answer to your comment or a review), which Phabricator's summary shows.
+  private unsent(p: PatchView, diff: string, answered: boolean): boolean {
     if (!diff.trim()) return false;
     const files = diff.split(/^(?=diff --git )/m).filter((f) => f.trim());
     if (files.length !== 1 || !files[0].startsWith("diff --git a/COMMIT_MSG ")) return true;
     // The first line is the hunk's first line, unchanged or not: COMMIT_MSG hunks start at line 1 for it.
     const hunks = files[0].split(/^(?=@@ )/m).slice(1);
     const first = hunks.find((h) => /^@@ -1(,\d+)? \+1(,\d+)? @@/.test(h));
-    if (!first) return false;
-    const lines = first.split("\n").slice(1);
+    const lines = first?.split("\n").slice(1) ?? [];
     const old = lines.find((l) => l.startsWith("-") || l.startsWith(" "));
     const neu = lines.find((l) => l.startsWith("+") || l.startsWith(" "));
+    const title = new Set([old, neu].filter((l) => l !== undefined && !l.startsWith(" ")));
+    if (answered && hunks.some((h) => h.split("\n").slice(1).some((l) => /^[-+]/.test(l) && !title.has(l)))) return true;
     if (!old || !neu || old.slice(1) === neu.slice(1)) return false;
     const reviewers = (l: string) => /,?\s*r=(\S+?)\.?$/.exec(l)?.[1].split(",").filter(Boolean);
     const strip = (l: string) => l.slice(1).replace(/,?\s*r=\S+$/, "");
     if (strip(old) !== strip(neu)) return true;
     const onPhab = new Set((p.review?.reviewers ?? []).map((r) => r.name));
     return !(reviewers(neu) ?? []).every((r) => onPhab.has(r));
+  }
+
+  // Whether its author's latest commit for it answers something asked since Phabricator got its version: your comment or
+  // message, a review's comments.
+  private answeredSinceSent(p: PatchView): boolean {
+    const author = p.item ? this.authorReport(p.item) : undefined;
+    if (!author) return false;
+    const sent = this.s.patchSent[p.id]?.at(-1)?.t ?? p.submittedAt;
+    const j = author.job;
+    return sent !== undefined && j.startedAt > Date.parse(sent) && (j.name === "address-review" || (j.purpose.reason !== undefined && CHANGES_AFTER_SUBMIT.includes(j.purpose.reason)));
   }
 
   // Your messages to a running author that ended before its next tool call (inbox.ts): its session, resumed with
@@ -4793,7 +4805,7 @@ class Planner {
       const dismissed = Math.max(0, ...[...this.view.dismissed].filter(([k]) => k.startsWith("resubmit:") && this.view.flagPatch.get(k) === p.id).map(([, t]) => t));
       const seen = this.view.jobs.filter((j) => j.purpose.what === "interdiff" && j.purpose.patch === p.id && succeeded(j) && j.end!.at <= dismissed).at(-1);
       if (inter && seen && this.out<{ diff: string }>(seen).diff === this.out<{ diff: string }>(inter).diff) continue;
-      if (inter && this.unsent(p, this.out<{ diff: string }>(inter).diff)) {
+      if (inter && this.unsent(p, this.out<{ diff: string }>(inter).diff, this.answeredSinceSent(p))) {
         const stale = this.out<{ method?: string }>(inter).method === "context-changed";
         this.raise(`resubmit:${st.id}:phab-${p.review!.diff!.id}:${p.sha.slice(0, 12)}`, {
           action: `Resubmit D${p.revision}`,
@@ -4816,13 +4828,13 @@ class Planner {
       // Asked to resubmit before its interdiff could say why (lines next to its change changed on central): asked again,
       // saying so.
       const stale = "its diff on Phabricator no longer applies to central, which changed lines next to it: Lando would fail to land it · interdiff below";
-      if (inter && this.out<{ method?: string }>(inter).method === "context-changed" && n.detail !== stale && this.unsent(p, this.out<{ diff: string }>(inter).diff)) {
+      if (inter && this.out<{ method?: string }>(inter).method === "context-changed" && n.detail !== stale && this.unsent(p, this.out<{ diff: string }>(inter).diff, this.answeredSinceSent(p))) {
         this.clear(n.key);
         this.raise(`${n.key}:context`, { action: n.action, detail: stale, ...(n.stack ? { stack: n.stack } : {}), patch: p.id });
         continue;
       }
       // Phabricator has that code already: nothing to resubmit, only its replies to post (an answer that changed no code).
-      if (base === p.sha || (inter && !this.unsent(p, this.out<{ diff: string }>(inter).diff))) {
+      if (base === p.sha || (inter && !this.unsent(p, this.out<{ diff: string }>(inter).diff, this.answeredSinceSent(p)))) {
         const replies = unpostedReplies(p);
         if (replies) this.raise(`reply:${n.key}`, { action: `Post ${replies} ${replies === 1 ? "reply" : "replies"} on D${p.revision}`, detail: "an answer that changes no code: the draft replies are on its row", stack: n.stack, patch: p.id });
         this.clear(n.key);

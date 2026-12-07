@@ -5595,11 +5595,19 @@ describe("9. a try push of a submitted stack", () => {
     assert.equal(run("#dom-core-reviewers"), true, "a reviewer it doesn't have");
   });
 
-  it("a commit message whose only change is in its body asks for no resubmit; a new title does", () => {
-    const run = (diff: string) => {
+  it("a commit message whose only change is in its body asks for no resubmit, unless its author changed it as asked; a new title does", () => {
+    const run = (diff: string, answer = false) => {
       const sc = inReview();
       sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
       const p = sc.state().patches["p-test-a"];
+      if (answer) {
+        // Its author's run on your comment, since it was submitted.
+        const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "comment", { message: "explain it in the commit message" }, "investigating");
+        assert.ok(plan && plan !== "busy");
+        plan.purpose.key = "author:i-test-a:comment:c-1";
+        sc.startJob(plan);
+        sc.complete(plan.purpose.key, { report: fixed([p.sha]) });
+      }
       sc.add({ type: "needs-user", request: ID, key: "resubmit:root:jx", action: "Resubmit D101", detail: "", stack: "root", patch: "p-test-a" });
       sc.add({ type: "review-status", request: ID, patch: "p-test-a", ...p.review!, diff: { id: 1, commit: p.pastShas![0], created: "2026-01-01T00:00:00.000Z" } });
       const inter = sc.settle().find((k) => k.startsWith("interdiff:p-test-a:phab-"))!;
@@ -5609,6 +5617,7 @@ describe("9. a try push of a submitted stack", () => {
     };
     assert.equal(run("@@ -1,3 +1,5 @@\n Bug 999 - Fix a, r=smaug.\n \n Body.\n+\n+More body.\n"), false, "a paragraph more");
     assert.equal(run("@@ -3,1 +3,2 @@\n Body.\n+More body.\n"), false, "a hunk below the title");
+    assert.equal(run("@@ -1,3 +1,5 @@\n Bug 999 - Fix a, r=smaug.\n \n Body.\n+\n+More body.\n", true), true, "what you asked its author for");
     assert.equal(run("@@ -1,3 +1,3 @@\n-Bug 999 - Fix a, r=smaug.\n+Bug 998 - Fix a, r=smaug.\n \n Body.\n"), true, "another bug");
   });
 
