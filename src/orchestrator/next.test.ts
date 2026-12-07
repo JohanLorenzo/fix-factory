@@ -4450,6 +4450,7 @@ describe("10. an author dropping a patch of its fix", () => {
   it("keeps each remaining commit on its own patch, drops the other from the stack, and asks you to abandon its revision", () => {
     const sc = backedOutAndAsked();
     assert.ok(sc.state().stacks.root.order.includes("p-test-b") && sc.state().stacks.root.order.includes("p-test-b-2"));
+    sc.add({ type: "dep", request: ID, dep: { patch: "p-test-b-2", needs: "p-test-b", kind: "hard", reason: "r", source: "reviewer" } });
     command(sc, { cmd: "comment-fix", patch: "p-test-b", text: "Abandon the test fix, keep the product fix in a new bug" });
     const answer = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("author:i-test-b:comment:"))!.purpose.key;
     // "left as-is" with a changed commit is a new version: refused.
@@ -4465,6 +4466,7 @@ describe("10. an author dropping a patch of its fix", () => {
       }
     const b2 = sc.state().patches["p-test-b-2"];
     assert.equal(b2.sha, sha("c"), "the product fix's commit stays on its patch");
+    assert.deepEqual(b2.deps.map((d) => d.needs), [], "nor waits for the dropped one to land");
     assert.ok(b2.bugDraft, "with its bug to file");
     assert.equal(sc.state().patches["p-test-b"].sha, sha("6"), "the dropped patch keeps its last version");
     assert.ok(!sc.state().stacks.root.order.includes("p-test-b"), "out of the stack");

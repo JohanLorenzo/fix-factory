@@ -5034,6 +5034,13 @@ class Planner {
   // Patches their authors dropped (a new version of their fix without them, reviewed) leave their stacks, which are
   // then rebuilt without them; on Phabricator, you abandon them.
   private droppedPatches(): void {
+    // What needed a dropped patch doesn't wait for it: it will never land (its author folded what it needed elsewhere).
+    for (const p of Object.values(this.s.patches)) {
+      for (const d of p.deps) {
+        const needed = this.s.patches[d.needs];
+        if (needed?.item !== undefined && droppedPatch(this.s, needed) && !this.liveStacks().some((st) => st.order.includes(needed.id))) this.event(this.ev("dep-removed", { patch: p.id, needs: d.needs, final: true }));
+      }
+    }
     for (const st of this.liveStacks()) {
       const dropped = st.order.filter((pid) => {
         const p = this.s.patches[pid];
