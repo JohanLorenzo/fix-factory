@@ -1994,15 +1994,17 @@ describe("test plan", () => {
 
 describe("the stack's test plans panel", () => {
   const panel = (r: RequestState) => /<details class="tp-panel"[^]*?<\/form><\/div><\/div><\/details>/.exec(renderRequest(r, ctx, true).value)?.[0] ?? "";
-  it("lists each plan with a checkbox, checked when its revision doesn't have it, a box to revise it, and one Send for the checked ones", () => {
+  it("lists each plan with a checkbox you check once you accepted it, what its revision needs, a box to revise it, and one Send for the checked ones", () => {
     const r = structuredClone(get("r-20261005-newtab"));
     assert.equal(panel(r), "", "no plan, no panel");
     r.patches["p-panel"].testPlan = "- Widened the race: 0/20 with the fix.";
     let h = panel(r);
     assert.match(h, /<summary class="btn small"[^>]*>Test plans<\/summary>/);
-    assert.ok(h.includes(`<input type="checkbox" name="command" form="tp-send-${r.id}-${stackOfPatch(r, "p-panel")!.id}" value="${escapeHtml(JSON.stringify({ cmd: "set-test-plan", request: r.id, patch: "p-panel", text: r.patches["p-panel"].testPlan }))}" checked`));
+    assert.ok(h.includes(`<input type="checkbox" name="command" form="tp-send-${r.id}-${stackOfPatch(r, "p-panel")!.id}" value="${escapeHtml(JSON.stringify({ cmd: "set-test-plan", request: r.id, patch: "p-panel", text: r.patches["p-panel"].testPlan }))}" title="Accepted: Send sets it on D327083">`), "unchecked until you accept it");
+    assert.match(h, /<span class="tp-todo">To set on D327083<\/span>/);
     assert.ok(h.includes(cmd({ cmd: "revise-test-plan", request: r.id, patch: "p-panel" })));
-    assert.match(h, /<button class="btn primary" data-tp-send>Send 1 test plan<\/button>/);
+    assert.match(h, /<textarea class="oneline" name="text" required rows="1"/);
+    assert.match(h, /<button class="btn primary" data-tp-send disabled>Send 0 test plans<\/button>/);
     // Its revision has it: not checked, nothing to send.
     r.patches["p-panel"].testPlanSent = { revision: 327083, text: r.patches["p-panel"].testPlan, t: "2026-10-16T08:00:00.000Z" };
     h = panel(r);

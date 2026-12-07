@@ -670,10 +670,18 @@ details.tp-panel > summary::-webkit-details-marker { display: none; }
 .tp-headline { padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
 .tp-headline .tp-close { margin-left: auto; }
 .tp-list { overflow: auto; padding: 0 14px; flex: 1; min-height: 0; }
-.tp-entry { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.tp-entry { display: flex; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-top: 1px solid var(--border); cursor: pointer; }
+.tp-entry.tp-done { cursor: default; }
+/* Checked: you accepted it. */
+.tp-entry:has(.tp-check input:checked) { background: color-mix(in srgb, var(--good) 10%, transparent); }
 .tp-check { flex: none; padding-top: 2px; }
 .tp-main { flex: 1; min-width: 0; }
-.tp-title { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
-.tp-title .sub { margin-left: auto; white-space: nowrap; }
+.tp-title { display: flex; gap: 6px; align-items: baseline; }
+.tp-title > .sub, .tp-title > .tp-todo { margin-left: auto; white-space: nowrap; }
+.tp-todo { color: var(--accent); font-weight: 600; }
+/* One line each, opening on the plan as the pointer comes over it (or while you type in it). */
+.tp-entry:not(:hover):not(:focus-within) .tp-title > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tp-entry:not(:hover):not(:focus-within) .tp-main > :not(.tp-title) { display: none; }
+.tp-main > .testplan { margin-top: 4px; }
 .tp-main > form.revise { margin-top: 6px; }
 .tp-foot { padding: 10px 14px; display: flex; justify-content: flex-end; border-top: 1px solid var(--border); }

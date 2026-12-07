@@ -147,6 +147,33 @@
   document.addEventListener("change", function (event) {
     if (event.target.matches && event.target.matches("input[type=checkbox][form]")) countTestPlans(document);
   });
+  // A click on a test plan (not on its links and controls, nor a selection of its text) checks or unchecks it.
+  document.addEventListener("click", function (event) {
+    var t = event.target;
+    var entry = t.closest && t.closest(".tp-entry");
+    if (!entry || t.closest("a, button, input, textarea, label, summary, form, details.job")) return;
+    if (!window.getSelection().isCollapsed) return;
+    var box = entry.querySelector(".tp-check input");
+    if (!box || box.disabled) return;
+    box.checked = !box.checked;
+    countTestPlans(document);
+  });
+  // The test plans' list stays where you scrolled it, through the request's refreshes and the page's reloads.
+  document.addEventListener(
+    "scroll",
+    function (event) {
+      var list = event.target;
+      var panel = list.matches && list.matches(".tp-list") && list.closest("details.tp-panel");
+      if (panel) sessionStorage.setItem("tp-scroll " + keyOf(panel), String(list.scrollTop));
+    },
+    true
+  );
+  function restoreScroll(root) {
+    root.querySelectorAll("details.tp-panel[open] .tp-list").forEach(function (list) {
+      var top = sessionStorage.getItem("tp-scroll " + keyOf(list.closest("details.tp-panel")));
+      if (top !== null) list.scrollTop = Number(top);
+    });
+  }
   // The test plans' panel closes with its Close button, a click beside it, or Escape (not while a moz-phab run's
   // panel is over it).
   document.addEventListener("click", function (event) {
@@ -354,6 +381,7 @@
         restoreFields(fresh, typed);
         typing();
         reopenFolds(fresh);
+        restoreScroll(fresh);
         // One that came open without its conversation on the page yet.
         fresh.querySelectorAll("details[data-watch][open]").forEach(function (d) {
           if (!d.querySelector(".activity").dataset.text) loadActivity(d);
@@ -441,6 +469,7 @@
             var parent = box.parentNode;
             box.replaceWith(fresh);
             reopenFolds(parent);
+            restoreScroll(parent);
             // Those it came with open fire no toggle event.
             parent.querySelectorAll("details[open]").forEach(foldOpened);
             if (d.matches("details[data-tasks]") && d.open) loadTasks(d);
@@ -452,6 +481,7 @@
       });
     }
     if (d.matches && d.matches("details[data-watch]") && d.open) loadActivity(d);
+    if (d.matches && d.matches("details.tp-panel") && d.open) restoreScroll(d);
     // A try push's jobs, once: its dry run doesn't change.
     if (d.matches && d.matches("details[data-tasks]") && d.open) loadTasks(d);
   }
