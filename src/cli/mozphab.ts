@@ -25,6 +25,7 @@ export interface RunInfo {
   stack: string;
   item?: string; // the item of the patch a --single run sends
   single?: string; // the commit a --single run sends
+  upTo?: string; // the topmost commit a run up to a patch sends
   key?: string; // the land ⚑ a reorg answers
   name: string; // what its button says: "moz-phab submit", "moz-phab reorg"…
   command: string;
@@ -134,7 +135,7 @@ export function recordRun(dir: string, endedAt = Date.now()): object {
   const profile = profileOf(info.mozbuild, info.startedAt, endedAt);
   if (profile) copyFileSync(profile, join(job, "mach-profile-1.json"));
   const codeVersion = spawnSync("git", ["rev-parse", "HEAD"], { cwd: import.meta.dirname, encoding: "utf8" }).stdout.trim();
-  const command = { cmd: "mozphab-ran" as const, request: info.request, job: id, stack: info.stack, ...(info.item ? { item: info.item } : {}), ...(info.single ? { single: info.single } : {}), ...(info.key ? { key: info.key } : {}), ...(existsSync(join(dir, "cancelled")) ? { cancelled: true } : {}), name: info.name, command: info.command, cwd: info.cwd, startedAt: new Date(info.startedAt).toISOString(), exitCode, durationMs: endedAt - info.startedAt, profiles: profile ? 1 : 0, codeVersion };
+  const command = { cmd: "mozphab-ran" as const, request: info.request, job: id, stack: info.stack, ...(info.item ? { item: info.item } : {}), ...(info.single ? { single: info.single } : {}), ...(info.upTo ? { upTo: info.upTo } : {}), ...(info.key ? { key: info.key } : {}), ...(existsSync(join(dir, "cancelled")) ? { cancelled: true } : {}), name: info.name, command: info.command, cwd: info.cwd, startedAt: new Date(info.startedAt).toISOString(), exitCode, durationMs: endedAt - info.startedAt, profiles: profile ? 1 : 0, codeVersion };
   appendCommand(stateDir, command);
   return command;
 }

@@ -217,9 +217,8 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true);
       break;
     case "copied-submit": {
-      // A --single submit sends its patch only.
-      const single = c.single === undefined ? undefined : s.stacks[c.stack]?.order.find((pid) => s.patches[pid]?.sha === c.single);
-      ev({ type: "submit-copied", stack: c.stack, ...(single ? { patch: single } : {}), ...(c.running ? { running: true } : {}) });
+      // A --single submit sends its patch only, one up to a patch those under it too.
+      ev({ type: "submit-copied", stack: c.stack, ...sentPart(s, c), ...(c.running ? { running: true } : {}) });
       done(true);
       break;
     }
@@ -233,8 +232,7 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       if (c.exitCode === 0 && !c.cancelled) {
         if (c.key?.startsWith("land:")) ev({ type: "user-done", key: c.key, reorg: true });
         else if (c.key === undefined && c.name.startsWith("moz-phab submit")) {
-          const single = c.single === undefined ? undefined : s.stacks[c.stack]?.order.find((pid) => s.patches[pid]?.sha === c.single);
-          ev({ type: "submit-sent", stack: c.stack, ...(single ? { patch: single } : {}) });
+          ev({ type: "submit-sent", stack: c.stack, ...sentPart(s, c) });
         }
         ev({ type: "poll-requested" });
       }
@@ -1038,6 +1036,14 @@ export const STOPPED = "stopped by you";
 
 // Your comments are shown on the patch with the summary of the run that answered them.
 // Its draft replies to reviewers, which what it changes may make wrong.
+// What a submit sends of its stack, by the patches the page named by commit: one (--single), or those up to one.
+function sentPart(s: RequestState, c: { stack: string; single?: string; upTo?: string }): { patch?: PatchId; upTo?: PatchId } {
+  const of = (sha: string | undefined) => (sha === undefined ? undefined : s.stacks[c.stack]?.order.find((pid) => s.patches[pid]?.sha === sha));
+  const patch = of(c.single);
+  const upTo = of(c.upTo);
+  return { ...(patch ? { patch } : {}), ...(upTo ? { upTo } : {}) };
+}
+
 function draftsNote(s: RequestState, item: ItemId): string {
   const drafts = Object.values(s.patches)
     .filter((p) => p.item === item)

@@ -835,7 +835,7 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
   // that fails, sent nothing.
   async function postMozPhab(req: IncomingMessage, res: ServerResponse): Promise<void> {
     sameOrigin(req);
-    const b = jsonBody<{ request: string; stack?: string; single?: string; key?: string }>(await readBody(req));
+    const b = jsonBody<{ request: string; stack?: string; single?: string; upTo?: string; key?: string }>(await readBody(req));
     const r = getRequest(b.request);
     const mozPhab = opts.config.mozPhabCommand;
     let command: string;
@@ -855,16 +855,18 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
       if (!stack) throw new HttpError(400, `unknown stack: ${b.stack}`);
       const single = b.single === undefined ? undefined : stack.order.map((p) => r.patches[p]).find((p) => p?.sha === b.single);
       if (b.single !== undefined && !single) throw new HttpError(400, `${b.single} isn't a patch of ${stack.id}`);
+      const upTo = b.upTo === undefined ? undefined : stack.order.map((p) => r.patches[p]).find((p) => p?.sha === b.upTo);
+      if (b.upTo !== undefined && !upTo) throw new HttpError(400, `${b.upTo} isn't a patch of ${stack.id}`);
       item = single?.item;
-      command = mozPhabCommand(r, stack, mozPhab, b.single);
-      name = b.single ? "moz-phab submit --single" : "moz-phab submit";
+      command = mozPhabCommand(r, stack, mozPhab, b.single, b.upTo);
+      name = b.single ? "moz-phab submit --single" : b.upTo ? "moz-phab submit up to a patch" : "moz-phab submit";
       cwd = stack.worktree;
       stackId = stack.id;
       // Until it ends, moz-phab may rewrite the branch: the factory leaves it alone. What it sends is recorded once it
       // went through (mozphab-ran).
-      appendCommand({ cmd: "copied-submit", request: r.id, stack: stack.id, ...(single ? { single: single.sha } : {}), running: true });
+      appendCommand({ cmd: "copied-submit", request: r.id, stack: stack.id, ...(single ? { single: single.sha } : {}), ...(upTo ? { upTo: upTo.sha } : {}), running: true });
     }
-    const id = startRun(opts.config.stateDir, { request: r.id, stack: stackId, ...(item ? { item } : {}), ...(b.single ? { single: b.single } : {}), ...(b.key ? { key: b.key } : {}), name, command, cwd, mozbuild }, opts.shell);
+    const id = startRun(opts.config.stateDir, { request: r.id, stack: stackId, ...(item ? { item } : {}), ...(b.single ? { single: b.single } : {}), ...(b.upTo ? { upTo: b.upTo } : {}), ...(b.key ? { key: b.key } : {}), name, command, cwd, mozbuild }, opts.shell);
     send(res, 200, "application/json", JSON.stringify({ id, command }));
   }
 

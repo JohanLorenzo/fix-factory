@@ -226,8 +226,8 @@ export type Event =
   | (EventBase & { type: "meta-bug"; bug: number | null; draft?: BugDraft })
   | (EventBase & { type: "try-planned"; push: PushId; purpose: string; title?: string; command: string[]; taskCount?: number })
   | (EventBase & { type: "try-declined"; push: PushId; text: string; by?: "factory"; replan?: true }) // you said no, or the factory withdrew it
-  | (EventBase & { type: "submit-copied"; stack: string; patch?: PatchId; running?: true }) // patch: a --single submit's, the stack's others left as they are; running: the page runs it, a submit-sent once it went through
-  | (EventBase & { type: "submit-sent"; stack: string; patch?: PatchId }) // the page's moz-phab submit went through: Phabricator has the stack (or patch) as it is
+  | (EventBase & { type: "submit-copied"; stack: string; patch?: PatchId; upTo?: PatchId; running?: true }) // patch: a --single submit's, the stack's others left as they are; upTo: the topmost patch a submit sends, those above it left as they are; running: the page runs it, a submit-sent once it went through
+  | (EventBase & { type: "submit-sent"; stack: string; patch?: PatchId; upTo?: PatchId }) // the page's moz-phab submit went through: Phabricator has the stack (or patch) as it is
   | (EventBase & { type: "try-pushed"; push: PushId; rev: string; url: string })
   | (EventBase & { type: "poll-requested" })
   | (EventBase & { type: "item-group"; item: ItemId; group: FailureGroup }) // its group, corrected
@@ -264,11 +264,11 @@ export type Command =
   | (CommandBase & { cmd: "approve-push"; push: PushId })
   | (CommandBase & { cmd: "decline-push"; push: PushId; text: string })
   | (CommandBase & { cmd: "revise-push"; push: PushId; text: string }) // the agent that planned it plans what replaces it, from your text
-  | (CommandBase & { cmd: "copied-submit"; stack: string; single?: string; running?: boolean }) // you copied its moz-phab command; single: its --single's commit; running: the page runs it, what it sends recorded once it went through (mozphab-ran)
+  | (CommandBase & { cmd: "copied-submit"; stack: string; single?: string; upTo?: string; running?: boolean }) // you copied its moz-phab command; single: its --single's commit; upTo: the topmost commit it sends, those above it left as they are; running: the page runs it, what it sends recorded once it went through (mozphab-ran)
   | (CommandBase & { cmd: "copied-reorg"; key: string }) // you copied the moz-phab reorg command of that land ⚑
   // A moz-phab command the page ran (server.ts), ended: a job of the request's, its log and profile already in its
   // directory (profiles: 1 when moz-phab saved one). item: the item of the patch a --single run sent.
-  | (CommandBase & { cmd: "mozphab-ran"; job: string; stack: string; item?: ItemId; key?: string; single?: string; cancelled?: boolean; name: string; command: string; cwd: string; startedAt: string; exitCode: number; durationMs: number; profiles: number; codeVersion: string })
+  | (CommandBase & { cmd: "mozphab-ran"; job: string; stack: string; item?: ItemId; key?: string; single?: string; upTo?: string; cancelled?: boolean; name: string; command: string; cwd: string; startedAt: string; exitCode: number; durationMs: number; profiles: number; codeVersion: string })
   | (CommandBase & { cmd: "set-bug"; patch: PatchId; bug: number })
   | (CommandBase & { cmd: "comment-bug-draft"; patch: PatchId | "meta"; text: string })
   | (CommandBase & { cmd: "stack-comments"; stack: string; comments: { patch: PatchId; text: string }[] })

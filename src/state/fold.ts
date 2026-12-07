@@ -25,10 +25,12 @@ export function firstLine(question: string): string {
 }
 
 // What a submit sent: the stack as it is, or its one patch (--single), which leaves the order and the stack's other
-// patches as Phabricator has them.
-function submitSent(s: RequestState, stack: string, patch: PatchId | undefined): void {
-  if (patch === undefined) s.stacks[stack].submittedOrder = [...s.stacks[stack].order];
-  for (const id of s.stacks[stack].order) if (s.patches[id]?.revision !== undefined && (patch === undefined || patch === id)) s.patches[id].sentSha = s.patches[id].sha;
+// patches as Phabricator has them, or its patches up to one (upTo), those above it left as Phabricator has them.
+function submitSent(s: RequestState, stack: string, patch: PatchId | undefined, upTo: PatchId | undefined): void {
+  const st = s.stacks[stack];
+  const sent = patch !== undefined ? [patch] : upTo !== undefined ? st.order.slice(0, st.order.indexOf(upTo) + 1) : st.order;
+  if (patch === undefined) st.submittedOrder = [...sent, ...(upTo !== undefined ? (st.submittedOrder ?? []).filter((id) => !sent.includes(id)) : [])];
+  for (const id of sent) if (s.patches[id]?.revision !== undefined) s.patches[id].sentSha = s.patches[id].sha;
 }
 
 export function foldEvents(events: readonly Event[]): RequestState {
@@ -418,11 +420,11 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "submit-copied":
           if (s.stacks[e.stack]) {
             s.stacks[e.stack].submitCopied = e.t;
-            if (!e.running) submitSent(s, e.stack, e.patch);
+            if (!e.running) submitSent(s, e.stack, e.patch, e.upTo);
           }
           break;
         case "submit-sent":
-          if (s.stacks[e.stack]) submitSent(s, e.stack, e.patch);
+          if (s.stacks[e.stack]) submitSent(s, e.stack, e.patch, e.upTo);
           break;
         case "try-planned": {
           const p = push(e.push);

@@ -892,6 +892,30 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.doesNotMatch(menu(), /--single/);
   });
 
+  it("an approved patch below its stack's top offers moz-phab submit up to here in its ⋯ menu, disabled while a patch under it isn't approved", () => {
+    const r = approvedAll(get("r-20261007-focus"));
+    const stack = Object.values(r.stacks).find((s) => s.order.includes("p-focus"))!;
+    const item = r.patches["p-focus"].item!;
+    r.items["i-under"] = { ...structuredClone(r.items[item]), id: "i-under" };
+    r.patches["p-under"] = { ...structuredClone(r.patches["p-focus"]), id: "p-under", item: "i-under", sha: "u".repeat(40), title: "Bug 1 - Under it, r=x" };
+    r.items["i-over"] = { ...structuredClone(r.items[item]), id: "i-over" };
+    r.patches["p-over"] = { ...structuredClone(r.patches["p-focus"]), id: "p-over", item: "i-over", sha: "o".repeat(40), title: "WIP: Bug 2 - Over it" };
+    r.patches["p-under"].approved = { ...r.patches["p-focus"].approved!, sha: "u".repeat(40) };
+    stack.order.unshift("p-under");
+    stack.order.push("p-over");
+    const menu = (p: string) => /<details class="menu">[^]*?<\/details>/.exec(rowOf(renderRequest(r, ctx, true).value, `patch-${p}`))?.[0] ?? "";
+    assert.match(menu("p-focus"), /moz-phab submit uuuuuuuuuuuu\^ p-focus00000<\/textarea><button type="button" class="btn small primary" data-mozphab="[^"]*upTo[^"]*" title="Runs it here[^"]*">moz-phab submit up to here<\/button>/);
+    // The top patch: that's the stack's own moz-phab submit.
+    r.patches["p-over"].title = "Bug 2 - Over it, r=x";
+    r.patches["p-over"].approved = { ...r.patches["p-focus"].approved!, sha: "o".repeat(40) };
+    assert.match(menu("p-over"), /moz-phab --single/);
+    assert.doesNotMatch(menu("p-over"), /up to here/);
+    // A patch under it waiting for your review: disabled, saying which.
+    delete r.patches["p-under"].approved;
+    assert.match(menu("p-focus"), /<button[^>]* disabled title="Sends the patches under it too: “Bug 1 - Under it, r=x” isn&#39;t approved, or is WIP\/DEBUG">moz-phab submit up to here<\/button>/);
+    assert.doesNotMatch(menu("p-under"), /up to here/, "not approved itself: not offered");
+  });
+
   it("8. submit: the summary line tells try from the pushes made, not a declined one", () => {
     const r = structuredClone(get("r-20261007-focus"));
     r.pushes.x = { id: "x", purpose: "p", command: [], declined: "no" };

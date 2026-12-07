@@ -415,13 +415,14 @@ export function patchViewUrl(r: RequestState, p: PatchView): string {
 // The moz-phab command of a stack: run by the page (mozphab-runs.ts), or copied to run yourself.
 // On the stack's branch: its worktree may have its try branch checked out.
 // One patch (single): moz-phab submits only that commit, the stack's others stay as they are on Phabricator.
+// Up to a patch (upTo): from its first patch that hasn't landed up to that commit, those above it as they are.
 // From the stack's base on when it's a branch of the request.s own (<request>-base: central with commits autoland has, baseCommits):
 // moz-phab would take those for the stack's (its start is exclusive, as git's start..end). Landed patches still at the
 // bottom of its branch (autoland has them, central not yet) are left out too: moz-phab would reopen their revisions.
-export function mozPhabCommand(r: RequestState, stack: StackView, mozPhab = "moz-phab", single?: string): string {
+export function mozPhabCommand(r: RequestState, stack: StackView, mozPhab = "moz-phab", single?: string, upTo?: string): string {
   const first = stack.order.findIndex((pid) => !isLanded(r, r.patches[pid]));
-  const from = single ? "" : first > 0 ? ` ${r.patches[stack.order[first]].sha.slice(0, 12)}^` : stack.base?.endsWith("-base") ? ` ${stack.base}` : "";
-  return `cd ${stack.worktree} && git switch ${stack.branch} && ${mozPhab} submit${single ? ` --single ${single.slice(0, 12)}` : from}`;
+  const from = single ? "" : first > 0 || upTo ? ` ${r.patches[stack.order[first]].sha.slice(0, 12)}^` : stack.base?.endsWith("-base") ? ` ${stack.base}` : "";
+  return `cd ${stack.worktree} && git switch ${stack.branch} && ${mozPhab} submit${single ? ` --single ${single.slice(0, 12)}` : from}${upTo ? ` ${upTo.slice(0, 12)}` : ""}`;
 }
 
 // From its first commit that hasn't landed (landed ones still in its branch stay where Phabricator has them) up to
@@ -453,10 +454,28 @@ function reorgButton(r: RequestState, stack: StackView, key: string, ctx: Render
   return mozPhabControl(`mozphab-reorg-${r.id}-${stack.id}`, "moz-phab reorg", mozPhabReorgCommand(r, stack, ctx.mozPhab), { request: r.id, key });
 }
 
-function mozPhabButton(r: RequestState, stack: StackView, disabled: string | undefined, ctx: RenderContext, single?: string): Html {
+function mozPhabButton(r: RequestState, stack: StackView, disabled: string | undefined, ctx: RenderContext, single?: string, upTo?: string): Html {
   const request = r.id;
-  const id = `mozphab-${request}-${stack.id}${single ? `-${single.slice(0, 12)}` : ""}`;
-  return mozPhabControl(id, single ? "moz-phab --single" : "moz-phab submit", mozPhabCommand(r, stack, ctx.mozPhab, single), { request, stack: stack.id, ...(single ? { single } : {}) }, disabled);
+  const id = `mozphab-${request}-${stack.id}${single ? `-${single.slice(0, 12)}` : ""}${upTo ? `-to-${upTo.slice(0, 12)}` : ""}`;
+  return mozPhabControl(id, single ? "moz-phab --single" : upTo ? "moz-phab submit up to here" : "moz-phab submit", mozPhabCommand(r, stack, ctx.mozPhab, single, upTo), { request, stack: stack.id, ...(single ? { single } : {}), ...(upTo ? { upTo } : {}) }, disabled);
+}
+
+// In an approved patch's ⋯ menu, below the stack's top: moz-phab submit of the stack up to it, to send what's ready
+// while a patch above it needs more work. Not while a patch under it waits for your review or is WIP/DEBUG.
+export function submitUpToEntry(r: RequestState, p: PatchView, ctx: RenderContext): Html | null {
+  const stack = stackOfPatch(r, p.id);
+  if (!stack || isLanded(r, p) || reviewStatus(p, ctx.fingerprint) !== "approved" || wipTitle(p.title)) return null;
+  const open = stack.order.map((id) => r.patches[id]).filter((q) => !isLanded(r, q));
+  const at = open.indexOf(p);
+  if (at === open.length - 1) return null;
+  const under = open.slice(0, at);
+  const unready = under.filter((q) => wipTitle(q.title) || reviewStatus(q, ctx.fingerprint) !== "approved");
+  const why = unready.length ? `Sends the patches under it too: ${unready.map((q) => `“${q.title}”`).join(", ")} ${unready.length === 1 ? "isn't" : "aren't"} approved, or ${unready.length === 1 ? "is" : "are"} WIP/DEBUG` : undefined;
+  return html`<span>${mozPhabButton(r, stack, why, ctx, undefined, p.sha)}${why ? html` <span class="sub">${why}</span>` : null}</span>`;
+}
+
+function wipTitle(title: string): boolean {
+  return /^(WIP|DEBUG)\b/i.test(title) || /DO NOT LAND/i.test(title);
 }
 
 // In an approved patch's ⋯ menu, before it's on Phabricator: moz-phab submit --single, to send that one ahead of the
@@ -465,7 +484,7 @@ function mozPhabButton(r: RequestState, stack: StackView, disabled: string | und
 export function singleSubmitEntry(r: RequestState, p: PatchView, ctx: RenderContext): Html | null {
   const stack = stackOfPatch(r, p.id);
   if (!stack || p.revision !== undefined || isLanded(r, p) || reviewStatus(p, ctx.fingerprint) !== "approved") return null;
-  if (/^(WIP|DEBUG)\b/i.test(p.title) || /DO NOT LAND/i.test(p.title)) return null;
+  if (wipTitle(p.title)) return null;
   const needs = unsentDeps(r, p, stack);
   const why = needs.length ? `Doesn't apply on central without ${needs.map((d) => `“${d.title}”`).join(", ")}, not on Phabricator yet: send ${needs.length === 1 ? "it" : "them"} first` : undefined;
   return html`<span>${mozPhabButton(r, stack, why, ctx, p.sha)}${why ? html` <span class="sub">${why}</span>` : null}</span>`;

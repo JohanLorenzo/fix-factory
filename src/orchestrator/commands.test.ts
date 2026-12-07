@@ -75,6 +75,20 @@ describe("commands", () => {
     assert.deepEqual(sc.state().stacks.a.submittedOrder, ["p-a", "p-b"]);
   });
 
+  it("copied-submit up to a patch sends it and those under it: those above it, and their place, stay as Phabricator has them", () => {
+    const sc = withPatch();
+    sc.add({ type: "patch", request: ID, patch: "p-b", item: "i-a", sha: sha("2"), worktree: "/wt/a", title: "Bug 2 - Other", bug: 2 });
+    sc.add({ type: "patch", request: ID, patch: "p-c", item: "i-a", sha: sha("5"), worktree: "/wt/a", title: "Bug 3 - Top", bug: 3 });
+    for (const [patch, revision] of [["p-a", 10], ["p-b", 11], ["p-c", 12]] as const) sc.add({ type: "patch", request: ID, ...sc.state().patches[patch], patch, revision });
+    sc.add({ type: "stack", request: ID, stack: "a", folder: "a", branch: "b", worktree: "/wt", order: ["p-c", "p-a", "p-b"] });
+    run(sc, cmd({ cmd: "copied-submit", stack: "a" }));
+    sc.add({ type: "stack", request: ID, stack: "a", folder: "a", branch: "b", worktree: "/wt", order: ["p-a", "p-b", "p-c"] });
+    for (const [patch, c] of [["p-a", "3"], ["p-b", "4"], ["p-c", "6"]] as const) sc.add({ type: "patch", request: ID, ...sc.state().patches[patch], patch, sha: sha(c) });
+    run(sc, cmd({ cmd: "copied-submit", stack: "a", upTo: sha("4") }));
+    assert.deepEqual(["p-a", "p-b", "p-c"].map((p) => sc.state().patches[p].sentSha), [sha("3"), sha("4"), sha("5")]);
+    assert.deepEqual(sc.state().stacks.a.submittedOrder, ["p-a", "p-b", "p-c"]);
+  });
+
   it("copied-reorg answers a land ⚑, and only a land ⚑", () => {
     const sc = withPatch();
     sc.add({ type: "needs-user", request: ID, key: "land:a:h", action: "Stack reordered", detail: "", stack: "a" });
