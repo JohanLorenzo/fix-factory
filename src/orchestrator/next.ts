@@ -2978,12 +2978,12 @@ class Planner {
       }),
     );
     if (!ord) return;
-    const order = this.out<OrderOutput>(ord).order;
-    const assembled = sources.map((sha) => bySource.get(sha)!.id).filter((pid) => order.includes(pid));
-    if (order.join() !== assembled.join()) {
+    const ranked = this.out<OrderOutput>(ord).order;
+    const assembled = sources.map((sha) => bySource.get(sha)!.id).filter((pid) => ranked.includes(pid));
+    if (ranked.join() !== assembled.join()) {
       const reKey = `reorder:${id}:${hash}:${oh}`;
       let re = this.want(reKey, () =>
-        this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", wt, "--base", this.config.baseRef, "--branch", info.branch, "--leave-conflict", "--order", order.map((pid) => this.s.patches[pid].sha).join(",")], {
+        this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", wt, "--base", this.config.baseRef, "--branch", info.branch, "--leave-conflict", "--order", ranked.map((pid) => this.s.patches[pid].sha).join(",")], {
           cwd: wt,
           purpose: { stack: id, patches: shaToPatch },
         }),
@@ -3016,6 +3016,12 @@ class Planner {
       }
       if (!re) return;
     }
+    // A patch that landed since the stack was assembled made no commit when it was reordered, onto a base that has it
+    // now: it leaves the order, the branch having no commit for it (its import matches commits to patches by position).
+    const landedOut = new Set(
+      this.view.jobs.filter((j) => j.purpose.key.startsWith(`reorder:${id}:${hash}:`) && succeeded(j)).flatMap((j) => this.out<{ empty?: string[] }>(j).empty ?? []),
+    );
+    const order = ranked.filter((pid) => !(landingState(this.s, this.s.patches[pid]).landed && among(landedOut, this.s.patches[pid].sha)));
     if (!prev || prev.order.join() !== order.join() || prev.worktree !== wt || prev.branch !== info.branch) {
       this.event(this.ev("stack", { stack: id, folder: info.folder, branch: info.branch, worktree: wt, base: this.config.baseRef, order, ...(prev?.summary ? { summary: prev.summary } : {}) }));
       return;

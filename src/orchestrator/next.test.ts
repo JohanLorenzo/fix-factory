@@ -1974,6 +1974,30 @@ function stacked(reportA?: object, config?: Record<string, unknown>, before?: (s
   return sc;
 }
 
+describe("5. a patch that landed while the stack was being built", () => {
+  it("leaves the order once the reorder onto central made no commit for it", () => {
+    const sc = twoReviewed();
+    sc.complete("wt:root", { output: { name: `${ID}-root`, path: `/wt/${ID}-root`, branch: `${ID}-root` } });
+    sc.settle();
+    const key = sc.view().jobs.find((j) => j.purpose.what === "assemble")!.purpose.key;
+    sc.complete(key, { output: { branch: `${ID}-root`, commits: [{ sha: sha("1"), newSha: sha("a") }, { sha: sha("2"), newSha: sha("b") }], skipped: [], empty: [] } });
+    sc.settle();
+    const hash = key.split(":")[2];
+    sc.complete(`deps:root:${hash}`, { output: [] });
+    sc.complete(`effort:p-test-a:${sha("1")}`, { report: { effort: 2, reason: "r", feedback: [] } });
+    sc.complete(`effort:p-test-b:${sha("2")}`, { report: { effort: 1, reason: "r", feedback: [] } });
+    sc.settle();
+    // test_b's patch landed on central: the reorder onto it finds its change there.
+    sc.add({ type: "review-status", request: ID, patch: "p-test-b", revision: 500, status: "published", reviewers: [], comments: [] });
+    sc.settle();
+    sc.complete(keyOf(sc, `order:root:${hash}:`), { output: { order: ["p-test-b", "p-test-a"], flippedSoftDeps: [] } });
+    sc.settle();
+    sc.complete(keyOf(sc, `reorder:root:${hash}:`), { output: { mapping: { [sha("a")]: sha("d") }, empty: [sha("b")] } });
+    sc.settle();
+    assert.deepEqual(sc.state().stacks.root.order, ["p-test-a"]);
+  });
+});
+
 describe("4b. try repro", () => {
   const open = (sc: Scenario) => sc.view().jobs.filter((j) => !j.end && !j.purpose.key.startsWith("test-plan:")).map((j) => j.purpose.key);
   // Groups a (and c, in a/test_c.js, given DEBUG commits) wait for a try repro with DEBUG commit d (and e); b is
