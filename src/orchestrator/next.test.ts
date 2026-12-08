@@ -6189,6 +6189,7 @@ describe("9. review comments", () => {
     assert.deepEqual([sc.state().patches["p-test-a"].sha, sc.state().patches["p-test-a"].interdiffFile], [before, `requests/${ID}/data/interdiff-p-test-a-${inter}.diff`]);
     sc.settle();
     const n = sc.state().needsUser.find((x) => x.key.startsWith("resubmit:"))!;
+    assert.equal(n.key, `resubmit:root:${job}:p-test-a`, "one per patch: an answer to comments on several of its item's patches asks for each");
     assert.equal(n.action, "Post 1 reply, then resubmit D101");
     assert.ok(!sc.open().includes("reply:resubmit:root:jx"));
     assert.equal(n.stack, "root");

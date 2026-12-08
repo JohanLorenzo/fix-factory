@@ -5010,8 +5010,10 @@ class Planner {
     const replies = unpostedReplies(this.s.patches[p.id]);
     // The latest answer's flag stands for the patch: earlier ones are moot.
     // An earlier reply-only answer's too: this one may have changed its code, and its replies are this one's.
-    for (const n of this.s.needsUser) if (n.patch === p.id && (n.key.startsWith("resubmit:") || n.key.startsWith("reply:")) && n.key !== `resubmit:${st.id}:${author.job.job}`) this.clear(n.key);
-    this.raise(`resubmit:${st.id}:${author.job.job}`, {
+    // One per patch: an answer to comments on several of the item's patches asks for each.
+    const ask = `resubmit:${st.id}:${author.job.job}:${p.id}`;
+    for (const n of this.s.needsUser) if (n.patch === p.id && (n.key.startsWith("resubmit:") || n.key.startsWith("reply:")) && n.key !== ask) this.clear(n.key);
+    this.raise(ask, {
       action: `${replies ? `Post ${replies} ${replies === 1 ? "reply" : "replies"}, then resubmit` : "Resubmit"} D${p.revision}`,
       // Why it changed, in its author's words: what you told it, a try push you asked for.
       detail: answer.name === "address-review" ? "comments addressed and re-reviewed (Opus) · interdiff below" : `changed by its author since you submitted it${changedWhy(this.rep<{ summary?: string }>(answer).summary)}, and re-reviewed (Opus) · interdiff below`,
