@@ -243,8 +243,19 @@ export function createFactoryServer(opts: ServerOptions): FactoryServer {
 
   // A push's commits, by its dry run's job: its output doesn't change once written.
   const dryRunCommits = new Map<string, string[]>();
+  // Each push's last successful dry run, found in one pass over the jobs per folded state: a page asks for
+  // the commits of every later push for each of its tests, and a request has thousands of jobs.
+  const lastDryRuns = new WeakMap<RequestState, Map<string, RequestState["jobs"][string]>>();
   function pushCommitsOf(r: RequestState, p: PushView): string[] | undefined {
-    const dry = Object.values(r.jobs).findLast((j) => j.purpose?.push === p.id && j.name.startsWith("try.ts dry-run") && j.exitCode === 0);
+    let byPush = lastDryRuns.get(r);
+    if (!byPush) {
+      byPush = new Map();
+      for (const j of Object.values(r.jobs)) {
+        if (j.purpose?.push !== undefined && j.name.startsWith("try.ts dry-run") && j.exitCode === 0) byPush.set(j.purpose.push, j);
+      }
+      lastDryRuns.set(r, byPush);
+    }
+    const dry = byPush.get(p.id);
     if (!dry) return undefined;
     if (!dryRunCommits.has(dry.job)) {
       const out = join(opts.config.stateDir, "jobs", dry.job, "out.log");
