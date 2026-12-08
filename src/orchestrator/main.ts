@@ -511,7 +511,9 @@ export class Orchestrator {
         continue;
       }
       if (!only && plan.kind === "build" && builds >= this.config.maxBuilds) {
-        if (plan.item && this.load(request).s.items[plan.item].state !== "waiting for a build slot") {
+        // Only a new item's: the state of one under way is what the planner goes on from (an item waiting for a try
+        // repro whose worktree's rebuild was held became "waiting for a build slot", and nothing planned it again).
+        if (plan.item && this.load(request).s.items[plan.item].state === "not started") {
           appendEventSafe(this.config.stateDir, { type: "item-state", request, item: plan.item, state: "waiting for a build slot" });
         }
         hold(request, plan, "build cap");
