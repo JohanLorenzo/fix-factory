@@ -709,120 +709,142 @@ class Planner {
         return { push: p, commits: dry ? this.out<DryRunResult>(dry).commits : [], item: dry?.purpose.item };
       });
     const same = (a: string, b: string) => a.startsWith(b.slice(0, 12)) || b.startsWith(a.slice(0, 12));
-    for (const p of Object.values(this.s.patches)) {
-      const item = p.item === undefined ? undefined : this.s.items[p.item];
-      // A plan already written (shown on its row) is kept up to date whatever the step.
-      if (!item || !TEST_PLAN_STATES.has(item.state) || (!verified && p.revision === undefined && p.testPlan === undefined)) continue;
-      // A patch beyond its author's commits is one it dropped.
-      if (outOfLatestFix(this.s, p)) continue;
-      const author = item.jobs.map((j) => this.s.jobs[j]).findLast((j) => j?.name === "investigate-and-fix");
-      const inv = item.investigation ?? null;
-      // Only the pushes that had this patch: a plan may cite no other.
-      const shas = this.s.patchShas[p.id] ?? [p.sha];
-      const had = pushes.filter(({ commits }) => commits.some((c) => shas.some((x) => same(c, x))));
-      // And those that carried its author's DEBUG commits, without it: its reproduction on try, citable as that.
-      const debugShas = this.authorJobs(item.id)
-        .filter(succeeded)
-        .map((j) => this.rep<InvestigateReport>(j))
-        .filter((r) => r.state === "needs a try repro")
-        .flatMap((r) => r.commits ?? []);
-      const repro = pushes.filter((x) => !had.includes(x) && x.commits.some((c) => debugShas.some((d) => same(c, d))));
-      // And those its author asked for (an earlier version of its fix, the failure before it): what each was for says.
-      const asked = pushes.filter((x) => !had.includes(x) && !repro.includes(x) && x.item === item.id);
-      had.push(...repro, ...asked);
-      // Groups this patch fixes too, their own fix dropped as covered by it.
-      const alsoFixes = Object.values(this.s.items)
-        .filter((i) => i.coveredBy === p.id)
-        .map((i) => ({ tests: i.group.tests, failure: i.group.message, covered: i.detail, cause: i.investigation?.cause, reproduction: i.investigation?.reproduction, verification: i.investigation?.verification }));
-      // Where its tests ran in each of those pushes, per job, read by the factory with fx-tests: all a plan may say about
-      // try comes from them (a platform the test is skipped on, or that wasn't selected, isn't listed).
-      const tests = [...new Set([...item.group.tests, ...alsoFixes.flatMap((a) => a.tests)])].filter((t) => t.includes("/")).sort();
-      const runsOf = had.map(({ push }) =>
-        tests.length ? this.want(`test-runs:${push.id}:${shortHash(tests).slice(0, 8)}`, () => this.cli("test-runs", "try.ts", ["test-runs", push.rev!, ...tests], { purpose: { push: push.id } })) : undefined,
-      );
-      if (tests.length && runsOf.some((r) => !r)) continue;
-      // This version of it: its author's commit, and the factory's rebases and rewrites of it since (its bug in its
-      // message, the stack reordered), which change its sha, not its code.
-      const ownShas = this.versionShas(p.id);
-      const results = had.map(({ push, commits }, i) => ({
-        purpose: push.purpose,
-        rev: push.rev,
-        url: push.url,
-        result: push.result,
-        summary: push.summary,
-        ...(repro.some((x) => x.push.id === push.id) ? { reproduction: true } : asked.some((x) => x.push.id === push.id) ? { askedByItsAuthor: true } : { thisVersion: commits.some((c) => ownShas.some((x) => same(c, x))) }),
-        ...(runsOf[i] ? { runs: this.out<TestRuns[]>(runsOf[i]!) } : {}),
-      }));
-      // The Treeherder link of each job where its tests failed: a plan names the job a failure is in. Outside the key: a
-      // plan isn't rewritten for them.
-      const withFailedJobs = (x: (typeof results)[number], push: string) => {
-        const failed = new Set((x.runs ?? []).flatMap((t) => t.configs.filter((c) => c.failed > 0).map((c) => c.jobName)));
-        const jobs = this.view.tryFailures.filter((f) => f.push === push && failed.has(f.jobName));
-        return jobs.length ? { ...x, failedJobs: jobs.map((f) => ({ jobName: f.jobName, url: `https://treeherder.mozilla.org/jobs?repo=try&revision=${x.rev}&selectedTaskRun=${f.taskId}.${f.retryId ?? 0}` })) } : x;
-      };
-      // A push of an earlier version: the commit it had, and this one, for its writer to see what changed since and judge
-      // whether the push still shows this one works (a reworded message or a nit: it does). Outside the key too.
-      const withEarlier = <T extends (typeof results)[number]>(x: T, commits: string[]) => {
-        if (!("thisVersion" in x) || x.thisVersion !== false) return x;
-        const had = commits.find((c) => shas.some((s) => same(c, s)));
-        return had ? { ...x, commit: had, current: p.sha } : x;
-      };
-      // The version changes with the prompt: an earlier version's session isn't resumed.
-      const version = `test-plan:${p.id}:${TEST_PLAN_VERSION}:`;
-      // passes-v1: plans written before told to confirm a push's runs with fx-tests --test are rewritten in their session;
-      // pushes-v2: and those given every push of the request, whether it had the patch or not; positive-v1: and those
-      // saying what wasn't run, or leaving out the tests it fixes too; runs-v1: and those not given the tests' runs;
-      // retries-v1: and those saying there were no retries ("none on retry").
-      // Keyed by the sha it had when written (thisVersion: the push had that very commit); written under any sha of this
-      // version, it's current.
-      const keyAt = (sha: string) =>
-        `${version}${shortHash([JSON.stringify([inv, results.map((x, i) => ({ ...x, thisVersion: had[i].commits.some((c) => same(c, sha)) }))]), "passes-v1", "pushes-v2", "positive-v1", "runs-v1", ...(repro.length ? ["repro-v1"] : []), ...(asked.length ? ["asked-v1"] : []), ...(alsoFixes.length ? [JSON.stringify(alsoFixes)] : []), ...(NO_RETRIES.test(p.testPlan ?? "") ? ["retries-v1"] : [])]).slice(0, 8)}`;
-      if (ownShas.some((sha) => sha !== p.sha && this.view.byKey.get(keyAt(sha))?.some(succeeded))) continue;
-      const key = keyAt(p.sha);
-      const investigationFile = dataPath(this.config, this.s.id, `test-plan-${p.id}-investigation.json`);
-      const pushesFile = dataPath(this.config, this.s.id, `test-plan-${p.id}-pushes.json`);
-      const notes = Object.values(inv?.files ?? {});
-      const dir = author?.cwd ?? p.worktree;
-      const files = [
-        { path: investigationFile, content: JSON.stringify({ tests: item.group.tests, failure: item.group.message, ...inv, ...(alsoFixes.length ? { alsoFixes } : {}) }, null, 2) + "\n" },
-        { path: pushesFile, content: JSON.stringify(results.map((x, i) => withEarlier(withFailedJobs(x, had[i].push.id), had[i].commits)), null, 2) + "\n" },
-      ];
-      // New results go to the session that wrote it, which keeps what you asked of it.
-      const last = this.view.jobs.findLast((j) => j.purpose.what === "test-plan" && j.purpose.patch === p.id && j.purpose.key.startsWith(version) && j.sessionId && succeeded(j));
-      if (last) {
-        this.want(key, () => ({
-          purpose: { key: "", what: "test-plan", patch: p.id },
-          kind: "agent",
-          name: "write-test-plan",
-          item: item.id,
-          cwd: last.cwd,
-          files,
-          agent: { sessionId: last.sessionId!, resume: true, message: `Its investigation, its request's try results or your instructions changed: ${investigationFile} and ${pushesFile} are up to date. ${pushesFile} lists only the pushes that had this commit (\`thisVersion: false\`: an earlier version of it) those that reproduced the failure without it (\`reproduction: true\`: its author's DEBUG commits) and those its author asked for (\`askedByItsAuthor: true\`, what each was for in its \`purpose\`): cite no other push, and drop anything you wrote about one that isn't there. Its \`alsoFixes\`, when there, are tests it fixes too: link each on the first line with its own, with its reproduction and verification. Write nothing about what wasn't done (no platform, build type or push that wasn't run, nothing "untested" or "not confirmed"): what was run speaks for itself; only a push that still had failures in these tests is said plainly. Each push's \`runs\` are where its tests ran, per job, read with fx-tests: what you say about try (which platforms, build types, variants, how many runs, passed or failed) comes from them and nothing else, a job not listed there didn't run the test. A push with no runs of the test is left out, and nothing is said about what a tool could or couldn't show. Retries are mentioned only when some runs failed first (\`passedOnRetry\`), as failures: never \"none on retry\". ${
-            p.testPlanSent
-              ? "Your plan is on its revision, and a changed one is offered to the user to update there: when what changed doesn't change what a reviewer concludes (more runs passing where it already said they passed), return the plan you wrote word for word. Else write it again, keeping what you were asked before."
-              : "Write the test plan again, keeping what you were asked before."
-          } Then end with the JSON report.` },
+    // Where tests ran on each push, read by one test-runs job per push at a time, for the tests no job of the push read
+    // yet: a stack's push turning green puts dozens of patches in the stack at once, and a job per patch and push was a
+    // thousand processes. A first pass gathers the tests each push is wanted for, the second writes the plans.
+    const wanted = new Map<PushId, Set<string>>();
+    const runs = new Map<PushId, Map<string, TestRuns>>();
+    for (const pass of ["gather", "write"] as const) {
+      if (pass === "write") for (const [push, tests] of wanted) runs.set(push, this.testRunsOf(this.s.pushes[push], tests));
+      for (const p of Object.values(this.s.patches)) {
+        const item = p.item === undefined ? undefined : this.s.items[p.item];
+        // A plan already written (shown on its row) is kept up to date whatever the step.
+        if (!item || !TEST_PLAN_STATES.has(item.state) || (!verified && p.revision === undefined && p.testPlan === undefined)) continue;
+        // A patch beyond its author's commits is one it dropped.
+        if (outOfLatestFix(this.s, p)) continue;
+        const author = item.jobs.map((j) => this.s.jobs[j]).findLast((j) => j?.name === "investigate-and-fix");
+        const inv = item.investigation ?? null;
+        // Only the pushes that had this patch: a plan may cite no other.
+        const shas = this.s.patchShas[p.id] ?? [p.sha];
+        const had = pushes.filter(({ commits }) => commits.some((c) => shas.some((x) => same(c, x))));
+        // And those that carried its author's DEBUG commits, without it: its reproduction on try, citable as that.
+        const debugShas = this.authorJobs(item.id)
+          .filter(succeeded)
+          .map((j) => this.rep<InvestigateReport>(j))
+          .filter((r) => r.state === "needs a try repro")
+          .flatMap((r) => r.commits ?? []);
+        const repro = pushes.filter((x) => !had.includes(x) && x.commits.some((c) => debugShas.some((d) => same(c, d))));
+        // And those its author asked for (an earlier version of its fix, the failure before it): what each was for says.
+        const asked = pushes.filter((x) => !had.includes(x) && !repro.includes(x) && x.item === item.id);
+        had.push(...repro, ...asked);
+        // Groups this patch fixes too, their own fix dropped as covered by it.
+        const alsoFixes = Object.values(this.s.items)
+          .filter((i) => i.coveredBy === p.id)
+          .map((i) => ({ tests: i.group.tests, failure: i.group.message, covered: i.detail, cause: i.investigation?.cause, reproduction: i.investigation?.reproduction, verification: i.investigation?.verification }));
+        // Where its tests ran in each of those pushes, per job, read by the factory with fx-tests: all a plan may say about
+        // try comes from them (a platform the test is skipped on, or that wasn't selected, isn't listed).
+        const tests = [...new Set([...item.group.tests, ...alsoFixes.flatMap((a) => a.tests)])].filter((t) => t.includes("/")).sort();
+        if (pass === "gather") {
+          for (const { push } of had) for (const t of tests) wanted.set(push.id, (wanted.get(push.id) ?? new Set()).add(t));
+          continue;
+        }
+        const runsOf = had.map(({ push }) => (tests.length ? tests.map((t) => runs.get(push.id)!.get(t)) : undefined));
+        if (runsOf.some((r) => r?.includes(undefined))) continue;
+        // This version of it: its author's commit, and the factory's rebases and rewrites of it since (its bug in its
+        // message, the stack reordered), which change its sha, not its code.
+        const ownShas = this.versionShas(p.id);
+        const results = had.map(({ push, commits }, i) => ({
+          purpose: push.purpose,
+          rev: push.rev,
+          url: push.url,
+          result: push.result,
+          summary: push.summary,
+          ...(repro.some((x) => x.push.id === push.id) ? { reproduction: true } : asked.some((x) => x.push.id === push.id) ? { askedByItsAuthor: true } : { thisVersion: commits.some((c) => ownShas.some((x) => same(c, x))) }),
+          ...(runsOf[i] ? { runs: runsOf[i] as TestRuns[] } : {}),
         }));
-        continue;
+        // The Treeherder link of each job where its tests failed: a plan names the job a failure is in. Outside the key: a
+        // plan isn't rewritten for them.
+        const withFailedJobs = (x: (typeof results)[number], push: string) => {
+          const failed = new Set((x.runs ?? []).flatMap((t) => t.configs.filter((c) => c.failed > 0).map((c) => c.jobName)));
+          const jobs = this.view.tryFailures.filter((f) => f.push === push && failed.has(f.jobName));
+          return jobs.length ? { ...x, failedJobs: jobs.map((f) => ({ jobName: f.jobName, url: `https://treeherder.mozilla.org/jobs?repo=try&revision=${x.rev}&selectedTaskRun=${f.taskId}.${f.retryId ?? 0}` })) } : x;
+        };
+        // A push of an earlier version: the commit it had, and this one, for its writer to see what changed since and judge
+        // whether the push still shows this one works (a reworded message or a nit: it does). Outside the key too.
+        const withEarlier = <T extends (typeof results)[number]>(x: T, commits: string[]) => {
+          if (!("thisVersion" in x) || x.thisVersion !== false) return x;
+          const had = commits.find((c) => shas.some((s) => same(c, s)));
+          return had ? { ...x, commit: had, current: p.sha } : x;
+        };
+        // The version changes with the prompt: an earlier version's session isn't resumed.
+        const version = `test-plan:${p.id}:${TEST_PLAN_VERSION}:`;
+        // passes-v1: plans written before told to confirm a push's runs with fx-tests --test are rewritten in their session;
+        // pushes-v2: and those given every push of the request, whether it had the patch or not; positive-v1: and those
+        // saying what wasn't run, or leaving out the tests it fixes too; runs-v1: and those not given the tests' runs;
+        // retries-v1: and those saying there were no retries ("none on retry").
+        // Keyed by the sha it had when written (thisVersion: the push had that very commit); written under any sha of this
+        // version, it's current.
+        const keyAt = (sha: string) =>
+          `${version}${shortHash([JSON.stringify([inv, results.map((x, i) => ({ ...x, thisVersion: had[i].commits.some((c) => same(c, sha)) }))]), "passes-v1", "pushes-v2", "positive-v1", "runs-v1", ...(repro.length ? ["repro-v1"] : []), ...(asked.length ? ["asked-v1"] : []), ...(alsoFixes.length ? [JSON.stringify(alsoFixes)] : []), ...(NO_RETRIES.test(p.testPlan ?? "") ? ["retries-v1"] : [])]).slice(0, 8)}`;
+        if (ownShas.some((sha) => sha !== p.sha && this.view.byKey.get(keyAt(sha))?.some(succeeded))) continue;
+        const key = keyAt(p.sha);
+        const investigationFile = dataPath(this.config, this.s.id, `test-plan-${p.id}-investigation.json`);
+        const pushesFile = dataPath(this.config, this.s.id, `test-plan-${p.id}-pushes.json`);
+        const notes = Object.values(inv?.files ?? {});
+        const dir = author?.cwd ?? p.worktree;
+        const files = [
+          { path: investigationFile, content: JSON.stringify({ tests: item.group.tests, failure: item.group.message, ...inv, ...(alsoFixes.length ? { alsoFixes } : {}) }, null, 2) + "\n" },
+          { path: pushesFile, content: JSON.stringify(results.map((x, i) => withEarlier(withFailedJobs(x, had[i].push.id), had[i].commits)), null, 2) + "\n" },
+        ];
+        // New results go to the session that wrote it, which keeps what you asked of it.
+        const last = this.view.jobs.findLast((j) => j.purpose.what === "test-plan" && j.purpose.patch === p.id && j.purpose.key.startsWith(version) && j.sessionId && succeeded(j));
+        if (last) {
+          this.want(key, () => ({
+            purpose: { key: "", what: "test-plan", patch: p.id },
+            kind: "agent",
+            name: "write-test-plan",
+            item: item.id,
+            cwd: last.cwd,
+            files,
+            agent: { sessionId: last.sessionId!, resume: true, message: `Its investigation, its request's try results or your instructions changed: ${investigationFile} and ${pushesFile} are up to date. ${pushesFile} lists only the pushes that had this commit (\`thisVersion: false\`: an earlier version of it) those that reproduced the failure without it (\`reproduction: true\`: its author's DEBUG commits) and those its author asked for (\`askedByItsAuthor: true\`, what each was for in its \`purpose\`): cite no other push, and drop anything you wrote about one that isn't there. Its \`alsoFixes\`, when there, are tests it fixes too: link each on the first line with its own, with its reproduction and verification. Write nothing about what wasn't done (no platform, build type or push that wasn't run, nothing "untested" or "not confirmed"): what was run speaks for itself; only a push that still had failures in these tests is said plainly. Each push's \`runs\` are where its tests ran, per job, read with fx-tests: what you say about try (which platforms, build types, variants, how many runs, passed or failed) comes from them and nothing else, a job not listed there didn't run the test. A push with no runs of the test is left out, and nothing is said about what a tool could or couldn't show. Retries are mentioned only when some runs failed first (\`passedOnRetry\`), as failures: never \"none on retry\". ${
+              p.testPlanSent
+                ? "Your plan is on its revision, and a changed one is offered to the user to update there: when what changed doesn't change what a reviewer concludes (more runs passing where it already said they passed), return the plan you wrote word for word. Else write it again, keeping what you were asked before."
+                : "Write the test plan again, keeping what you were asked before."
+            } Then end with the JSON report.` },
+          }));
+          continue;
+        }
+        this.wantAgent(
+          key,
+          "test-plan",
+          "write-test-plan",
+          {
+            sha: p.sha,
+            title: p.title,
+            firefoxRepo: this.config.firefoxRepo,
+            investigationFile,
+            // Written in the item's folder (full paths), or, before it had one, in the worktree's artifacts/, copied there.
+            files: notes.length ? notes.map((f) => (isAbsolute(f) ? f : `${itemDir(this.config.stateDir, this.s.id, item.id)}/${f}`)).join(", ") : "(none written)",
+            worktree: dir,
+            keptDir: keptDir(this.config.stateDir, basename(dir)),
+            pushesFile,
+          },
+          { item: item.id, files, purpose: { patch: p.id } },
+        );
       }
-      this.wantAgent(
-        key,
-        "test-plan",
-        "write-test-plan",
-        {
-          sha: p.sha,
-          title: p.title,
-          firefoxRepo: this.config.firefoxRepo,
-          investigationFile,
-          // Written in the item's folder (full paths), or, before it had one, in the worktree's artifacts/, copied there.
-          files: notes.length ? notes.map((f) => (isAbsolute(f) ? f : `${itemDir(this.config.stateDir, this.s.id, item.id)}/${f}`)).join(", ") : "(none written)",
-          worktree: dir,
-          keptDir: keptDir(this.config.stateDir, basename(dir)),
-          pushesFile,
-        },
-        { item: item.id, files, purpose: { patch: p.id } },
-      );
     }
+  }
+
+  // The runs read so far of tests on a push, the latest of each; those not read yet are read by a job started for them,
+  // once the push's job running ends.
+  private testRunsOf(push: PushView, tests: Set<string>): Map<string, TestRuns> {
+    const jobs = this.view.jobs.filter((j) => j.purpose.what === "test-runs" && j.purpose.push === push.id);
+    const read = new Map(jobs.filter(succeeded).flatMap((j) => this.out<TestRuns[]>(j).map((r) => [r.test, r] as const)));
+    const missing = [...tests].filter((t) => !read.has(t)).sort();
+    if (missing.length && jobs.every((j) => j.end)) {
+      this.want(`test-runs:${push.id}:${shortHash(missing).slice(0, 8)}`, () => this.cli("test-runs", "try.ts", ["test-runs", push.rev!, ...missing], { purpose: { push: push.id } }));
+    }
+    return read;
   }
 
   // An author's question or disagreement waiting for your answer.
