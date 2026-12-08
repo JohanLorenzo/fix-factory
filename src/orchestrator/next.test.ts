@@ -2480,6 +2480,15 @@ describe("4b. try repro", () => {
     const n = sc2.state().needsUser.find((x) => x.key.startsWith("failed:"))!;
     assert.deepEqual([n.action, n.item, n.detail], ["Its DEBUG commits don't apply on top of the stack", "i-test-a", "both rewrite the same setup"]);
     assert.deepEqual(plans(sc2), [], "the push waits");
+    // Told by you through its fix's patch, its author reports again: that conflict asks nothing anymore. While another
+    // item's author changes its fix: the stack waits for it, its push branch isn't made again yet.
+    command(sc2, { cmd: "continue", item: "i-test-b", text: "Reword the comment." });
+    sc2.add({ type: "patch", request: ID, patch: "p-test-a", item: "i-test-a", sha: sha("c"), worktree: `/wt/${ID}-i-test-a`, title: "Bug 5 - Fix test_a, r=x.", bug: 5 });
+    command(sc2, { cmd: "comment-fix", patch: "p-test-a", text: "List in tryCommits your fix commit, then the DEBUG commit." });
+    const again = sc2.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-a:comment:"))!.purpose.key;
+    sc2.complete(again, { report: fixed([sha("f")], { state: "needs a try repro", summary: "the race only shows on mac debug", profiles: [{ profile: "profile_test_a.js.json.gz", finding: "no marker says which race" }], profileGap: "no marker says which load won", tryCommits: [sha("c"), sha("f")] }) });
+    sc2.settle();
+    assert.ok(!sc2.open().includes(n.key), "the earlier commits' conflict is moot");
 
     // Already on the base, its group having a revision still in review: that commit is left out, the group goes on.
     const { sc: sc3, h: h3, resolve: resolve3 } = conflicted();

@@ -613,6 +613,7 @@ class Planner {
     this.metaDraft();
     this.metaBug();
     this.droppedPatches();
+    this.staleDebugConflicts();
     this.submit();
     this.submitted();
     this.reviewComments();
@@ -5039,6 +5040,16 @@ class Planner {
           stack: st.id,
         });
       }
+    }
+  }
+
+  // An item's DEBUG commits that didn't apply on top of the stack ask nothing once its author reported again (other
+  // commits, or what the push carries): the push branch is made again with those, and a conflict of theirs asks again.
+  private staleDebugConflicts(): void {
+    for (const n of this.s.needsUser) {
+      const job = n.job === undefined || n.item === undefined || !n.key.startsWith("failed:") ? undefined : this.view.jobs.find((j) => j.job === n.job);
+      if (job?.purpose.what !== "resolve" || !job.purpose.key.includes(":try-")) continue;
+      if (this.authorJobs(n.item!).some((a) => succeeded(a) && a.startedAt > job.startedAt)) this.clear(n.key);
     }
   }
 
