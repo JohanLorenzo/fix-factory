@@ -1,0 +1,14 @@
+#!/bin/sh
+# Starts the orchestrator and the page, detached from the terminal (closing it or the ssh session leaves them running),
+# their output in artifacts/orchestrator.log and artifacts/server.log. One already running is left as it is.
+cd "$(dirname "$0")/.." || exit 1
+mkdir -p artifacts
+for name in orchestrator server; do
+  if pid=$(pgrep -f "supervise.ts .*src/$name/main.ts"); then
+    echo "$name already runs (pid $pid)"
+    continue
+  fi
+  script=$([ "$name" = server ] && echo start || echo orchestrator)
+  setsid nohup npm run "$script" > "artifacts/$name.log" 2>&1 < /dev/null &
+  echo "$name started, its output in artifacts/$name.log"
+done

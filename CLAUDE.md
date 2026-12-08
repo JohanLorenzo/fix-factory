@@ -23,7 +23,7 @@ patches on Phabricator. Node 24 + TypeScript, no frameworks, no dependencies bey
 ## Working on it
 
 - `npm test` (all tests), `npm run typecheck`. Commit only once both pass.
-- The live factory (`npm run orchestrator`, `npm start`) runs **the working tree, uncommitted changes included**:
+- The live factory (`npm run orchestrator`, `npm start`; `bin/up` starts both detached from the terminal) runs **the working tree, uncommitted changes included**:
   `src/tools/supervise.ts` restarts both after a change, once the typecheck and the tests pass (a few minutes; a
   broken edit keeps the running version). Every edit goes live: check it on live data, not only in tests.
 - Commits: one per change, its message a sentence saying what the factory now does. Fold fixes into the commit they
