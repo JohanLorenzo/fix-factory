@@ -19,7 +19,9 @@
         throw e;
       }
       // What it put on the page may hold buttons you clicked that haven't run yet.
-      setTimeout(refreshPending, 0);
+      setTimeout(function () {
+        oneAtATime("pending", refreshPending);
+      }, 0);
       return r.text();
     });
   }
@@ -330,6 +332,27 @@
     );
   }
 
+  // One fetch at a time per part of the page, and one more after it if it was asked for again meanwhile: a busy
+  // server (a request changing every second, builds taking the CPU) answers slower than the changes come, and
+  // fetches piling up behind each other made everything wait, an agent's conversation 20 s and more.
+  var inFlight = {};
+  function oneAtATime(key, fetchIt) {
+    if (key in inFlight) {
+      inFlight[key] = true;
+      return;
+    }
+    inFlight[key] = false;
+    var p = fetchIt();
+    function done() {
+      var again = inFlight[key];
+      delete inFlight[key];
+      if (again) oneAtATime(key, fetchIt);
+    }
+    if (p && p.then) p.then(done, done);
+    else done();
+    return p;
+  }
+
   var latest = {};
   var shown = {}; // the last fragment text put on the page, per request
   // Changes come in bursts (a try push's progress, an agent's events): one refresh per request a second at most,
@@ -343,6 +366,11 @@
     }, 1000);
   }
   function refreshRequest(id) {
+    return oneAtATime("r " + id, function () {
+      return refreshRequestNow(id);
+    });
+  }
+  function refreshRequestNow(id) {
     var el = requestElement(id);
     // Queued and finished requests are one-line rows of the main fragment.
     if (!el || el.dataset.section !== "active") return refreshMain();
@@ -400,17 +428,21 @@
   }, 5000);
 
   function refreshStrip() {
-    return fetchText("/fragments/strip").then(function (text) {
-      var strip = document.getElementById("strip");
-      if (strip) strip.replaceWith(parse(text));
+    return oneAtATime("strip", function () {
+      return fetchText("/fragments/strip").then(function (text) {
+        var strip = document.getElementById("strip");
+        if (strip) strip.replaceWith(parse(text));
+      });
     });
   }
   // What's on try now: pushes of several requests, so no request's refresh redraws it.
   function refreshOnTry() {
     if (!document.getElementById("on-try")) return;
-    return fetchText("/fragments/on-try").then(function (text) {
-      var box = document.getElementById("on-try");
-      if (box) box.replaceWith(parse(text));
+    return oneAtATime("on-try", function () {
+      return fetchText("/fragments/on-try").then(function (text) {
+        var box = document.getElementById("on-try");
+        if (box) box.replaceWith(parse(text));
+      });
     });
   }
 
@@ -428,7 +460,12 @@
 
   // An agent's conversation: loaded when its job line opens, then reloaded while it runs and stays open.
   function loadActivity(d) {
-    fetchText(d.dataset.watch)
+    oneAtATime("a " + d.dataset.watch, function () {
+      return loadActivityNow(d);
+    });
+  }
+  function loadActivityNow(d) {
+    return fetchText(d.dataset.watch)
       .then(function (text) {
         // The request re-rendered while it came (it changes every few seconds while it runs): it goes to the job's
         // line on the page now, not to the one replaced, which would leave "Loading…" for good.
