@@ -1485,6 +1485,19 @@ describe("4. investigate and fix", () => {
     assert.deepEqual(flags(), [], "you went ahead without it");
   });
 
+  it("an author asking for a try repro while its fix isn't in the stack says what the push carries", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    linted(sc, "author:i-test-a:initial", sha("1"));
+    sc.settle();
+    command(sc, { cmd: "continue", item: "i-test-a", text: "Find why it still fails." });
+    const key = sc.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-a:continue:"))!.purpose.key;
+    const repro = { state: "needs a try repro", summary: "the race only shows on mac debug", profiles: [{ profile: "profile_test_a.js.json.gz", finding: "no marker says which race" }], profileGap: "no marker says which load won" } as const;
+    assert.throws(() => sc.complete(key, { report: fixed([sha("d")], repro) }), (e: Error) => e instanceof InvalidReport && /^Your fix isn't in the stack \(111111111111\), .*list in `tryCommits` what the push carries/.test(e.message));
+    sc.complete(key, { report: fixed([sha("d")], { ...repro, tryCommits: [sha("1"), sha("d")] }) });
+    assert.equal(sc.state().items["i-test-a"].state, "waiting for a try repro");
+  });
+
   // The author's commit through import and a clean lint; returns the author job.
   function linted(sc: Scenario, author: string, commit: string): string {
     sc.complete(author, { report: fixed([commit]) });

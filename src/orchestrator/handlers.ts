@@ -452,6 +452,16 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       if (r.followUpBugs?.length && r.state !== "fix verified locally") {
         throw new InvalidReport(`followUpBugs only come with your fix of this failure ("fix verified locally"), for issues unrelated to it: fix the failure, or drop them and say in \`summary\` what stops you.`);
       }
+      // DEBUG commits go on top of the stack: without its fix there, its author says what the push carries (DEBUG commits
+      // built on its fix, that alone, didn't apply, and the push waited on you).
+      if (r.state === "needs a try repro" && r.tryRequest === undefined && !r.tryCommits?.length) {
+        const unstacked = Object.values(input.state.patches).filter((p) => p.item === item && !droppedPatch(input.state, p) && !input.state.landedAt[p.id] && !Object.values(input.state.stacks).some((st) => st.order.includes(p.id)));
+        if (unstacked.length) {
+          throw new InvalidReport(
+            `Your fix isn't in the stack (${unstacked.map((p) => p.sha.slice(0, 12)).join(", ")}), and your DEBUG commits go on top of the stack: list in \`tryCommits\` what the push carries, oldest first. Your DEBUG commits alone if they apply without your fix; if they build on it, your fix's commits they build on, then them.`,
+          );
+        }
+      }
       // Its latest report's follow-up bugs are the ones it suggests: an earlier run's (say, before its fix changed) go.
       for (const n of input.state.needsUser) {
         const from = n.key.startsWith("follow-up-bug:") && n.item === item ? input.state.jobs[n.key.split(":")[1]] : undefined;
