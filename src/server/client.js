@@ -430,7 +430,11 @@
   function loadActivity(d) {
     fetchText(d.dataset.watch)
       .then(function (text) {
-        var box = d.querySelector(".activity");
+        // The request re-rendered while it came (it changes every few seconds while it runs): it goes to the job's
+        // line on the page now, not to the one replaced, which would leave "Loading…" for good.
+        var now = d.isConnected ? d : document.querySelector('details[data-watch][data-fold="' + CSS.escape(d.dataset.fold) + '"]');
+        if (!now) return;
+        var box = now.querySelector(".activity");
         // Unchanged: left alone (replacing it would reset its scrollbars and selection).
         if (box.dataset.text === text) return;
         box.dataset.text = text;
