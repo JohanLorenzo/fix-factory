@@ -500,6 +500,18 @@ test("a dep removed for good stays removed when its agent reports it again", () 
   assert.deepEqual(s.patches.p1.deps, []);
 });
 
+test("a dep its author reported by sha and title is removed by the patch it names", () => {
+  const dep = { patch: "p1", needs: "a080daa003ca (DEBUG - Deadlock one in content processes)", kind: "hard", reason: "r", source: "agent" } as const;
+  const s = fold(
+    ev({ type: "patch", patch: "p1", sha: "a", worktree: "/wt", title: "Bug 1 - x", bug: 1 }),
+    ev({ type: "patch", patch: "p2", sha: "a080daa003ca1111", worktree: "/wt", title: "DEBUG - Deadlock one in content processes", bug: null }),
+    ev({ type: "dep", dep }),
+    ev({ type: "dep-removed", patch: "p1", needs: "p2", final: true }),
+    ev({ type: "dep", dep }),
+  );
+  assert.deepEqual(s.patches.p1.deps, []);
+});
+
 test("an answer to a backout doesn't replace how the fix was found, even reported as a verified fix", () => {
   const fixRepro = { reproduced: true, where: "locally", widened: true, before: "6 of 6", after: "0 of 6" };
   const s = fold(

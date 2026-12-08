@@ -75,6 +75,19 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
   };
   const deps = new Map<string, Dep[]>();
   const dropped = new Set<string>(); // "<patch> <needs>" of deps removed for good
+  // A dep naming its target by any sha that patch's commit has had, or by its title, is on that patch: one per target.
+  const targetOf = (needs: string): string => {
+    if (s.patches[needs]) return needs;
+    const all = Object.values(s.patches);
+    const shas = needs.match(/\b[0-9a-f]{7,40}\b/g) ?? [];
+    const bySha = shas.length ? all.find((x) => (s.patchShas[x.id] ?? [x.sha]).some((sha) => shas.some((h) => sha.startsWith(h)))) : undefined;
+    // A title long enough to say which patch it is.
+    const byTitle = all.find((x) => {
+      const t = x.title.replace(/^Bug (\d+|X+) - /i, "").replace(/,? r=.*$/, "");
+      return t.length >= 20 && needs.includes(t);
+    });
+    return (bySha ?? byTitle)?.id ?? needs;
+  };
   const reviews = new Map<string, Review>();
   const replies = new Map<string, Map<number, { text: string; after?: number; t: string }>>();
   let refused: RefusedCommand[] = [];
@@ -382,19 +395,21 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           if (s.patches[e.patch]) s.patches[e.patch].testPlanSent = { revision: e.revision, text: e.text, t: e.t };
           break;
         case "dep": {
-          if (e.dep.source === "agent" && dropped.has(`${e.dep.patch} ${e.dep.needs}`)) break;
+          if (e.dep.source === "agent" && dropped.has(`${e.dep.patch} ${targetOf(e.dep.needs)}`)) break;
           const list = (deps.get(e.dep.patch) ?? []).filter((d) => d.needs !== e.dep.needs);
           list.push(e.dep);
           deps.set(e.dep.patch, list);
           break;
         }
         case "dep-removed": {
-          if (e.final) dropped.add(`${e.patch} ${e.needs}`);
+          // By the patch each names: a dep its author reported by a sha and title is on the patch the removal names.
+          const removed = targetOf(e.needs);
+          if (e.final) dropped.add(`${e.patch} ${removed}`);
           const list = deps.get(e.patch);
           if (!list) continue;
           deps.set(
             e.patch,
-            list.filter((d) => d.needs !== e.needs),
+            list.filter((d) => targetOf(d.needs) !== removed),
           );
           break;
         }
@@ -560,19 +575,6 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
 
   // What the events say all together, computed again each time from what apply() gathered.
   const state = (): RequestState => {
-    // A dep naming its target by any sha that patch's commit has had, or by its title, is on that patch: one per target.
-    const all = Object.values(s.patches);
-    const targetOf = (needs: string): string => {
-      if (s.patches[needs]) return needs;
-      const shas = needs.match(/\b[0-9a-f]{7,40}\b/g) ?? [];
-      const bySha = shas.length ? all.find((x) => (s.patchShas[x.id] ?? [x.sha]).some((sha) => shas.some((h) => sha.startsWith(h)))) : undefined;
-      // A title long enough to say which patch it is.
-      const byTitle = all.find((x) => {
-        const t = x.title.replace(/^Bug (\d+|X+) - /i, "").replace(/,? r=.*$/, "");
-        return t.length >= 20 && needs.includes(t);
-      });
-      return (bySha ?? byTitle)?.id ?? needs;
-    };
     for (const p of Object.values(s.patches)) {
       const resolved = new Map<string, Dep>();
       for (const d of deps.get(p.id) ?? []) {
