@@ -1272,12 +1272,12 @@ function askEvidence(r: RequestState, i: ItemView): Html {
   return html` <form class="inline cmd" method="post" action="/api/commands">${commandFields([{ cmd: "continue", request: r.id, item: i.id }], requestUrl(r.id))}<input type="hidden" name="text" value="${ASK_EVIDENCE}"><button class="btn small" title="Resumes its author with: ${ASK_EVIDENCE}">Ask its author</button></form>`;
 }
 
-// The agents of a group, newest first, with what runs or failed, and its patch's moz-phab runs (their profiles); the
-// other scripts that went fine aren't worth a line.
+// The agents of a group, newest first, with what runs or failed, its builds (their mach profiles) and its patch's
+// moz-phab runs (their profiles); the other scripts that went fine aren't worth a line.
 function itemJobs(r: RequestState, i: ItemView, ctx: RenderContext): Html | null {
   const jobs = i.jobs
     .map((j) => r.jobs[j])
-    .filter((j) => j.kind === "agent" || j.endedAt === undefined || j.exitCode !== 0 || j.purpose?.what === "mozphab")
+    .filter((j) => j.kind === "agent" || j.endedAt === undefined || j.exitCode !== 0 || j.machProfiles || j.purpose?.what === "mozphab")
     .reverse();
   return groupJobs(r, i, jobs, ctx);
 }

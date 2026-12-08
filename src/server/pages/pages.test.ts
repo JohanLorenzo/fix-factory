@@ -1548,6 +1548,15 @@ describe("a burndown with closed groups, running agents and a dropped patch", ()
     assert.doesNotMatch(tp, /<span class="res ok">(lint message|build worktree)</);
     assert.doesNotMatch(h, /data-fold="jobs"[^]*j-inv-tp/, "a group's jobs aren't the request's");
   });
+  it("lists a build that went fine when it made a mach profile, with its profile", () => {
+    const r = structuredClone(get(ID));
+    r.jobs["j-wt-sw2"] = { ...r.jobs["j-wt-sw2"], endedAt: "2026-10-15T09:00:00.000Z", exitCode: 0, machProfiles: 1 };
+    const row = rowOf(renderRequest(r, ctx, true).value, "item-i-browser-policy-sitepolicies-serviceworke-2");
+    assert.match(row, />build worktree<\/a>/);
+    assert.match(row, />build profile<\/a>/);
+    delete r.jobs["j-wt-sw2"].machProfiles;
+    assert.doesNotMatch(rowOf(renderRequest(r, ctx, true).value, "item-i-browser-policy-sitepolicies-serviceworke-2"), /build worktree/, "not one that built nothing");
+  });
   it("shows under a failed build its error, and links to its mach profiles in the profiler", () => {
     const r = structuredClone(get(ID));
     r.jobs["j-wt-sw2"] = { ...r.jobs["j-wt-sw2"], endedAt: "2026-10-15T09:00:00.000Z", exitCode: 1, error: "built but can't run a mochitest", machProfiles: 1 };
