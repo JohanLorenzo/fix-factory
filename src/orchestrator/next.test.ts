@@ -1987,6 +1987,18 @@ function stacked(reportA?: object, config?: Record<string, unknown>, before?: (s
   return sc;
 }
 
+describe("an author's answer that keeps its commits", () => {
+  it("\"left as-is\" with the stack's commits (try failures not its patch's): its patch stays in the stack", () => {
+    const sc = stacked();
+    sc.startJob({ purpose: { key: "author:i-test-b:try:x", what: "author", item: "i-test-b", reason: "try" }, kind: "agent", name: "investigate-and-fix", item: "i-test-b", cwd: "/wt/b", agent: { sessionId: "s-b", resume: true, message: "x" } });
+    sc.complete("author:i-test-b:try:x", { report: { state: "left as-is", summary: "those try failures aren't my patch's", cause: "c", verification: "v", commits: [sha("c")], landsAfter: [], feedback: [] } });
+    sc.settle();
+    assert.equal(sc.state().items["i-test-b"].state, "reviewed");
+    const assembles = sc.view().jobs.filter((j) => j.purpose.what === "assemble");
+    assert.ok(assembles.every((j) => Object.values(j.purpose.patches ?? {}).includes("p-test-b")), "no stack made without it");
+  });
+});
+
 describe("5. a patch that landed while the stack was being built", () => {
   it("leaves the order once the reorder onto central made no commit for it", () => {
     const sc = twoReviewed();

@@ -1904,8 +1904,12 @@ class Planner {
     return commitsOf(j.name, this.rep(j));
   }
 
+  // A "left as-is" that keeps its commits (try failures that aren't its patch's) hands over nothing new: its fix is
+  // the run's before.
   private authorReport(item: ItemId): { job: JobRecord; commits: string[] } | undefined {
-    const ok = this.authorJobs(item).filter(succeeded).at(-1);
+    const kept = (j: JobRecord) => j.name === "investigate-and-fix" && ((r) => r.state === "left as-is" && r.commits.length > 0)(this.rep<InvestigateReport>(j));
+    const runs = this.authorJobs(item).filter(succeeded);
+    const ok = WITH_PATCHES.includes(this.s.items[item]?.state) ? runs.findLast((j) => !kept(j)) : runs.at(-1);
     return ok && { job: ok, commits: this.jobCommits(ok) };
   }
 
