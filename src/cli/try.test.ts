@@ -712,6 +712,7 @@ test("a push's task count is its test jobs, each chunk, times their rebuild coun
   assert.equal(jobCount(jobs, undefined), 3);
   assert.equal(jobCount(jobs, 3), 9);
   assert.equal(jobCount(jobs, { "test-mac/opt-test-verify-path": 2 }), 5);
+  assert.equal(jobCount([job("source-test-mozlint-shellcheck"), job("source-test-python-mozlint-linux2404-64/opt")], undefined), 2, "jobs that need no build count too");
 });
 
 test("unaskedVariants: the test-verify variants a broad query takes in, not those a query names", async () => {

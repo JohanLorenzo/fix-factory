@@ -381,11 +381,12 @@ export interface ParsedPush {
   treeherderUrl: string;
 }
 
-// The test jobs a push runs (builds aside), each as many times as --rebuild says: per label (a chunk's being its
-// label without the chunk number), or for all.
+// The jobs a push runs, aside from the builds they need (a source test or a lint needs none), each as many times as
+// --rebuild says: per label (a chunk's being its label without the chunk number), or for all.
 export function jobCount(jobs: TryJob[], rebuild: number | Record<string, number> | undefined): number {
   const times = (label: string) => (typeof rebuild === "object" ? (rebuild[label] ?? rebuild[label.replace(/-\d+$/, "")] ?? 1) : (rebuild ?? 1));
-  return jobs.filter((j) => j.build !== undefined).reduce((n, j) => n + times(j.label), 0);
+  const builds = new Set(jobs.flatMap((j) => (j.build ? [j.build] : [])));
+  return jobs.filter((j) => !builds.has(j.label)).reduce((n, j) => n + times(j.label), 0);
 }
 
 // mach prints "try submission success in 12.3s:\n https://treeherder.mozilla.org/jobs?repo=try&landoInstance=lando-prod-2025&landoCommitID=12345"
