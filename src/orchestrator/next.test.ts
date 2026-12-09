@@ -11,7 +11,7 @@ import type { EventInput } from "../state/events.ts";
 import { afterTheirDeps, commitsOf, itemWorktrees, LOST_TOGETHER, pendingDebugPush, resumeAuthorPlan, similarMessages, stackId } from "./next.ts";
 import { config, HOUR, ID, Scenario, sha } from "./testkit.ts";
 import { shortHash } from "./plan.ts";
-import { needsMetaBug } from "../state/meta-bug.ts";
+import { needsMetaBug, sameBugDraft } from "../state/meta-bug.ts";
 import { foldEvents, folder } from "../state/fold.ts";
 import { buildView, viewBuilder } from "./view.ts";
 
@@ -1184,6 +1184,15 @@ describe("4. investigate and fix", () => {
     }
     const after = sc.state().patches;
     assert.deepEqual([after["p-a"].bug, after["p-b"].bug, after["p-c"].bug], [778, 778, null]);
+  });
+
+  it("gives no bug to a patch its author dropped since, whose draft is the same as a kept one's", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    const draft = { product: "Testing", component: "Mozharness", summary: "Markers", description: "d", bugType: "task" };
+    sc.add({ type: "patch", request: ID, patch: "p-old", item: "i-test-a", sha: sha("1"), worktree: "/wt/a", title: "Bug XXXXXXX - A, r=x.", bug: null, bugDraft: draft } as never);
+    sc.add({ type: "patch", request: ID, patch: "p-new", item: "i-test-a", sha: sha("2"), worktree: "/wt/a", title: "Bug XXXXXXX - A, r=x.", bug: null, bugDraft: { ...draft } } as never);
+    sc.add({ type: "item-patches", request: ID, item: "i-test-a", job: "j-x", patches: ["p-new"] });
+    assert.deepEqual(sameBugDraft(sc.state(), "p-new").map((p) => p.id), ["p-new"]);
   });
 
   it("tells a new author about the request's fixes of product or harness code, which may fix its failure too, not those closed or test-only", () => {
