@@ -51,7 +51,7 @@ function matching(rule: string, lines: string[], re: RegExp, from = 0): Violatio
 const FIRST_LINE = /^Bug ([1-9]\d*|XXXXXXX) - \S(?:(?!, r=).)*, r=([^\s,=]+(?:,\s*[^\s,=]+)*)\.$/;
 
 export const firstLineFormat: Rule = (lines) =>
-  FIRST_LINE.test(lines[0] ?? "") ? [] : [{ rule: "firstLineFormat", line: 1, text: `expected "Bug N - <text>, r=<reviewers>." (Bug XXXXXXX until its bug is filed): ${lines[0] ?? ""}` }];
+  FIRST_LINE.test(lines[0] ?? "") ? [] : [{ rule: "firstLineFormat", line: 1, text: `expected "Bug N - <text>, r=<reviewers>." (Bug XXXXXXX, for any bug still to file): ${lines[0] ?? ""}` }];
 
 export const reviewerNotRequest: Rule = (lines) => matching("reviewerNotRequest", lines.slice(0, 1), /\br\?/);
 
