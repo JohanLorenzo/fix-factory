@@ -12,6 +12,7 @@ export interface InboxMessage {
   id: string; // the command's id
   text: string;
   from?: "factory"; // a message the factory sends, not yours
+  toAuthor?: false; // to an agent that isn't an item's author: no commit to amend, no disagreement to report
   t: string; // when you sent it
 }
 
@@ -59,7 +60,7 @@ export function takeNew(stateDir: string, session: string, now = new Date()): In
 export function hookOutput(messages: InboxMessage[]): string | undefined {
   if (!messages.length) return undefined;
   const text = messages.map((m) => `A message from ${m.from === "factory" ? "the factory (not the user)" : "the user"}, sent while you were working:\n${m.text}`).join("\n\n");
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `${text}\n\nTake it into account in what you do next; if it changes your fix, amend your commit. If you think it is wrong, say why in your report's \`disagreement\` rather than doing it.` } });
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `${text}\n\nTake it into account in what you do next${messages.some((m) => m.toAuthor === false) ? "." : "; if it changes your fix, amend your commit. If you think it is wrong, say why in your report's `disagreement` rather than doing it."}` } });
 }
 
 if (import.meta.main) {

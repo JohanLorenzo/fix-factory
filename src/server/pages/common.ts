@@ -357,6 +357,7 @@ export const COMMAND_LABELS: Record<Command["cmd"], string> = {
   continue: "continue",
   retry: "retry",
   stop: "stop",
+  "tell-agent": "tell an agent",
   dismiss: "dismiss",
   "not-its-patch": "“Its author is right”",
 };

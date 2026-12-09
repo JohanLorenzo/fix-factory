@@ -2224,6 +2224,15 @@ describe("not in the stack yet", () => {
 });
 
 describe("findings and work items that aren't test failures", () => {
+  it("a running agent that isn't an item's author (one planning the request) has a box for a hint", () => {
+    const r = structuredClone(get("r-20261015-downloads-stuck"));
+    r.jobs["j-plan"] = { job: "j-plan", kind: "agent", name: "recover", sessionId: "s-plan", purpose: { key: "recover:x", what: "recover" }, startedAt: r.createdAt } as unknown as RequestState["jobs"][string];
+    const h = renderRequest(r, ctx, true).value;
+    assert.ok(h.includes(cmd({ cmd: "tell-agent", request: r.id, job: "j-plan" })));
+    r.agentMessages = [{ msg: "c-1", job: "j-plan", session: "s-plan", text: "look at bug 123 first", t: r.createdAt }];
+    assert.match(renderRequest(r, ctx, true).value, /look at bug 123 first <span class="sub">· it gets it after its current command/);
+  });
+
   it("lists what its authors found outside its scope, with a button making a request of those not sent yet", () => {
     const r = structuredClone(get("r-20261015-downloads-stuck"));
     const [item] = Object.keys(r.items);

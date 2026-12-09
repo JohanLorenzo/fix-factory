@@ -686,6 +686,19 @@ describe("commands", () => {
     assert.equal(executed(sc).at(-1)?.ok, true);
   });
 
+  it("tell-agent puts your message in a running agent's inbox, one without an item too; refused once it ended", () => {
+    const sc = withPatch();
+    sc.startJob({ purpose: { key: "plan-pushes", what: "plan-pushes" }, kind: "agent", name: "plan-try-pushes", cwd: "/r", agent: { sessionId: "s-p", resume: false, message: "x" } });
+    const job = sc.running("plan-pushes");
+    const hint = cmd({ cmd: "tell-agent", job, text: "mochitest-plain is enough" });
+    const effects = run(sc, hint);
+    assert.deepEqual(effects.find((e) => e.type === "inbox"), { type: "inbox", session: "s-p", message: { id: hint.id, text: "mochitest-plain is enough", t: hint.t, toAuthor: false } });
+    assert.deepEqual(sc.state().agentMessages.map((m) => [m.job, m.item, m.text]), [[job, undefined, "mochitest-plain is enough"]]);
+    sc.complete("plan-pushes", { exitCode: 0 });
+    run(sc, cmd({ cmd: "tell-agent", job, text: "late" }));
+    assert.equal(executed(sc).at(-1)?.ok, false);
+  });
+
   it("stop raises a ⚑ for a job without an item too, refuses try pushes; retry answers it", () => {
     const sc = withPatch();
     sc.startJob({ purpose: { key: "plan-pushes", what: "plan-pushes" }, kind: "agent", name: "plan-try-pushes", cwd: "/r", agent: { sessionId: "s-p", resume: false, message: "x" } });

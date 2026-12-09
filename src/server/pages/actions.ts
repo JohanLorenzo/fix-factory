@@ -351,6 +351,12 @@ export function continueBox(request: string, item: string, back: string, running
   return html`<form class="inline cmd joined" method="post" action="/api/commands">${commandFields([{ cmd: "continue", request, item }], back)}<textarea class="oneline" name="text" required rows="1" placeholder="${placeholder}"></textarea><button class="btn small" title="${title}">Send</button></form>`;
 }
 
+// Your message to a running agent that isn't an item's author (one planning a request, say): it gets it after its
+// current tool call.
+export function tellAgentBox(request: string, job: string, back: string): Html {
+  return html`<form class="inline cmd joined" method="post" action="/api/commands">${commandFields([{ cmd: "tell-agent", request, job }], back)}<textarea class="oneline" name="text" required rows="1" placeholder="Give it a hint…"></textarea><button class="btn small" title="It gets your message after its current command, and goes on with it; ended before, it never reads it">Send</button></form>`;
+}
+
 // The plan a recovery entry asks about: its job's latest plan, or the latest plan
 // when it names no job.
 export function recoveryPlanFor(r: RequestState, n: NeedsUser): RequestState["recoveryPlans"][number] | undefined {

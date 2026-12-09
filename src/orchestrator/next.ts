@@ -1955,7 +1955,7 @@ class Planner {
   // them. Those to the runs before the last such resume went with it.
   private undeliveredMessages(): void {
     const jobOf = (m: { job: JobId }) => this.view.jobs.find((j) => j.job === m.job);
-    for (const item of new Set(this.s.agentMessages.map((m) => m.item))) {
+    for (const item of new Set(this.s.agentMessages.flatMap((m) => (m.item === undefined ? [] : [m.item])))) {
       const last = this.view.jobs.findLast((j) => j.item === item && j.purpose.key.includes(":message:"));
       const pending = this.s.agentMessages.filter((m) => m.item === item && !m.delivered && jobOf(m)?.end && (!last || jobOf(m)!.startedAt >= last.startedAt));
       if (!pending.length) continue;

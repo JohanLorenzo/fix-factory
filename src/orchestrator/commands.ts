@@ -722,6 +722,19 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       done(true, c.cmd === "retry-job" ? c.reason : undefined);
       break;
     }
+    case "tell-agent": {
+      // Any running agent gets it after its current tool call (inbox.ts); one that ends first doesn't: only an
+      // item's author is resumed with it (continue).
+      const job = view?.jobs.find((j) => j.job === c.job);
+      if (!job || job.end !== undefined || !job.sessionId) {
+        done(false, "that agent isn't running anymore");
+        break;
+      }
+      ev({ type: "agent-message", ...(job.item !== undefined ? { item: job.item } : {}), job: job.job, session: job.sessionId, msg: c.id, text: c.text });
+      effects.push({ type: "inbox", session: job.sessionId, message: { id: c.id, text: c.text, t: c.t, ...(job.purpose.what === "author" ? {} : { toAuthor: false as const }) } });
+      done(true);
+      break;
+    }
     case "stop": {
       const job = s.jobs[c.job];
       if (!job || job.endedAt !== undefined) {

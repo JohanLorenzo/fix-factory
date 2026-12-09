@@ -3,7 +3,7 @@ import { md } from "./md.ts";
 import { isPushJob } from "../../state/flags.ts";
 import type { ItemView, JobView, RequestId, RequestState } from "../../types.ts";
 import { html, join, type Html } from "../html.ts";
-import { continueBox, stopButton } from "./actions.ts";
+import { continueBox, stopButton, tellAgentBox } from "./actions.ts";
 import { elapsed, itemFileLink, linkify, foldContent, formatCost, formatDuration, jobCost, jobLabel, modelLabel, plural, profileUrl, requestUrl, shownCost, stateClass, type FileLink, type RenderContext } from "./common.ts";
 import { runningSentence, workLabel } from "./progress.ts";
 
@@ -49,7 +49,11 @@ export function jobLine(r: RequestState, j: JobView, ctx: RenderContext): Html {
   // The box to answer is outside the reloaded part, so what you type stays.
   return j.kind === "agent"
     ? html`<details class="job" data-fold="job-${j.job}" data-watch="${jobUrl(r.id, j.job, "activity")}"${running ? html` data-live` : null}><summary${title}>${line}</summary><div class="activity">${(ctx.activity && ctx.openFolds?.get(r.id)?.has(`job-${j.job}`) && ctx.activity(r.id, j)) || "Loading…"}</div>${
-        talkable(r, j) ? html`<div class="talk">${sentMessages(r, j)}${continueBox(r.id, j.item!, requestUrl(r.id), running)}</div>` : null
+        talkable(r, j)
+          ? html`<div class="talk">${sentMessages(r, j)}${continueBox(r.id, j.item!, requestUrl(r.id), running)}</div>`
+          : running && j.sessionId !== undefined
+            ? html`<div class="talk">${sentMessages(r, j)}${tellAgentBox(r.id, j.job, requestUrl(r.id))}</div>`
+            : sentMessages(r, j) && html`<div class="talk">${sentMessages(r, j)}</div>`
       }</details>`
     : html`<div class="job"${title}>${line}</div>`;
 }
@@ -90,7 +94,7 @@ export function groupJobs(r: RequestState, i: ItemView, jobs: JobView[], ctx: Re
 function sentMessages(r: RequestState, j: JobView): Html | null {
   const sent = r.agentMessages.filter((m) => m.session === j.sessionId);
   if (!sent.length) return null;
-  return html`<ul class="sent">${sent.map((m) => html`<li><span class="sub">you, <span data-since="${m.t}"></span> ago:</span> ${m.text} <span class="sub">· ${m.delivered ? "it got it" : r.jobs[m.job]?.endedAt ? "it ended first: sent by resuming it" : "it gets it after its current command"}</span></li>`)}</ul>`;
+  return html`<ul class="sent">${sent.map((m) => html`<li><span class="sub">you, <span data-since="${m.t}"></span> ago:</span> ${m.text} <span class="sub">· ${m.delivered ? "it got it" : r.jobs[m.job]?.endedAt ? (m.item !== undefined ? "it ended first: sent by resuming it" : "it ended before reading it") : "it gets it after its current command"}</span></li>`)}</ul>`;
 }
 
 function talkable(r: RequestState, j: JobView): boolean {

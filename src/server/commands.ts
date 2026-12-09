@@ -119,6 +119,7 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   continue: { item: "string", text: "string", from: { oneOf: ["factory"], optional: true } },
   retry: { job: "string" },
   stop: { job: "string" },
+  "tell-agent": { job: "string", text: "string" },
   dismiss: { key: "string" },
   "not-its-patch": { key: "string" },
 };
@@ -157,6 +158,7 @@ const NEEDS_REQUEST = new Set<string>([
   "continue",
   "retry",
   "stop",
+  "tell-agent",
   "dismiss",
 ]);
 
@@ -319,6 +321,10 @@ function checkIds(c: Record<string, unknown>, state: RequestState): string | nul
     if (isPushJob(job)) {
       return "a try push isn't stopped (it may already have been made)";
     }
+  }
+  if (c.cmd === "tell-agent") {
+    const job = state.jobs[c.job as string];
+    if (job.endedAt !== undefined || job.kind !== "agent" || !job.sessionId) return `${String(c.job)} isn't a running agent`;
   }
   if (c.cmd === "retry" && !canRetry(state, state.jobs[c.job as string])) {
     return "a try push isn't retried (it may have been made): ask the factory to plan it again";
