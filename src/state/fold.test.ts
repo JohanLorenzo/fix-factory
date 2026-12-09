@@ -542,3 +542,18 @@ test("an author's disagreement names whom it answers: you, or the try push's tri
   assert.equal(s.folder, "a");
   assert.deepEqual([s.jobs.j1.said, s.jobs.j2.said], ["Disagrees with you: not my patch", "Disagrees with the try push's triage: not my patch"]);
 });
+
+test("a finding its author reports again keeps where you sent, dropped or filed it; a new one is up to you", () => {
+  const f = (title: string) => ({ title, text: `${title}, seen in task x` });
+  const s = fold(
+    ev({ type: "findings", item: "i1", job: "j1", findings: [f("a"), f("b"), f("c")] }),
+    ev({ type: "findings-sent", to: R, keys: ["j1:0"] }),
+    ev({ type: "finding-dropped", key: "j1:1" }),
+    ev({ type: "finding-filed", key: "j1:2", bug: 123 }),
+    ev({ type: "findings", item: "i1", job: "j2", findings: [f("d"), { ...f("c"), text: "c, said again" }, f("b"), f("a")] }),
+  );
+  assert.equal(s.findingsSent?.["j2:3"], R);
+  assert.ok(s.findingsDropped?.includes("j2:2"));
+  assert.equal(s.findingsFiled?.["j2:1"], 123);
+  assert.ok(!s.findingsSent?.["j2:0"] && !s.findingsDropped?.includes("j2:0") && s.findingsFiled?.["j2:0"] === undefined);
+});

@@ -175,9 +175,20 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
         case "item-asked":
           s.askedItems = [...(s.askedItems ?? []), { title: e.title, task: e.task, tests: e.tests, reason: e.reason, t: e.t }];
           break;
-        case "findings":
+        case "findings": {
+          // One its author reports again (same title, in a later report) is still where you sent, dropped or filed it.
+          const before = s.findings?.[e.item];
+          e.findings.forEach((f, n) => {
+            const m = before?.list.findIndex((g) => g.title === f.title) ?? -1;
+            if (m < 0) return;
+            const [from, to] = [`${before!.job}:${m}`, `${e.job}:${n}`];
+            if (s.findingsSent?.[from]) s.findingsSent = { ...s.findingsSent, [to]: s.findingsSent[from] };
+            if (s.findingsDropped?.includes(from)) s.findingsDropped = [...s.findingsDropped, to];
+            if (s.findingsFiled?.[from] !== undefined) s.findingsFiled = { ...s.findingsFiled, [to]: s.findingsFiled[from] };
+          });
           s.findings = { ...s.findings, [e.item]: { job: e.job, list: e.findings } };
           break;
+        }
         case "finding-dropped":
           s.findingsDropped = [...(s.findingsDropped ?? []), e.key];
           break;
