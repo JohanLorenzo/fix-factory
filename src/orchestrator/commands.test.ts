@@ -694,7 +694,7 @@ describe("commands", () => {
     const effects = run(sc, hint);
     assert.deepEqual(effects.find((e) => e.type === "inbox"), { type: "inbox", session: "s-p", message: { id: hint.id, text: "mochitest-plain is enough", t: hint.t, toAuthor: false } });
     assert.deepEqual(sc.state().agentMessages.map((m) => [m.job, m.item, m.text]), [[job, undefined, "mochitest-plain is enough"]]);
-    sc.complete("plan-pushes", { exitCode: 0 });
+    sc.complete("plan-pushes", { exitCode: -1, error: "cancelled by you" });
     run(sc, cmd({ cmd: "tell-agent", job, text: "late" }));
     assert.equal(executed(sc).at(-1)?.ok, false);
   });

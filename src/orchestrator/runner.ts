@@ -25,6 +25,7 @@ export interface RunnerDeps {
   codeVersion: string;
   cliCommand: (tool: string) => string[]; // the command prefix of a CLI; tests replace it with fixtures
   commitExists: (cwd: string, sha: string) => boolean; // tests' fake agents report commits no repository has
+  pathExists?: (cwd: string, path: string) => boolean; // the paths a push planner names, in its tree
 }
 
 export function defaultCliCommand(factoryRoot: string): (tool: string) => string[] {
@@ -148,7 +149,7 @@ export function finishJob(deps: RunnerDeps, s: RequestState, view: View, rec: Jo
   // first: events recorded only when the handler accepts the result (an agent's report).
   const handle = (report?: unknown, first: EventInput[] = []) => {
     try {
-      const r = handleFinished({ state: s, view, config, job: rec, output: out, report, reportOf: (job) => readReport(config, s.id, job), outputOf: (job) => readOut(config, job), commitExists: deps.commitExists });
+      const r = handleFinished({ state: s, view, config, job: rec, output: out, report, reportOf: (job) => readReport(config, s.id, job), outputOf: (job) => readOut(config, job), commitExists: deps.commitExists, ...(deps.pathExists ? { pathExists: deps.pathExists } : {}) });
       writeFiles(r.files ?? []);
       append([...first, ...r.events]);
       // Their ids derive from the job, so a replay after a crash executes them once.

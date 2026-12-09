@@ -249,6 +249,13 @@ export function unaskedVariants(args: string[], tasks: string[]): string[] {
   return TV_VARIANTS.filter(([, label, named]) => !named.test(queries) && tasks.some((t) => label.test(t))).map(([name]) => name);
 }
 
+// Its arguments that name a path (mach try's positional arguments: not a flag, nor a flag's value) missing from the
+// tree it's run in, which mach refuses ("is not a valid path").
+const VALUE_FLAGS = ["-q", "--query", "--preset", "--rebuild", "--env", "--artifact-build", "--worker-override", "--worker-suffix"];
+export function missingPaths(args: string[], exists: (path: string) => boolean): string[] {
+  return args.slice(1).filter((a, i) => !a.startsWith("-") && !a.includes("=") && !VALUE_FLAGS.includes(args[i]) && !exists(a.replace(/\/+$/, "")));
+}
+
 export function unmatchedQueries(args: string[], tasks: string[]): string[] {
   const queries = args.flatMap((a, i) => (args[i - 1] === "-q" || args[i - 1] === "--query" ? [a] : []));
   return queries.filter((q) => {

@@ -12,6 +12,7 @@ import { taskSetPath } from "./task-set.ts";
 import {
   checkTryArgs,
   jobCount,
+  missingPaths,
   dryRun,
   INGESTION_DELAY_MS,
   fetchJobs,
@@ -721,4 +722,10 @@ test("unaskedVariants: the test-verify variants a broad query takes in, not thos
   assert.deepEqual(unaskedVariants(["-q", "'test-verify !-path"], tasks), ["gpu", "wpt", "no-fission", "Android", "isolated-process"]);
   assert.deepEqual(unaskedVariants(["-q", "'test-verify !-path"], ["test-linux2404-64/debug-test-verify"]), []);
   assert.deepEqual(unaskedVariants(["-q", "'test-verify-gpu", "-q", "'test-verify !-path"], tasks.slice(0, 2)), []);
+});
+
+test("missingPaths: the paths mach try is given, not flags nor their values, that the tree lacks", () => {
+  const tree = new Set(["dom/tests/mochitest/general", "browser/base/content/test/browser-about"]);
+  const args = ["fuzzy", "--no-artifact", "--full", "-q", "'test-linux2404-64-asan/opt-mochitest-plain-*", "--rebuild", "3", "--env", "MOZ_LOG=a:5", "dom/tests/mochitest/general/", "browser/base/content/test/about"];
+  assert.deepEqual(missingPaths(args, (p) => tree.has(p)), ["browser/base/content/test/about"]);
 });

@@ -391,6 +391,19 @@ describe("2. first signal", () => {
     });
   });
 
+  it("a push plan naming a path its tree lacks is an invalid report: its planner is told, rather than its dry run failing", () => {
+    const sc = burndown();
+    signalWorktree(sc);
+    sc.complete("annotations", { output: [ann("debug", "fail-if")] });
+    sc.settle();
+    sc.pathExists = (_cwd, path) => path === "dom/base/test";
+    const report = (path: string) => ({ pushes: [{ purpose: "test-verify", tryArgs: ["fuzzy", "-q", "'test-verify-path", "dom/base/test", path], rebuild: 1 }], feedback: [] });
+    assert.throws(() => sc.complete("plan:verifypath", { report: report("dom/base/tests") }), /dom\/base\/tests isn't a path in .*is not a valid path/);
+    // As one try.ts refuses: it would fail its dry run every time too.
+    const noPush = { pushes: [{ purpose: "test-verify", tryArgs: ["fuzzy", "--no-push", "-q", "'test-verify-path", "dom/base/test"], rebuild: 1 }], feedback: [] };
+    assert.throws(() => sc.complete("plan:verifypath", { report: noPush }), /--no-push is not allowed/);
+  });
+
   it("a push made again after its Lando landing failed is watched anew", () => {
     const sc = burndown();
     signalWorktree(sc);

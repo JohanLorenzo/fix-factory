@@ -7,7 +7,7 @@ import type { ClusterGroup } from "../cli/failures.ts";
 import type { PollResult } from "../cli/phab.ts";
 import type { ImportedCommit } from "../cli/stack/import.ts";
 import type { SinceResult } from "../cli/stack/since.ts";
-import type { DryRunResult, WatchLine } from "../cli/try.ts";
+import { checkTryArgs, missingPaths, type DryRunResult, type WatchLine } from "../cli/try.ts";
 import type { CommandInput } from "../state/commands.ts";
 import type { EventInput } from "../state/events.ts";
 import { sameBugDraft } from "../state/meta-bug.ts";
@@ -18,6 +18,7 @@ import type {
   FactoryConfig,
   InlineComment,
   InvestigateReport,
+  PlanTryPushesReport,
   ItemId,
   JobId,
   PatchId,
@@ -56,6 +57,7 @@ export interface HandlerInput {
   reportOf: (job: JobId) => unknown; // reports of earlier agent jobs
   outputOf: (job: JobId) => string; // out.log of earlier jobs
   commitExists?: (cwd: string, sha: string) => boolean; // an author's reported commits are checked against its worktree
+  pathExists?: (cwd: string, path: string) => boolean; // the paths a push planner gives mach try, against its tree
 }
 
 // A report that matches its schema but not what the agent was asked: the runner records it as an
@@ -97,6 +99,22 @@ export function handleFinished(input: HandlerInput): HandlerResult {
   };
 
   switch (purpose.what) {
+    case "plan-pushes": {
+      // Arguments try.ts or mach try refuse fail its dry run every time: its planner gives others instead.
+      const pushes = (input.report as PlanTryPushesReport).pushes;
+      for (const p of pushes) {
+        try {
+          checkTryArgs(p.tryArgs);
+        } catch (e) {
+          throw new InvalidReport(`tryArgs ${JSON.stringify(p.tryArgs)}: ${(e as Error).message}. Fix them, then end with the JSON report again.`);
+        }
+      }
+      const exists = input.pathExists;
+      if (!exists) break;
+      const missing = pushes.flatMap((p) => missingPaths(p.tryArgs, (path) => exists(job.cwd, path)));
+      if (missing.length) throw new InvalidReport(`${[...new Set(missing)].join(", ")} ${missing.length === 1 ? "isn't a path" : "aren't paths"} in ${job.cwd}, so mach try refuses the push ("is not a valid path"). Name the folders that exist (\`ls\` there; a folder may have been renamed), then end with the JSON report again.`);
+      break;
+    }
     case "route": {
       // A wrong answer throws: the agent is resumed with the error once, then it comes to you.
       const r = input.report as RouteRequestReport;

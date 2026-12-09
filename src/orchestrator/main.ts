@@ -49,6 +49,7 @@ export interface OrchestratorOptions {
   factoryRoot?: string;
   cliCommand?: (tool: string) => string[];
   commitExists?: (cwd: string, sha: string) => boolean;
+  pathExists?: (cwd: string, path: string) => boolean;
   now?: () => number;
   dryRun?: boolean;
 }
@@ -97,6 +98,7 @@ export class Orchestrator {
       codeVersion: opts.codeVersion,
       cliCommand: opts.cliCommand ?? defaultCliCommand(factoryRoot),
       commitExists: opts.commitExists ?? commitExists,
+      pathExists: opts.pathExists ?? ((cwd, path) => existsSync(join(cwd, path))),
     };
   }
 
