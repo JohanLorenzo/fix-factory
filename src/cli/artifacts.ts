@@ -183,9 +183,10 @@ export async function fetchArtifacts(
       files.push({ kind, name: base, path, bytes: statSync(path).size, skipped: true });
       return true;
     }
-    const r = await download(artifactUrl(taskId, run, name), path, fetchImpl);
+    // One whose body breaks off (a log stored as gzip that isn't: "terminated") is missing, as one not found is.
+    const r = await download(artifactUrl(taskId, run, name), path, fetchImpl).catch((e: Error) => ({ ok: false as const, reason: [e.message, (e.cause as Error | undefined)?.message].filter(Boolean).join(": ") }));
     if (!r.ok) {
-      missing.push({ name: base, reason: `HTTP ${r.status}` });
+      missing.push({ name: base, reason: "status" in r ? `HTTP ${r.status}` : r.reason });
       return false;
     }
     files.push({ kind, name: base, path, bytes: statSync(path).size });

@@ -203,3 +203,17 @@ test("fetchArtifacts reports a job with no resource-usage profile", () =>
     assert.ok(r.files.every((f) => !f.skipped));
   }));
 
+
+test("fetchArtifacts reports an artifact whose download breaks off as missing, and fetches the others", () =>
+  inTmp(async (dir) => {
+    const listing = json(`list-${RZLA}.json`);
+    const { fetchImpl: queue } = fakeQueue(RZLA, { [LISTING_URL(0)]: listing }, { 0: rzlaFiles(listing.artifacts) });
+    const fetchImpl = (async (input: string | URL | Request) => {
+      if (!String(input).endsWith("/live_backing.log")) return queue(input);
+      const body = new ReadableStream({ pull: (c) => c.error(Object.assign(new TypeError("terminated"), { cause: new Error("incorrect header check") })) });
+      return new Response(body);
+    }) as Fetch;
+    const r = await fetchArtifacts(RZLA, { run: 0, into: dir, fetchImpl });
+    assert.deepEqual(r.missing, [{ name: "live_backing.log", reason: "terminated: incorrect header check" }]);
+    assert.equal(r.files.length, 6);
+  }));
