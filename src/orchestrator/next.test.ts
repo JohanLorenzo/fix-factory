@@ -2598,6 +2598,30 @@ describe("5. stack", () => {
     assert.ok(!sc.state().needsUser.some((n) => n.action.startsWith("Conflict while reordering")));
   });
 
+  it("a reorder whose conflicting commit is already made aborts the cherry-pick and has its author keep only what isn't", () => {
+    const sc = twoReviewed();
+    sc.complete("wt:root", { output: { name: `${ID}-root`, path: `/wt/${ID}-root`, branch: `${ID}-root` } });
+    const [assemble] = sc.settle();
+    const hash = assemble.split(":")[2];
+    sc.complete(assemble, { output: { branch: `${ID}-root`, commits: [{ sha: sha("1"), newSha: sha("a") }, { sha: sha("2"), newSha: sha("b") }], skipped: [], empty: [] } });
+    sc.settle();
+    sc.complete(`deps:root:${hash}`, { output: [] });
+    sc.complete(`effort:p-test-a:${sha("1")}`, { report: { effort: 2, reason: "r", feedback: [] } });
+    sc.complete(`effort:p-test-b:${sha("2")}`, { report: { effort: 1, reason: "r", feedback: [] } });
+    const [ord] = sc.settle();
+    sc.complete(ord, { output: { order: ["p-test-b", "p-test-a"], flippedSoftDeps: [] } });
+    const [re] = sc.settle();
+    sc.complete(re, { output: { mapping: { [sha("b")]: sha("c") }, conflict: { sha: sha("a"), files: ["a/test.toml"] }, remaining: [], conflictLeft: true } });
+    const [resolve] = sc.settle();
+    sc.complete(resolve, { report: { state: "already fixed", commit: sha("e"), explanation: "landed as e", feedback: [] } });
+    const [abort] = sc.settle();
+    assert.match(abort, /^abort:/);
+    sc.complete(abort, { output: "" });
+    const author = sc.settle().find((k) => k.startsWith("author:i-test-a:"));
+    assert.match(sc.plan(author!).agent?.message ?? "", /your commit [0-9a-f]{12} conflicted with a change that already does what it does: landed as e/);
+    assert.ok(!sc.state().needsUser.some((n) => n.action.startsWith("Conflict while reordering")));
+  });
+
   it("assembles a settled folder, finds deps and efforts, orders, reviews the stack and summarizes it", () => {
     const sc = twoReviewed();
     assert.equal(sc.state().step, "stack");

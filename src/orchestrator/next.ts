@@ -1983,6 +1983,19 @@ class Planner {
     return true;
   }
 
+  // resolve-conflict found the conflicting commit's change already made, on the base or by an earlier patch of the
+  // stack: the cherry-pick left in progress goes, and its author keeps only what isn't covered yet, or ends with
+  // nothing left ("left as-is"). The stack is assembled again with what it returns.
+  private covered(res: JobRecord, r: ResolveConflictReport, sha: string, item: ItemId, wt: string, stack: string): void {
+    if (!this.want(`abort:${res.job}:v2`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: wt, purpose: { stack } }))) return;
+    this.resumeAuthor(
+      item,
+      `author:${item}${this.itemEpoch(item)}:covered:${res.job}`,
+      "covered",
+      `Assembling the stack, your commit ${sha.slice(0, 12)} conflicted with a change that already does what it does: ${r.explanation}\n\nThat commit is in this repository (\`git show\` it). Rebase your commits on top of it and keep only what it doesn't already do (each part you keep has to be needed on its own). If nothing is left, drop your commits and report "left as-is", with that commit's sha in \`coveredBy\`. Then end with the JSON report again.`,
+    );
+  }
+
   resumeAuthor(item: ItemId, key: string, reason: string, message: string, state: ItemState = "investigating"): JobRecord | undefined {
     if (this.view.byKey.has(key)) return this.want(key);
     // A removed worktree comes back first.
@@ -2919,18 +2932,8 @@ class Planner {
       });
       if (!res) return;
       const r = this.rep<ResolveConflictReport>(res);
-      // What it fixes is fixed already (by an earlier patch of the stack, or on the base): the cherry-pick left in
-      // progress goes, and its author keeps only what isn't covered yet, or ends with nothing left ("left as-is").
-      // The stack is assembled again with what it returns.
       if (r.state === "already fixed") {
-        if (!this.want(`abort:${res.job}:v2`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: wt, purpose: { stack: id } }))) return;
-        const item = sourceOf(conflict.sha).item;
-        this.resumeAuthor(
-          item,
-          `author:${item}${this.itemEpoch(item)}:covered:${res.job}`,
-          "covered",
-          `Assembling the stack, your commit ${conflict.sha.slice(0, 12)} conflicted with a change that already does what it does: ${r.explanation}\n\nThat commit is in this repository (\`git show\` it). Rebase your commits on top of it and keep only what it doesn't already do (each part you keep has to be needed on its own). If nothing is left, drop your commits and report "left as-is", with that commit's sha in \`coveredBy\`. Then end with the JSON report again.`,
-        );
+        this.covered(res, r, conflict.sha, sourceOf(conflict.sha).item, wt, id);
         return;
       }
       if (r.state !== "resolved" || !r.commit) {
@@ -3024,6 +3027,10 @@ class Planner {
         });
         if (!res) return;
         const r = this.rep<ResolveConflictReport>(res);
+        if (r.state === "already fixed") {
+          this.covered(res, r, conflict.sha, this.s.patches[shaToPatch[short]].item!, wt, id);
+          return;
+        }
         if (r.state !== "resolved" || !r.commit) {
           this.raise(`failed:${res.job}`, { action: "Conflict while reordering the stack", detail: r.explanation.slice(0, 500), job: res.job, stack: id });
           return;
