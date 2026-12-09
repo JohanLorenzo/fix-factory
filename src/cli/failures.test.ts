@@ -109,7 +109,7 @@ test("try-table: xpcshell push on 4 platforms (b0e7e1700424)", async () => {
   for (const r of Object.values(capture.tasks)) {
     if (!r.ok) continue;
     for (const f of r.task.failures) {
-      const row: TryRow | undefined = t.rows.find((x) => x.test === f.path && x.config === configOf(r.task.jobName));
+      const row: TryRow | undefined = t.rows.find((x) => x.test === f.path && x.config === configOf(r.task.jobName!));
       assert.equal(row?.result, "fail", `${f.path} on ${r.task.jobName}`);
       assert.ok(row.taskIds.includes(r.task.taskId));
     }
@@ -118,7 +118,7 @@ test("try-table: xpcshell push on 4 platforms (b0e7e1700424)", async () => {
   for (const row of t.rows.filter((x) => x.result === "pass")) {
     assert.ok(row.taskIds.length > 0);
     const ran = Object.values(capture.tasks).some(
-      (r) => r.ok && configOf(r.task.jobName) === row.config && r.task.passed?.some((p) => p.path === row.test && p.statuses.some((s) => s !== "SKIP")),
+      (r) => r.ok && configOf(r.task.jobName!) === row.config && r.task.passed?.some((p) => p.path === row.test && p.statuses.some((s) => s !== "SKIP")),
     );
     assert.ok(ran, `${row.test} on ${row.config}`);
   }
@@ -198,6 +198,14 @@ test("buildTryTable: a failed job with no test failure is unparsed", () => {
       reason: "fx-tests attributed no failure to a test in this job",
     },
   ]);
+});
+
+test("buildTryTable: a task fx-tests read without its job name takes Treeherder's", () => {
+  const capture: TryCapture = load("try-b0e7e1700424.json");
+  const tasks = new Map(Object.entries(capture.tasks));
+  const expected = buildTryTable(capture.try, jobsOf(capture), tasks, []);
+  for (const [id, r] of tasks) if (r.ok) tasks.set(id, { ok: true, task: { ...r.task, jobName: null } });
+  assert.deepEqual(buildTryTable(capture.try, jobsOf(capture), tasks, []), expected);
 });
 
 test("try-table: a job fx-tests can't read falls back to the push view and stays unparsed", async () => {

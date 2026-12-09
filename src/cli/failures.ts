@@ -117,7 +117,8 @@ interface FxTaskFailure {
 interface FxTask {
   taskId: string;
   retryId: number;
-  jobName: string;
+  // null when fx-tests couldn't read the task's definition: Treeherder's name is the one to use.
+  jobName: string | null;
   failures: FxTaskFailure[];
   passed?: { path: string; statuses: string[] }[];
 }
@@ -297,10 +298,12 @@ export async function collectTry(rev: string, deps: Deps = defaultDeps): Promise
   const readTasks = new Set<string>();
   for (const out of taskOutputs) {
     if (!out) continue;
-    readTasks.add(`${out.taskId}.${out.retryId}`);
+    const id = `${out.taskId}.${out.retryId}`;
+    readTasks.add(id);
+    const jobName = tasks.get(id)!.jobName;
     for (const f of out.failures) {
       const msgs = f.allMessages?.length ? f.allMessages : messagesOf(f).map((message) => ({ message, count: f.failureCount }));
-      for (const m of msgs) add(f.path, out.jobName, m.message || placeholderMessage(f.statuses), out.taskId, m.count || 1);
+      for (const m of msgs) add(f.path, jobName, m.message || placeholderMessage(f.statuses), out.taskId, m.count || 1);
     }
   }
   // A job fx-tests task couldn't read: fall back to the push view, which can't say which message
@@ -680,10 +683,11 @@ export function buildTryTable(t: FxTry, jobs: TreeherderJob[], tasks: Map<string
     }
   };
 
+  const jobNames = new Map(jobs.map((j) => [`${j.task_id}.${j.retry_id}`, j.job_type_name]));
   const blamed = new Set<string>();
-  for (const [, r] of tasks) {
+  for (const [id, r] of tasks) {
     if (!r.ok) continue;
-    const config = configOf(r.task.jobName);
+    const config = configOf(jobNames.get(id)!);
     for (const f of r.task.failures) {
       addFail(f.path, config, messagesOf(f), r.task.taskId);
       if (f.passedOnRerun) cell(f.path, config).passedOnRerun = true;
