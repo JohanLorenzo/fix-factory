@@ -299,7 +299,9 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
   const compiled = opts.build === "opt" || opts.build === "full";
   const command = compiled && opts.buildSlots ? [process.execPath, join(import.meta.dirname, "..", "agents", "build-slots.ts"), "run", opts.buildSlots.stateDir, String(opts.buildSlots.slots), BUILD_COMMAND.join(" ")] : BUILD_COMMAND;
   if (compiled && opts.buildSlots) makeBuildSlots(opts.buildSlots.stateDir, opts.buildSlots.slots);
-  const { status: buildStatus, tail } = await runBuild(command, dest, env);
+  // An artifact build samples its processes with MOZ_PROCESS_SAMPLING=0.1: its mach profile has more to debug it with.
+  const buildEnv = compiled ? env : { ...env, MOZ_PROCESS_SAMPLING: "0.1" };
+  const { status: buildStatus, tail } = await runBuild(command, dest, buildEnv);
   const how = buildStatus === 0 ? undefined : buildError(tail);
   if (buildStatus !== 0 && opts.keepFailedBuild) {
     return { name, path: dest, branch: name, base, build: opts.build, mozconfig: mozconfigPath, objdir, buildFailed: `./mach build exited with ${buildStatus}${how ? `: ${how}` : ""}` };
