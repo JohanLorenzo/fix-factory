@@ -228,6 +228,8 @@ const FIXING: ItemState[] = ["fix verified locally", "in critical review", "revi
 // The cherry-pick a conflict left in progress, if there's one: a rewrite may have left none.
 // A finding that corrects the patch may correct what a draft reply to its reviewers says.
 const REPLIES_TOO = " If your report has draft replies (`replies`), make each one still true of the amended patch: they're posted as they are.";
+// Where commits land before central has them: a patch built on one of them needs it in its base.
+const AUTOLAND = "origin/autoland";
 const ABORT_CHERRY_PICK = 'test ! -e "$(git rev-parse --git-path CHERRY_PICK_HEAD)" || git cherry-pick --abort';
 const PRE_SUBMIT: ItemState[] = ["in stack", "in try"];
 const STACKED: ItemState[] = ["in stack", "in try", "waiting for review", "addressing review comments", "fixed", "landed"];
@@ -519,10 +521,33 @@ class Planner {
   // <request>-base before anything else starts (requestBase).
   private ownConfig?: FactoryConfig;
   private baseBranch?: string;
+  private baseHead?: string; // its commit: the branch keeps its name when its commits change
   get config(): FactoryConfig {
     const base = this.baseBranch ?? this.s.config.baseRef;
     if (typeof base !== "string") return this.ctx.config;
     return (this.ownConfig ??= { ...this.ctx.config, baseRef: base });
+  }
+
+  // A commit outside the stack that a patch is built on (a hard dep naming its sha), landed on autoland only: it goes in
+  // the request's baseCommits, so its stack, worktrees and pushes start on central with it (its authors cherry-picked
+  // it under their commits, which the stack doesn't take).
+  private autolandBase(): boolean {
+    const own = Object.values(this.s.patches).flatMap((p) => [p.sha, ...(p.pastShas ?? [])]);
+    // A sha has a letter: a bug number (7 digits) isn't one.
+    const named = Object.values(this.s.patches).flatMap((p) => p.deps.filter((d) => d.kind === "hard" && !this.s.patches[d.needs]).flatMap((d) => d.needs.match(/\b(?=[0-9]*[a-f])[0-9a-f]{7,40}\b/g) ?? []));
+    const shas = [...new Set(named.filter((sha) => !own.some((x) => x.startsWith(sha))))].sort();
+    if (!shas.length) return true;
+    const onto = typeof this.s.config.baseRef === "string" ? this.s.config.baseRef : this.ctx.config.baseRef;
+    const repo = this.ctx.config.firefoxRepo;
+    // Nothing waits for it: what it finds changes the base, on which the stack is made again.
+    const job = this.want(`only-on:${shortHash([onto, ...shas]).slice(0, 10)}`, () => this.cli("only-on", "stack.ts", ["only-on", "--cwd", repo, "--base", onto, "--onto", AUTOLAND, ...shas], { cwd: repo }));
+    if (!job) return true;
+    const had = Array.isArray(this.s.config.baseCommits) ? this.s.config.baseCommits.filter((c): c is string => typeof c === "string") : [];
+    const fresh = this.out<{ shas: string[] }>(job).shas.filter((sha) => !had.some((c) => c.startsWith(sha) || sha.startsWith(c)));
+    if (!fresh.length) return true;
+    this.event(this.ev("config-set", { config: { ...this.s.config, baseCommits: [...had, ...fresh] } }));
+    this.note(`Its patches are built on ${fresh.map((sha) => sha.slice(0, 12)).join(", ")}, on autoland only: its base is now central with ${fresh.length === 1 ? "it" : "them"}.`);
+    return false;
   }
 
   private requestBase(): boolean {
@@ -534,7 +559,9 @@ class Planner {
       this.cli("base", "stack.ts", ["base", "--cwd", this.config.firefoxRepo, "--onto", onto, "--branch", `${this.s.id}-base`, ...shas], { cwd: this.config.firefoxRepo }),
     );
     if (!job) return false;
-    this.baseBranch = this.out<{ branch: string }>(job).branch;
+    const made = this.out<{ branch: string; head: string }>(job);
+    this.baseBranch = made.branch;
+    this.baseHead = made.head;
     this.ownConfig = undefined;
     return true;
   }
@@ -566,7 +593,7 @@ class Planner {
     // before the tools are checked (and updated) for the request; a failed check is a flag to retry.
     // Routing a request needs none.
     if (this.s.kind !== "unrouted" && !this.want("tools:v1", () => this.cli("tools", "tools.ts", ["update"]))) return;
-    if (!this.requestBase()) return;
+    if (!this.autolandBase() || !this.requestBase()) return;
     this.removalDeps();
     this.computeStacks();
     this.staleFileBugs();
@@ -2703,8 +2730,10 @@ class Planner {
       if (!this.subtractRemoval(patches)) continue;
       if (patches.length === 0) continue;
       const wtJob = this.view.byKey.get(`wt:${id}`)?.find(succeeded);
-      const hash = this.assembled(id, shortHash(patches.map((p) => `${p.id}=${p.source}`)) + this.stepEpoch("stack"));
-      const code = shortHash(patches.map((p) => `${p.id}=${this.codeOf(p.id) ?? p.source}`)) + this.stepEpoch("stack");
+      // Assembled again on a base of its own (commits put in its baseCommits since: what its patches are built on).
+      const base = this.config.baseRef === this.ctx.config.baseRef ? [] : [`base=${this.config.baseRef}=${this.baseHead ?? ""}`];
+      const hash = this.assembled(id, shortHash([...patches.map((p) => `${p.id}=${p.source}`), ...base]) + this.stepEpoch("stack"));
+      const code = shortHash([...patches.map((p) => `${p.id}=${this.codeOf(p.id) ?? p.source}`), ...base]) + this.stepEpoch("stack");
       const info: StackInfo = { id, folder, hash, code, patches, branch: `${this.s.id}-${id}`, ready: false };
       if (wtJob) info.wt = this.out<{ path: string }>(wtJob).path;
       info.ready = this.view.byKey.get(`summary:${id}:${hash}`)?.some(succeeded) ?? false;

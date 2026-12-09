@@ -40,6 +40,9 @@
 // base --onto <ref> --branch <name> <sha...>
 //   → {branch, onto, shas, head}: <ref> with those commits cherry-picked (git merge-tree, no checkout), as branch <name>;
 //     one <ref> has already is left out. A commit that doesn't apply fails.
+// only-on --base <ref> --onto <ref> <sha...>
+//   → {shas: [full sha]}: those of the commits that --onto has and --base doesn't (one landed on autoland only), each
+//     after those it's built on; a sha the repository doesn't know is left out.
 // subtract <sha> <other-sha...>
 //   → {sha: string | null, dropped: [{file, lines}]}: the commit, on the same parent with the same message, without each
 //     hunk that only removes lines another of those commits removes too (null: nothing left; itself when none).
@@ -141,6 +144,26 @@ const subcommands: Record<string, Subcommand> = {
   base: async (pos, values) => {
     if (typeof values.onto !== "string" || typeof values.branch !== "string" || pos.length < 1) throw new UsageError("expected --onto <ref> --branch <name> <sha...>");
     return makeBase(cwdOf(values), values.onto, values.branch, pos);
+  },
+  "only-on": async (pos, values) => {
+    if (typeof values.base !== "string" || typeof values.onto !== "string" || pos.length < 1) throw new UsageError("expected --base <ref> --onto <ref> <sha...>");
+    const cwd = cwdOf(values);
+    const has = async (sha: string, ref: string) => (await exec(["git", "merge-base", "--is-ancestor", sha, ref], { cwd })).code === 0;
+    const shas: string[] = [];
+    for (const sha of pos) {
+      const full = await exec(["git", "rev-parse", "--verify", "--quiet", `${sha}^{commit}`], { cwd });
+      if (full.code !== 0) continue;
+      const id = full.stdout.trim();
+      if (!shas.includes(id) && (await has(id, values.onto)) && !(await has(id, values.base))) shas.push(id);
+    }
+    // Each after those it's built on: the order they cherry-pick in.
+    const ordered: string[] = [];
+    for (const sha of shas) {
+      let at = ordered.length;
+      for (let i = 0; i < ordered.length; i++) if (await has(sha, ordered[i])) at = Math.min(at, i);
+      ordered.splice(at, 0, sha);
+    }
+    return { shas: ordered };
   },
   subtract: async (pos, values) => {
     if (pos.length < 1) throw new UsageError("expected <sha> <other-sha...>");

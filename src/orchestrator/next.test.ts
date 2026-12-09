@@ -2082,6 +2082,33 @@ describe("4b. try repro", () => {
     assert.notEqual(ids[0], ids[1]);
   });
 
+  it("a commit a patch is built on that only autoland has goes in the request's baseCommits: its stack is assembled again on central with it", () => {
+    const sc = twoReviewed();
+    sc.complete("wt:root", { output: { name: `${ID}-root`, path: `/wt/${ID}-root`, branch: `${ID}-root` } });
+    const first = sc.settle().find((k) => k.startsWith("assemble:"))!;
+    // Its author cherry-picked Bug 2100535 under its commit; the stack's base doesn't have it.
+    sc.complete(first, { output: { branch: `${ID}-root`, commits: [{ sha: sha("2"), newSha: sha("b") }], skipped: [], empty: [], conflict: { sha: sha("1"), files: ["a/x.sh"] }, conflictLeft: true, remaining: [] } });
+    const resolve = sc.settle().find((k) => k.startsWith("resolve:"))!;
+    const job = sc.complete(resolve, { report: { state: "semantic", explanation: "built on 10d171625f03, not in the base", feedback: [] } });
+    sc.settle();
+    assert.ok(sc.open().includes(`failed:${job}`));
+    sc.add({ type: "dep", request: ID, dep: { patch: "p-test-a", needs: "Bug 2100535 (10d171625f03 on autoland)", kind: "hard", reason: "adds the prompt it changes", source: "agent" } });
+    const only = sc.settle().find((k) => k.startsWith("only-on:"))!;
+    assert.deepEqual(sc.plan(only).cli?.args, ["only-on", "--cwd", config.firefoxRepo, "--base", config.baseRef, "--onto", "origin/autoland", "10d171625f03"]);
+    sc.complete(only, { output: { shas: [sha("9")] } });
+    const base = sc.settle().find((k) => k.startsWith("base:"))!;
+    assert.deepEqual(sc.state().config.baseCommits, [sha("9")]);
+    assert.ok(sc.state().notes.some((n) => n.text.includes("on autoland only: its base is now central with it")));
+    sc.complete(base, { output: { branch: `${ID}-base`, onto: sha("8"), shas: [sha("7")], head: sha("7") } });
+    // The cherry-pick the earlier assembly left goes first.
+    sc.complete(sc.settle().find((k) => k.startsWith("abort:"))!, { output: "" });
+    const again = sc.settle().find((k) => k.startsWith("assemble:"));
+    assert.ok(again && again !== first, String(again));
+    const args = sc.plan(again).cli!.args;
+    assert.equal(args[args.indexOf("--base") + 1], `${ID}-base`);
+    assert.ok(!sc.open().includes(`failed:${job}`), "the earlier base's conflict is moot");
+  });
+
   it("a request's own baseRef, or its baseCommits (patches only autoland has yet) on it, is its stack's base", () => {
     const base = (sc: Scenario) => {
       const args = sc.plan(sc.view().jobs.find((j) => j.purpose.key.startsWith("assemble:"))!.purpose.key).cli!.args;
