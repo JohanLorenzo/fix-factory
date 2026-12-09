@@ -114,7 +114,7 @@ function investigating(sc: Scenario, item: string): void {
 // The author reports a fix; import, lint and review all pass.
 function reviewed(sc: Scenario, item: string, commit: string, test: string, opts: { title?: string; bug?: number | null; report?: object } = {}): void {
   // A fix has a bug of its own: the one its title gives, or else one to file.
-  sc.complete(`author:${item}:initial`, { report: fixed([commit], opts.bug ? opts.report : { bugDraft, ...opts.report }) });
+  sc.complete(`author:${item}:initial`, { report: fixed([commit], opts.bug ? opts.report : { bugDraft: { ...bugDraft, summary: `Fix ${test}` }, ...opts.report }) });
   sc.settle();
   const author = sc.view().byKey.get(`author:${item}:initial`)![0].job;
   sc.complete(`import:${author}`, { output: imported(commit, opts.title ?? `Bug XXXXXXX - Fix ${test}, r=smaug.`, [test], opts.bug ?? null) });
@@ -1147,6 +1147,19 @@ describe("4. investigate and fix", () => {
     }
     const after = sc.state().patches;
     assert.deepEqual([after["p-test-a"].bug, after["p-test-a-2"].bug, after["p-test-a-3"].bug], [777, 777, null]);
+  });
+
+  it("gives one bug to patches of different items whose drafts are the same", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom"), group("kb", "b/test_b.js", "slow")]);
+    const draft = { product: "Firefox Build System", component: "General", summary: "Traverse tiers in parallel", description: "d", bugType: "task" };
+    sc.add({ type: "patch", request: ID, patch: "p-a", item: "i-test-a", sha: sha("1"), worktree: "/wt/a", title: "Bug XXXXXXX - A, r=x.", bug: null, bugDraft: draft } as never);
+    sc.add({ type: "patch", request: ID, patch: "p-b", item: "i-test-b", sha: sha("2"), worktree: "/wt/b", title: "Bug XXXXXXX - B, r=x.", bug: null, bugDraft: { ...draft } } as never);
+    sc.add({ type: "patch", request: ID, patch: "p-c", item: "i-test-b", sha: sha("3"), worktree: "/wt/b", title: "Bug XXXXXXX - C, r=x.", bug: null, bugDraft: { ...draft, summary: "Other" } } as never);
+    for (const e of commandEffects({ v: 1, id: "c-bug", t: "2026-10-15T09:00:00.000Z", request: ID, cmd: "set-bug", patch: "p-b", bug: 778 } as Command, { config, state: sc.state(), view: sc.view(), exists: () => false, fingerprint: () => undefined, report: () => undefined, plan: () => undefined })) {
+      if (e.type === "event") sc.add(e.event);
+    }
+    const after = sc.state().patches;
+    assert.deepEqual([after["p-a"].bug, after["p-b"].bug, after["p-c"].bug], [778, 778, null]);
   });
 
   it("tells a new author about the request's fixes of product or harness code, which may fix its failure too, not those closed or test-only", () => {
