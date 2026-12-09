@@ -343,6 +343,7 @@ export interface FollowUpBug {
   component: string;
   summary: string;
   description: string;
+  bugType: "defect" | "task" | "enhancement";
 }
 
 // An issue an author found outside its request's scope (a harness or product bug other tests hit too): the request's
@@ -352,6 +353,7 @@ export interface Finding {
   text: string; // what's wrong, the evidence (paths, task links), where a fix would go
   product?: string; // where a bug about it would go, for its "File a bug" button
   component?: string;
+  bugType?: "defect" | "task" | "enhancement"; // optional: earlier reports' have none
 }
 
 export interface InvestigateReport {

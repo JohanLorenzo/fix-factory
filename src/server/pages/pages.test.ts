@@ -2243,12 +2243,12 @@ describe("findings and work items that aren't test failures", () => {
     // Or filed, as a bug to file is: Bugzilla's form prefilled, the bug you file found when you come back; only once its
     // author said which component.
     assert.ok(!rowOf(section, "finding-j-x:0").includes("File a bug ↗"), "no component: nothing to file it in");
-    r.findings[item].list[0] = { ...r.findings[item].list[0], product: "Testing", component: "XPCShell Harness" };
+    r.findings[item].list[0] = { ...r.findings[item].list[0], product: "Testing", component: "XPCShell Harness", bugType: "defect" };
     const named = rowOf(renderRequest(r, ctx, true).value, "finding-j-x:0");
     const link = /<a class="btn small" href="([^"]+)" data-bug-draft="([^"]+)"[^>]*>File a bug ↗<\/a>/.exec(named);
     assert.ok(link, "a File a bug button");
     const params = new URL(link[1].replaceAll("&amp;", "&")).searchParams;
-    assert.deepEqual([params.get("short_desc"), params.get("product"), params.get("component"), params.get("assigned_to")], ["The harness kills the next test", "Testing", "XPCShell Harness", null], "not yours");
+    assert.deepEqual([params.get("short_desc"), params.get("product"), params.get("component"), params.get("bug_type"), params.get("assigned_to")], ["The harness kills the next test", "Testing", "XPCShell Harness", "defect", null], "its type, not yours");
     assert.deepEqual(JSON.parse(link[2].replaceAll("&quot;", '"')), { request: r.id, patch: "finding:j-x:0", summary: "The harness kills the next test", title: "The harness kills the next test" });
     assert.match(named, /<button class="btn small"[^>]*>Fix it<\/button>/);
     r.findingsFiled = { "j-x:0": 2000555 };

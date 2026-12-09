@@ -99,6 +99,15 @@
           "description": {
             "type": "string",
             "description": "Markdown: code identifiers in backticks."
+          },
+          "bugType": {
+            "type": "string",
+            "enum": [
+              "defect",
+              "task",
+              "enhancement"
+            ],
+            "description": "The bug's type on Bugzilla. defect: shipping code misbehaves (crash, race, regression); task: tests, tooling, config, refactoring with no user-facing change; enhancement: new or changed behavior."
           }
         },
         "required": [
@@ -106,7 +115,8 @@
           "product",
           "component",
           "summary",
-          "description"
+          "description",
+          "bugType"
         ],
         "additionalProperties": false
       }

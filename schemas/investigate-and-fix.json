@@ -359,6 +359,15 @@
             "type": "string",
             "description": "Markdown: code identifiers in backticks."
           },
+          "bugType": {
+            "type": "string",
+            "enum": [
+              "defect",
+              "task",
+              "enhancement"
+            ],
+            "description": "The bug's type on Bugzilla. defect: shipping code misbehaves (crash, race, regression); task: tests, tooling, config, refactoring with no user-facing change; enhancement: new or changed behavior."
+          },
           "unrelatedBecause": {
             "type": "string",
             "description": "Why fixing it isn't part of fixing this failure."
@@ -369,6 +378,7 @@
           "component",
           "summary",
           "description",
+          "bugType",
           "unrelatedBecause"
         ],
         "additionalProperties": false
@@ -395,13 +405,23 @@
           "component": {
             "type": "string",
             "description": "That product's component."
+          },
+          "bugType": {
+            "type": "string",
+            "enum": [
+              "defect",
+              "task",
+              "enhancement"
+            ],
+            "description": "The bug's type on Bugzilla. defect: shipping code misbehaves (crash, race, regression); task: tests, tooling, config, refactoring with no user-facing change; enhancement: new or changed behavior."
           }
         },
         "required": [
           "title",
           "text",
           "product",
-          "component"
+          "component",
+          "bugType"
         ],
         "additionalProperties": false
       }

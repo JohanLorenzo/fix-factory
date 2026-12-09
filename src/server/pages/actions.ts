@@ -302,7 +302,7 @@ export function fixFindingButton(request: string, key: string, back: string): Ht
 // bug-watch.js finds the bug you filed and the finding is on it. Only where its author said which component.
 export function fileFindingButton(request: string, f: FindingEntry, ctx: RenderContext): Html | null {
   if (!f.product || !f.component) return null;
-  const draft: BugDraft = { product: f.product, component: f.component, summary: f.title, description: f.text };
+  const draft: BugDraft = { product: f.product, component: f.component, summary: f.title, description: f.text, ...(f.bugType ? { bugType: f.bugType } : {}) };
   const watched = JSON.stringify({ request, patch: `finding:${f.key}`, summary: draft.summary, title: f.title });
   return html`<a class="btn small" href="${enterBugUrl(draft, { ...ctx, bugzillaEmail: undefined })}" data-bug-draft="${watched}" target="_blank" rel="noopener" title="Opens Bugzilla's form prefilled (${f.product} :: ${f.component}); the bug you file is found when you come back, and the issue is on it">File a bug ↗</a>`;
 }
