@@ -73,7 +73,7 @@ test("items: created, state changes, detail cleared, unknown items ignored", () 
     ev({ type: "item-state", item: "i1", state: "fix verified locally" }),
     ev({ type: "item-state", item: "nope", state: "blocked" }),
   );
-  assert.deepEqual(s.items, { i1: { id: "i1", folder: "f", group, state: "fix verified locally", jobs: [], createdAt: "2026-10-15T09:15:00.000Z" } });
+  assert.deepEqual(s.items, { i1: { id: "i1", folder: "f", group, state: "fix verified locally", jobs: [], createdAt: "2026-10-15T09:15:00.000Z", stateAt: "2026-10-15T09:17:00.000Z" } });
 });
 
 test("jobs: started and finished, linked to their item, last report kept", () => {

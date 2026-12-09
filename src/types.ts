@@ -429,6 +429,7 @@ export interface ItemView {
   group: FailureGroup;
   state: ItemState;
   createdAt?: Iso; // its item-created event's
+  stateAt?: Iso; // its last item-state event's
   detail?: string;
   coveredBy?: PatchId; // left as-is because that patch fixes it too
   jobs: JobId[]; // oldest first

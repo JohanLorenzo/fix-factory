@@ -4653,6 +4653,17 @@ describe("10. backouts", () => {
     assert.equal(sc.view().jobs.filter((j) => j.purpose.key === key).length, 1, "once");
   });
 
+  it("an item of a test you asked to fix, closed by you since you asked (its reopening stuck on its worktree), stays closed", () => {
+    const sc = inReview();
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "covered by another fix" });
+    sc.now += 3_600_000;
+    sc.add({ type: "tests-asked", request: ID, tests: ["a/test_a.js"], reason: "still times out on try" });
+    sc.now += 3_600_000;
+    sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "handed back" });
+    assert.ok(!sc.settle().some((k) => k.startsWith("author:i-test-a:continue:asked-")));
+    assert.equal(sc.state().items["i-test-a"].state, "handed back");
+  });
+
   it("an item reopened for a test you asked to fix whose build waited at the build cap is still reopened", () => {
     const sc = inReview();
     sc.add({ type: "item-state", request: ID, item: "i-test-a", state: "left as-is", detail: "covered by another fix" });

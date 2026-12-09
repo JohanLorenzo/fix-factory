@@ -252,6 +252,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           const item = s.items[e.item];
           if (!item) continue;
           item.state = e.state;
+          item.stateAt = e.t;
           // Back to the start with a reason: you redoing it, what its next runs follow.
           if (e.state === "not started" && e.detail) item.redoneBecause = e.detail;
           if (e.coveredBy === undefined) delete item.coveredBy;

@@ -1714,7 +1714,8 @@ class Planner {
     const same = (a: string, b: string) => a.endsWith(b) || b.endsWith(a);
     const askedAt = (t: string) => Object.entries(this.s.askedTestsWhen ?? {}).find(([k]) => same(k, t))?.[1];
     const fresh = [...this.newItems.values()].flatMap((g) => g.tests);
-    // Answered by an item still open, or made since you asked (from asks before their times were kept, by any).
+    // Answered by an item still open, or made or closed since you asked (closed by you while it was being reopened:
+    // its worktree's restore failed), from asks before their times were kept by any.
     const reopenKey = (i: ItemView, t: string) => `author:${i.id}${this.itemEpoch(i.id)}:continue:asked-${shortHash([askedAt(t) ?? ""]).slice(0, 6)}`;
     // Reopened for it, but its author not resumed yet: its worktree's build was held at the build cap, which made it
     // "waiting for a build slot". Still to reopen.
@@ -1722,7 +1723,7 @@ class Planner {
     const pending = this.s.askedTests.filter((t) => {
       if (fresh.some((k) => same(k, t))) return false;
       const at = askedAt(t);
-      return !Object.values(this.s.items).some((i) => i.group.tests.some((k) => same(k, t)) && !reopening(i, t) && (at === undefined || !TERMINAL.includes(i.state) || (i.createdAt ?? "") >= at));
+      return !Object.values(this.s.items).some((i) => i.group.tests.some((k) => same(k, t)) && !reopening(i, t) && (at === undefined || !TERMINAL.includes(i.state) || (i.createdAt ?? "") >= at || (i.stateAt ?? "") >= at));
     });
     let changed = false;
     const created = new Set<string>();
