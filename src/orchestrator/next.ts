@@ -1024,7 +1024,8 @@ class Planner {
     }
     const action = NO_RETRY.has(last.purpose.what) ? `${last.name} failed (not retried: it may have happened)` : `${last.name} failed twice`;
     this.raise(`failed:${last.job}`, { action, detail, job: last.job, ...(last.item ? { item: last.item } : {}) });
-    if (last.item && this.s.items[last.item]) this.setItem(last.item, "blocked", `${last.name} failed`);
+    // A landed item stays landed: its patches are in, whatever a job of its did afterwards.
+    if (last.item && this.s.items[last.item] && this.s.items[last.item].state !== "landed") this.setItem(last.item, "blocked", `${last.name} failed`);
   }
 
   out<T>(r: JobRecord): T {
@@ -2981,8 +2982,9 @@ class Planner {
     const among = (set: Set<string>, sha: string) => [...set].some((x) => x.startsWith(sha) || sha.startsWith(x));
     if (!cur || sources.some((sha) => !among(mapped, sha))) return;
     // A change already in the base, or made by another patch of the stack, makes no commit: that patch is left out,
-    // and its author keeps only what isn't covered, or drops it ("left as-is", naming what covers it).
-    for (const p of info.patches.filter((x) => among(empty, x.source))) {
+    // and its author keeps only what isn't covered, or drops it ("left as-is", naming what covers it). One that landed
+    // is in the base already: nothing for its author to do.
+    for (const p of info.patches.filter((x) => among(empty, x.source) && this.s.patches[x.id].review?.status !== "published")) {
       this.resumeAuthor(
         p.item,
         `author:${p.item}${this.itemEpoch(p.item)}:empty:${p.source.slice(0, 12)}`,

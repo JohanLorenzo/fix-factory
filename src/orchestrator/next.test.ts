@@ -3005,6 +3005,17 @@ describe("5. stack", () => {
     assert.equal(sc.state().items["i-test-b"].coveredBy, "p-test-a");
   });
 
+  it("a landed patch whose commit comes out empty in the stack (the base has it) goes to nobody", () => {
+    const sc = twoReviewed();
+    sc.add({ type: "review-status", request: ID, patch: "p-test-b", revision: 500, status: "published", reviewers: [], comments: [] });
+    sc.complete("wt:root", { output: { path: `/wt/${ID}-root` } });
+    sc.settle();
+    const key = sc.view().jobs.find((j) => j.purpose.what === "assemble")!.purpose.key;
+    sc.complete(key, { output: { commits: [{ sha: sha("1"), newSha: sha("a") }], empty: [sha("2")] } });
+    const started = sc.settle();
+    assert.ok(!started.some((k) => k.startsWith("author:i-test-b:")), String(started));
+  });
+
   it("hands a text conflict to resolve-conflict, then assembles the rest", () => {
     const sc = twoReviewed();
     sc.complete("wt:root", { output: { path: `/wt/${ID}-root` } });
