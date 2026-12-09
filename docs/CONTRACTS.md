@@ -62,7 +62,8 @@ cache/artifacts/<taskId>/...      # downloaded try logs and profiles; gone a day
   - `accept-review`: the item is reviewed despite its critical review findings; only for the ⚑ raised after the
     review round limit (a review that ran; a crashed one is retried).
   - `continue`: resumes the item's author session with your text; also reopens a closed item, and starts a new count
-    of review rounds.
+    of review rounds. With `from: "factory"` (a repair made by hand), its author reads it as the factory's message,
+    not yours, and the stack's reviews don't hold it to it.
   - `retry`: what `retry-job` does, never for a try push; it answers the job's `failed:` or `stopped:` ⚑.
   - `stop`: cancels a running job (never a try push: it may already have been made) and raises `stopped:<job>`;
     its item, if any, is blocked until you retry or continue. Nothing restarts a cancelled job on its own.

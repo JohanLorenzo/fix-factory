@@ -771,6 +771,20 @@ describe("commands", () => {
     assert.equal(executed(sc).at(-1)!.ok, true);
   });
 
+  it("continue from the factory tells its author the message is the factory's, not yours, also in its inbox", () => {
+    const sc = withPatch();
+    sc.add({ type: "item-state", request: ID, item: "i-a", state: "left as-is" });
+    const c = cmd({ cmd: "continue", item: "i-a", text: "Write Bug XXXXXXX.", from: "factory" });
+    run(sc, c);
+    const plan = sc.plan(`author:i-a:continue:${c.id}`);
+    assert.match(String(plan.agent?.message), /^A message from the factory \(not the user\):\nWrite Bug XXXXXXX\./);
+    assert.equal(sc.state().items["i-a"].told, undefined, "not your words: its reviews don't hold it to them");
+    const more = cmd({ cmd: "continue", item: "i-a", text: "more", from: "factory" });
+    const effects = run(sc, more);
+    assert.deepEqual(effects.find((e) => e.type === "inbox"), { type: "inbox", session: "s-1", message: { id: more.id, text: "more", t: more.t, from: "factory" } });
+    assert.equal(sc.state().agentMessages[0].from, "factory");
+  });
+
   it("a recovery plan's set-state and resume-agent answer the item's questions, as your message would", () => {
     const sc = withPatch();
     sc.add({ type: "item-state", request: ID, item: "i-a", state: "left as-is" });

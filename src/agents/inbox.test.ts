@@ -15,6 +15,8 @@ test("the hook hands a session its new messages once, after a tool call, and cou
     const out = JSON.parse(hook("s-1"));
     assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse");
     assert.match(out.hookSpecificOutput.additionalContext, /^A message from the user, sent while you were working:\nAlso check macOS\./);
+    sendToInbox(state, "s-3", { id: "c2", text: "Write Bug XXXXXXX.", from: "factory", t: "2026-11-16T12:00:00.000Z" });
+    assert.match(JSON.parse(hook("s-3")).hookSpecificOutput.additionalContext, /^A message from the factory \(not the user\), sent while you were working:/);
     assert.ok(!delivered(state, "s-1").has("c1"), "not yet: handed over with what may be its last tool call");
     assert.equal(hook("s-1"), "", "once");
     assert.equal(hook("s-2"), "", "another session's");

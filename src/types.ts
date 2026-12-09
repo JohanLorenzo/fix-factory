@@ -231,7 +231,7 @@ export type Event =
   | (EventBase & { type: "try-pushed"; push: PushId; rev: string; url: string })
   | (EventBase & { type: "poll-requested" })
   | (EventBase & { type: "item-group"; item: ItemId; group: FailureGroup }) // its group, corrected
-  | (EventBase & { type: "agent-message"; item: ItemId; job: JobId; session: string; msg: string; text: string }) // your message to a running agent, in its session's inbox (msg: the command's id)
+  | (EventBase & { type: "agent-message"; item: ItemId; job: JobId; session: string; msg: string; text: string; from?: "factory" }) // your message to a running agent, in its session's inbox (msg: the command's id)
   | (EventBase & { type: "author-told"; item: ItemId; text: string; key: string }) // your words to an item's author (a message, a fresh start's instructions), as you wrote them; key: the run they went to
   | (EventBase & { type: "agent-message-delivered"; msg: string; at: Iso }) // the agent got it, after a tool call
   | (EventBase & { type: "item-removed"; item: ItemId; reason: string }) // one the factory made by mistake (a duplicate), never worked on: gone
@@ -301,7 +301,8 @@ export type Command =
   | (CommandBase & { cmd: "allow-push"; item: ItemId }) // its author's session may make one try push
   | (CommandBase & { cmd: "follow-up-bug"; item: ItemId; key: string; bug: number }) // the follow-up bug you filed from its author's draft
   | (CommandBase & { cmd: "follow-up-bug-comment"; item: ItemId; key: string; text: string }) // what you say to its author about that draft
-  | (CommandBase & { cmd: "continue"; item: ItemId; text: string }) // resumes the item's author session with your message
+  // from "factory": a message the factory sends (a repair made by hand), which its author reads as the factory's, not yours
+  | (CommandBase & { cmd: "continue"; item: ItemId; text: string; from?: "factory" }) // resumes the item's author session with your message
   | (CommandBase & { cmd: "retry"; job: JobId }) // what retry-job does, except for try pushes
   | (CommandBase & { cmd: "stop"; job: JobId }) // cancels a running job; its item waits for a continue
   | (CommandBase & { cmd: "dismiss"; key: string }) // clears a ⚑: a needs-user key, or a refused command's key
@@ -616,7 +617,7 @@ export interface RequestState {
   wentAhead: Record<ItemId, string[]>; // the questions its author asked that you dismissed ("go ahead with its patch")
   followUps: string[]; // "<push> <item>": failures you left as follow-ups, which neither go to its author nor hold its patch back
   // Your messages to running agents, with when each got it; one it never got (its run ended first) resumes its session.
-  agentMessages: { msg: string; item: ItemId; job: JobId; session: string; text: string; t: Iso; delivered?: Iso }[];
+  agentMessages: { msg: string; item: ItemId; job: JobId; session: string; text: string; from?: "factory"; t: Iso; delivered?: Iso }[];
   tryNeeded: Record<PatchId, { why: string; ask: string; job: JobId; at: Iso; after?: Iso; shas: string[]; verified?: boolean }>; // shas: the commits it has been since // fixes for what try found, until a push of them is green
   backouts: Record<PatchId, { at: Iso; reason: string; culprit: boolean; verified?: boolean }>; // patches whose landing was backed out // each time you asked for a try push of the stack as it stands, why
   splitFrom?: RequestId; // made by splitting that one

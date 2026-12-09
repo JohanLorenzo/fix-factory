@@ -108,18 +108,20 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
   };
   // Your message to an item's author: its running session is told now, after its current tool call (inbox.ts); else
   // the session is resumed with it.
-  // A message the factory writes (not yours: nothing to disagree with) is resumed with its own reason and as it is.
-  const tell = (item: ItemId, text: string, factory?: { reason: string }): [boolean, string | undefined] => {
+  // A message the factory writes (not yours: nothing to disagree with) is resumed with its own reason and as it is;
+  // one sent as the factory's (asked: a repair made by hand) says it's the factory's, with your message's terms.
+  const tell = (item: ItemId, text: string, factory?: { reason: string; asked?: true }): [boolean, string | undefined] => {
     const running = authorJobsOf(view!, item).at(-1);
+    const from = factory ? { from: "factory" as const } : {};
     if (running && running.end === undefined && running.sessionId) {
-      ev({ type: "agent-message", item, job: running.job, session: running.sessionId, msg: c.id, text });
-      effects.push({ type: "inbox", session: running.sessionId, message: { id: c.id, text, t: c.t } });
+      ev({ type: "agent-message", item, job: running.job, session: running.sessionId, msg: c.id, text, ...from });
+      effects.push({ type: "inbox", session: running.sessionId, message: { id: c.id, text, t: c.t, ...from } });
       answeredBy = running.purpose.key;
       return [true, undefined];
     }
-    const error = factory
+    const error = factory && !factory.asked
       ? resume(item, factory.reason, `${text}\n\nThen end with the JSON report again.${draftsNote(s!, item)}`)
-      : resume(item, "continue", `A message from the user:\n${text}\n\nDo what it says, amending your commit if your fix changes, then end with the JSON report again. If you think it is wrong, don't do it: leave your commits as they are and say why in \`disagreement\`.${draftsNote(s!, item)}`);
+      : resume(item, factory?.reason ?? "continue", `A message from ${factory ? "the factory (not the user)" : "the user"}:\n${text}\n\nDo what it says, amending your commit if your fix changes, then end with the JSON report again. If you think it is wrong, don't do it: leave your commits as they are and say why in \`disagreement\`.${draftsNote(s!, item)}`);
     if (!error) {
       clearItemFlags(item);
       // Its author's cancelled runs aren't reopened: this run is their answer, and two would resume one session.
@@ -759,8 +761,10 @@ export function commandEffects(c: Command, ctx: CommandContext): Effect[] {
       break;
     }
     case "continue": {
-      const [ok, error] = tell(c.item, c.text);
-      if (ok) ev({ type: "author-told", item: c.item, text: c.text, key: answeredBy });
+      const [ok, error] = tell(c.item, c.text, c.from === "factory" ? { reason: "continue", asked: true } : undefined);
+      // The factory's words aren't yours: its reviews don't hold its author to them.
+      if (ok && c.from === "factory") ev({ type: "note", text: `The factory told ${itemName(c.item)}'s author: ${c.text}` });
+      else if (ok) ev({ type: "author-told", item: c.item, text: c.text, key: answeredBy });
       done(ok, error);
       break;
     }

@@ -233,7 +233,7 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
           if (s.items[e.item]) s.items[e.item].group = e.group;
           break;
         case "agent-message":
-          s.agentMessages.push({ msg: e.msg, item: e.item, job: e.job, session: e.session, text: e.text, t: e.t });
+          s.agentMessages.push({ msg: e.msg, item: e.item, job: e.job, session: e.session, text: e.text, ...(e.from ? { from: e.from } : {}), t: e.t });
           break;
         case "author-told": {
           const item = s.items[e.item];

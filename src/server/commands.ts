@@ -116,7 +116,7 @@ const SPECS: Record<Command["cmd"], Record<string, Field>> = {
   "allow-push": { item: "string" },
   "follow-up-bug": { item: "string", key: "string", bug: "int" },
   "follow-up-bug-comment": { item: "string", key: "string", text: "string" },
-  continue: { item: "string", text: "string" },
+  continue: { item: "string", text: "string", from: { oneOf: ["factory"], optional: true } },
   retry: { job: "string" },
   stop: { job: "string" },
   dismiss: { key: "string" },
