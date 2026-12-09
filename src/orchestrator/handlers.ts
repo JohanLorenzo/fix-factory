@@ -565,9 +565,10 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       ev("item-state", { item, state, detail: r.summary.slice(0, 300), ...(coveredBy ? { coveredBy } : {}) });
       // Its latest report's question and refusal are the ones that stand: an earlier run's go.
       for (const n of input.state.needsUser) if (n.item === item && n.job !== job.job && (n.key.startsWith("question:") || n.key.startsWith("disagrees:"))) ev("user-done", { key: n.key, byFactory: true });
-      // A refusal of what you told it waits for you.
-      if (r.disagreement && YOUR_MESSAGES.includes(job.purpose?.reason ?? "")) {
-        ev("needs-user", { key: `disagrees:${job.job}`, action: "Its author disagrees with you", detail: r.disagreement.slice(0, 1000), job: job.job, item });
+      // A refusal of what you told it, or its answer to what you asked it while it ran, waits for you.
+      const gotYours = input.state.agentMessages.some((m) => m.job === job.job && m.delivered !== undefined && m.from === undefined);
+      if (r.disagreement && (YOUR_MESSAGES.includes(job.purpose?.reason ?? "") || gotYours)) {
+        ev("needs-user", { key: `disagrees:${job.job}`, action: YOUR_MESSAGES.includes(job.purpose?.reason ?? "") ? "Its author disagrees with you" : "Its author answers your message", detail: r.disagreement.slice(0, 1000), job: job.job, item });
       }
       // A decision it leaves to you: answered on its group's row, which resumes it.
       // Not one you already let its patch go ahead without answering.

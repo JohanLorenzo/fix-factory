@@ -1111,6 +1111,18 @@ describe("4. investigate and fix", () => {
     assert.ok(sc.state().notes.some((n) => n.text.startsWith("a/test_c.js, reported by the author of i-test-a, failed only intermittently")));
   });
 
+  it("an author's answer to a message it got while it ran waits for you", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    const run = sc.view().byKey.get("author:i-test-a:initial")![0];
+    sc.add({ type: "agent-message", request: ID, item: "i-test-a", job: run.job, session: run.sessionId!, msg: "c1", text: "Isn't this the same as the other item?" });
+    sc.add({ type: "agent-message-delivered", request: ID, msg: "c1", at: "2026-10-15T09:00:00.000Z" });
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1")], { disagreement: "No: it changes another tier." }) });
+    const n = sc.state().needsUser.find((x) => x.key === `disagrees:${run.job}`);
+    assert.equal(n?.action, "Its author answers your message");
+    assert.equal(n?.detail, "No: it changes another tier.");
+  });
+
   it("a message to a running author that ended before getting it resumes its session with it, once", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");

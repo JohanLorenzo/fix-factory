@@ -60,7 +60,7 @@ export function takeNew(stateDir: string, session: string, now = new Date()): In
 export function hookOutput(messages: InboxMessage[]): string | undefined {
   if (!messages.length) return undefined;
   const text = messages.map((m) => `A message from ${m.from === "factory" ? "the factory (not the user)" : "the user"}, sent while you were working:\n${m.text}`).join("\n\n");
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `${text}\n\nTake it into account in what you do next${messages.some((m) => m.toAuthor === false) ? "." : "; if it changes your fix, amend your commit. If you think it is wrong, say why in your report's `disagreement` rather than doing it."}` } });
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `${text}\n\nFirst reply to it in a line of text (what you'll do, or your answer if it asks you something), then take it into account in what you do next${messages.some((m) => m.toAuthor === false) ? "." : "; if it changes your fix, amend your commit. If you think it is wrong, say why in your report's `disagreement` rather than doing it; if it asks you something, give your answer there too."}` } });
 }
 
 if (import.meta.main) {

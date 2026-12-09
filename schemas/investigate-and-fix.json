@@ -19,7 +19,7 @@
     },
     "disagreement": {
       "type": "string",
-      "description": "Only when resumed with a message from the user that you didn't follow: why. The factory stops and shows it to them."
+      "description": "Only for a message from the user (resumed with it, or sent while you worked) that you didn't follow, or that asked you something: why, or your answer. The factory stops and shows it to them."
     },
     "question": {
       "type": "string",
