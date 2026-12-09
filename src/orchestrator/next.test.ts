@@ -2622,6 +2622,27 @@ describe("5. stack", () => {
     assert.ok(!sc.state().needsUser.some((n) => n.action.startsWith("Conflict while reordering")));
   });
 
+  it("a stack reordered after its summary isn't ready while its branch is rewritten: nothing reads that branch until then", () => {
+    const sc = stacked();
+    const hash = keyOf(sc, "summary:root:").split(":")[2];
+    const syncs = () => sc.view().jobs.filter((j) => j.purpose.key.startsWith("sync:")).length;
+    const before = syncs();
+    // A dep found since puts test_a's patch first again; test_b's commit doesn't apply after it, and is made already.
+    sc.add({ type: "dep", request: ID, dep: { patch: "p-test-b", needs: "p-test-a", kind: "hard", reason: "r", source: "reviewer" } });
+    const ord = sc.settle().find((k) => k.startsWith(`order:root:${hash}:`))!;
+    sc.complete(ord, { output: { order: ["p-test-a", "p-test-b"], flippedSoftDeps: [] } });
+    const re = sc.settle().find((k) => k.startsWith(`reorder:root:${hash}:`))!;
+    sc.complete(re, { output: { mapping: { [sha("d")]: sha("g") }, conflict: { sha: sha("c"), files: ["a/test.toml"] }, remaining: [], conflictLeft: true } });
+    const resolve = sc.settle().find((k) => k.startsWith("resolve:"))!;
+    sc.complete(resolve, { report: { state: "already fixed", commit: sha("e"), explanation: "landed as e", feedback: [] } });
+    const started = sc.settle();
+    assert.ok(started.some((k) => k.startsWith("abort:")), started.join(", "));
+    sc.complete(started.find((k) => k.startsWith("abort:"))!, { output: "" });
+    const later = [...sc.settle(), ...sc.settle()];
+    assert.ok(later.some((k) => k.startsWith("author:i-test-b:covered:")), later.join(", "));
+    assert.equal(syncs(), before);
+  });
+
   it("assembles a settled folder, finds deps and efforts, orders, reviews the stack and summarizes it", () => {
     const sc = twoReviewed();
     assert.equal(sc.state().step, "stack");

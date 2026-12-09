@@ -3008,6 +3008,10 @@ class Planner {
     const ranked = this.out<OrderOutput>(ord).order;
     const assembled = sources.map((sha) => bySource.get(sha)!.id).filter((pid) => ranked.includes(pid));
     if (ranked.join() !== assembled.join()) {
+      // Its branch is being rewritten (stopped on a conflict, maybe aborted): not ready until its new order is all there,
+      // though summarized for this hash (reordered after).
+      const ready = info.ready;
+      info.ready = false;
       const reKey = `reorder:${id}:${hash}:${oh}`;
       let re = this.want(reKey, () =>
         this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", wt, "--base", this.config.baseRef, "--branch", info.branch, "--leave-conflict", "--order", ranked.map((pid) => this.s.patches[pid].sha).join(",")], {
@@ -3046,6 +3050,7 @@ class Planner {
         );
       }
       if (!re) return;
+      info.ready = ready;
     }
     // A patch that landed since the stack was assembled made no commit when it was reordered, onto a base that has it
     // now: it leaves the order, the branch having no commit for it (its import matches commits to patches by position).
