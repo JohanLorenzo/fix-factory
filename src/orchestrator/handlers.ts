@@ -173,10 +173,11 @@ export function handleFinished(input: HandlerInput): HandlerResult {
       authorReport(input, ev);
       break;
     case "import": {
-      // The author's commits, oldest first, become the item's patches.
-      const commits = json<ImportedCommit[]>();
+      // The author's commits, oldest first, become the item's patches: those it reported, not another item's it built
+      // on, which the range from its first to its last has when it put its commits on both sides of it.
       const author = input.view.jobs.find((j) => `import:${j.job}` === purpose.key);
       const report = author ? (input.reportOf(author.job) as Partial<InvestigateReport>) : {};
+      const commits = json<ImportedCommit[]>().filter((c) => !report.commits?.length || report.commits.some((x) => c.sha.startsWith(x) || x.startsWith(c.sha.slice(0, 12))));
       // Each bug draft goes to the commits it's for; an older report's single draft to its first commit without a bug.
       const draftIndex = commits.findIndex((c) => c.bug === null);
       const draftOf = (c: ImportedCommit, i: number) =>

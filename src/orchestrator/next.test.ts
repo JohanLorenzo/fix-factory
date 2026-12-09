@@ -1161,6 +1161,18 @@ describe("4. investigate and fix", () => {
     assert.deepEqual([after["p-test-a"].bug, after["p-test-a-2"].bug, after["p-test-a-3"].bug], [777, 777, null]);
   });
 
+  it("makes patches only of the commits its author reported, not of another item's commit between them", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    const harness = { product: "Testing", component: "Mochitest", summary: "Pre test commands", description: "d", bugType: "task" };
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1"), sha("3")], { bugDrafts: [{ commits: [sha("1")], draft: bugDraft }, { commits: [sha("3")], draft: harness }] }) });
+    const job = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+    sc.settle();
+    sc.complete(`import:${job}`, { output: [...imported(sha("1"), "Bug XXXXXXX - Mine, r=a.", ["a.py"]), ...imported(sha("2"), "Bug XXXXXXX - Another item's, r=b.", ["b.py"]), ...imported(sha("3"), "Bug XXXXXXX - Mine too, r=a.", ["c.py"])] });
+    const patches = Object.values(sc.state().patches).filter((p) => p.item === "i-test-a");
+    assert.deepEqual(patches.map((p) => [p.sha, p.bugDraft?.summary]), [[sha("1"), bugDraft.summary], [sha("3"), harness.summary]]);
+  });
+
   it("gives one bug to patches of different items whose drafts are the same", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom"), group("kb", "b/test_b.js", "slow")]);
     const draft = { product: "Firefox Build System", component: "General", summary: "Traverse tiers in parallel", description: "d", bugType: "task" };
