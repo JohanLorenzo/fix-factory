@@ -45,7 +45,8 @@
 //     after those it's built on; a sha the repository doesn't know is left out.
 // touching --base <ref> --onto <ref> [--revisions <n,n…>] <sha...>
 //   → {shas: [full sha]}: the commits --onto has and --base doesn't (landed on autoland only) that change files those
-//     commits change, oldest first, but those of the revisions given (the request's own); --onto fetched first.
+//     commits change and --onto has otherwise than --base (not a commit and its backout), oldest first, but those of the
+//     revisions given (the request's own); --onto fetched first.
 // subtract <sha> <other-sha...>
 //   → {sha: string | null, dropped: [{file, lines}]}: the commit, on the same parent with the same message, without each
 //     hunk that only removes lines another of those commits removes too (null: nothing left; itself when none).
@@ -174,9 +175,11 @@ const subcommands: Record<string, Subcommand> = {
     await fetchRemoteBase(cwd, values.onto);
     const files = new Set<string>();
     for (const sha of pos) for (const f of (await exec(["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", sha], { cwd })).stdout.split("\n")) if (f) files.add(f);
-    if (!files.size) return { shas: [] };
+    // Those autoland left as central has them (a commit and its backout): nothing there to build on.
+    const changed = (await exec(["git", "diff", "--name-only", "--no-renames", `${values.base}...${values.onto}`, "--", ...files], { cwd })).stdout.split("\n").filter(Boolean);
+    if (!changed.length) return { shas: [] };
     const own = new Set(typeof values.revisions === "string" ? values.revisions.split(",").filter(Boolean) : []);
-    const log = (await exec(["git", "log", "--reverse", "--format=%H%x00%B%x01", `${values.base}..${values.onto}`, "--", ...files], { cwd })).stdout;
+    const log = (await exec(["git", "log", "--reverse", "--format=%H%x00%B%x01", `${values.base}..${values.onto}`, "--", ...changed], { cwd })).stdout;
     const shas = log
       .split("\x01")
       .map((c) => c.trim().split("\0"))
