@@ -380,7 +380,7 @@ export interface InvestigateReport {
   tryCommits?: string[]; // the commits that push carries, oldest first, when not its reported commits
   coveredBy?: string; // left as-is because a commit of the stack already fixes it: that commit
   replies?: { commentId: number; text: string }[]; // draft replies to reviewers that this run changed
-  landsAfter: { what: string; reason: string }[];
+  landsAfter: { what: string; reason: string; commit?: string }[]; // commit: the author's commit that needs it (its last one otherwise)
   feedback: Feedback[];
 }
 

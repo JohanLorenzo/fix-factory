@@ -229,6 +229,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit of yours that needs it, when it isn't your last one"
           }
         },
         "required": [

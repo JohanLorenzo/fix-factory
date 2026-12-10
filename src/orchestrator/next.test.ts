@@ -1477,6 +1477,18 @@ describe("4. investigate and fix", () => {
     assert.deepEqual(started, [`author:i-test-a:review:${job}`]);
   });
 
+  it("puts what an author's commit lands after on that commit's patch, its last one's when it doesn't say", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    const landsAfter = [{ what: "D123", reason: "uses its helper" }, { what: "D456", reason: "builds on it", commit: sha("1").slice(0, 12) }];
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1"), sha("2")], { landsAfter }) });
+    const job = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+    sc.settle();
+    sc.complete(`import:${job}`, { output: [...imported(sha("1"), "Bug XXXXXXX - First, r=a.", ["a.py"]), ...imported(sha("2"), "Bug XXXXXXX - Second, r=a.", ["b.py"])] });
+    const deps = (sha: string) => Object.values(sc.state().patches).find((p) => p.sha === sha)!.deps.map((d) => d.needs);
+    assert.deepEqual([deps(sha("1")), deps(sha("2"))], [["D456"], ["D123"]]);
+  });
+
   it("an author's report replaces what its earlier ones said the patch lands after", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");

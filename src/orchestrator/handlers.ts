@@ -586,12 +586,17 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
       // Not one you already let its patch go ahead without answering.
       if (r.question && !(input.state.wentAhead?.[item] ?? []).some((q) => firstLine(q) === firstLine(r.question!))) ev("needs-user", { key: `question:${job.job}`, action: "Its author asks you", detail: r.question.slice(0, 1500), job: job.job, item });
       if (reported !== "fix verified locally") return;
-      const patch = patchAt(input.state, item, undefined, Math.max(0, r.commits.length - 1));
+      // Each on the patch of the commit that needs it (its last one when it doesn't say).
+      const last = Math.max(0, r.commits.length - 1);
+      const patchOf = (l: InvestigateReport["landsAfter"][number]) => {
+        const i = l.commit ? r.commits.findIndex((c) => c.startsWith(l.commit!.slice(0, 12)) || l.commit!.startsWith(c.slice(0, 12))) : -1;
+        return patchAt(input.state, item, undefined, i < 0 ? last : i);
+      };
       // Each report says what its commits need now: what an earlier one said and this one doesn't is gone.
       for (const p of Object.values(input.state.patches).filter((x) => x.item === item)) {
-        for (const d of p.deps.filter((d) => d.source === "agent" && !(p.id === patch && r.landsAfter.some((l) => l.what === d.reported)))) ev("dep-removed", { patch: p.id, needs: d.reported! });
+        for (const d of p.deps.filter((d) => d.source === "agent" && !r.landsAfter.some((l) => patchOf(l) === p.id && l.what === d.reported))) ev("dep-removed", { patch: p.id, needs: d.reported! });
       }
-      for (const l of r.landsAfter) ev("dep", { dep: { patch, needs: l.what, kind: "hard", reason: l.reason, source: "agent" } });
+      for (const l of r.landsAfter) ev("dep", { dep: { patch: patchOf(l), needs: l.what, kind: "hard", reason: l.reason, source: "agent" } });
       return;
     }
     case "write-annotation-patches": {
