@@ -855,7 +855,7 @@ function patchParts(r: RequestState, p: PatchView, ctx: RenderContext) {
     flag: own.some(onLine) ? html`${own.filter(onLine).map((n) => html`<span class="flagitem" data-key="${n.key}"><b>${n.action}</b>${n.detail ? html` <span class="sub">${n.detail}</span>` : null}${flagCopy(r, n)}${flagControls(r, n, ctx)}</span>`)}` : null,
     rest: own.filter((n) => !onLine(n)).map((n) => renderAction(r, n, ctx)),
     under: bugBoxShown ? bugDraftBox(r, p, back, ctx) : null,
-    body: () => html`${testPlanSection(r, p, back)}${yourComments(r, p)}${p.deps.map((d) => depLine(r, d))}${reviewBox(r, p, p.interdiffFile === undefined ? undefined : ctx.interdiff?.(p))}${p.revision === undefined ? sinceApprovedBox(r, p, ctx) : sinceSubmittedBox(r, p, ctx)}${leftFindings(r, p, ctx)}`,
+    body: () => html`${testPlanSection(r, p, back)}${yourComments(r, p)}${p.deps.map((d) => depLine(r, d))}${reviewBox(r, p, p.interdiffFile === undefined ? undefined : ctx.interdiff?.(p))}${p.revision === undefined ? sinceApprovedBox(r, p, ctx) : null}${leftFindings(r, p, ctx)}`,
   };
 }
 
@@ -1389,18 +1389,6 @@ function sinceApprovedBox(r: RequestState, p: PatchView, ctx: RenderContext): Ht
   if (!text) return null;
   const d = (JSON.parse(text) as { diff: string }).diff;
   return d.trim() ? html`<h4 class="part" title="Against ${p.approved.sha.slice(0, 12)}, the version you approved on ${p.approved.t.slice(0, 16).replace("T", " ")}">Interdiff since you approved it</h4>${diff(d)}` : null;
-}
-
-// On Phabricator: what its latest diff there changed since the previous one you submitted (the planner's
-// submitted-interdiff), what its reviewers have to look at again.
-function sinceSubmittedBox(r: RequestState, p: PatchView, ctx: RenderContext): Html | null {
-  const job = Object.values(r.jobs).findLast((j) => j.purpose?.what === "submitted-interdiff" && j.purpose.patch === p.id && j.exitCode === 0);
-  const text = job && ctx.readData?.(`jobs/${job.job}/out.log`);
-  if (!text) return null;
-  const d = (JSON.parse(text) as { diff: string }).diff;
-  const when = (sha: string) => r.patchSent[p.id]?.findLast((x) => x.sha === sha)?.t.slice(0, 16).replace("T", " ");
-  const { previous, sha } = job.purpose!;
-  return d.trim() ? html`<h4 class="part" title="From ${previous!.slice(0, 12)}, on Phabricator since ${when(previous!)}, to ${sha!.slice(0, 12)}, since ${when(sha!)}">Interdiff since the previous diff you submitted</h4>${diff(d)}` : null;
 }
 
 // Interdiff, the comments still to answer, and the drafted replies to post.

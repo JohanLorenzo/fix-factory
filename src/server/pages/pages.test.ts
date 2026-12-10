@@ -1288,14 +1288,12 @@ describe("one fixture per step of docs/MVP.md", () => {
     const now = p.sha;
     p.sha = "b".repeat(40);
     assert.doesNotMatch(rowOf(renderRequest(r, read("-old\n+new\n"), true).value, `patch-${p.id}`), /since you approved it/);
-    // On Phabricator: what its latest diff there changed since the previous one you submitted, not since you approved it.
+    // On Phabricator: its interdiff against the version there is in its review box; neither since you approved it nor
+    // between two diffs already there.
     p.sha = now;
     p.revision = revision ?? 101;
-    r.patchSent = { [p.id]: [{ sha: "c".repeat(40), t: "2026-11-27T10:00:00.000Z" }, { sha: p.sha, t: "2026-11-28T09:30:00.000Z" }] };
-    r.jobs["j-since"].purpose = { key: "k", what: "submitted-interdiff", patch: p.id, sha: p.sha, previous: "c".repeat(40) };
     const sent = rowOf(renderRequest(r, read("-old\n+new\n"), true).value, `patch-${p.id}`);
-    assert.doesNotMatch(sent, /since you approved it/);
-    assert.match(sent, /title="From cccccccccccc, on Phabricator since 2026-11-27 10:00, to [^,]+, since 2026-11-28 09:30">Interdiff since the previous diff you submitted<\/h4><pre class="diff"><span class="r">-old<\/span>/);
+    assert.doesNotMatch(sent, /since you approved it|since the previous diff/);
   });
   it("10. landing: landable patches and the moz-phab command", () => {
     const h = expanded("r-20261001-mouse-button");

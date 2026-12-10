@@ -650,7 +650,6 @@ class Planner {
     this.landing();
     this.testPlans();
     this.sinceApproved();
-    this.sinceSubmitted();
     this.supersededFailures();
     // Last: a worktree a job starts in this pass (an author resumed in the one just restored for it) stays.
     this.pruneWorktrees();
@@ -697,7 +696,7 @@ class Planner {
   // approved: its interdiff against Phabricator's is that one.
   private sinceApproved(): void {
     for (const p of Object.values(this.s.patches)) {
-      // On Phabricator: what changed since its previous diff instead (sinceSubmitted).
+      // On Phabricator: its review box has its interdiff against the version there.
       if (p.revision !== undefined || !p.approved || reviewStatus(p, this.ctx.fingerprint) !== "changed" || droppedPatch(this.s, p)) continue;
       if (p.item && TERMINAL.includes(this.s.items[p.item].state)) continue;
       const phab = p.review?.diff?.commit;
@@ -705,23 +704,6 @@ class Planner {
       const approved = p.approved.sha;
       this.want(`interdiff-approved:${p.id}:${approved.slice(0, 12)}:${p.sha.slice(0, 12)}:v2`, () =>
         this.cli("approved-interdiff", "stack.ts", ["interdiff", "--cwd", p.worktree, approved, p.sha], { cwd: p.worktree, purpose: { patch: p.id, sha: p.sha, approved } }),
-      );
-    }
-  }
-
-  // A patch on Phabricator: what its latest diff there changed since the one before it you submitted (the factory's own
-  // commits, which this repository has), on its row.
-  private sinceSubmitted(): void {
-    for (const p of Object.values(this.s.patches)) {
-      if (p.revision === undefined || p.review?.status === "published" || droppedPatch(this.s, p)) continue;
-      // The skip-if annotations patch has no item of its own.
-      if (p.item && TERMINAL.includes(this.s.items[p.item]?.state)) continue;
-      const now = this.phabBase(p);
-      const sent = (this.s.patchSent[p.id] ?? []).filter((x) => this.knownCommit(p, x.sha)).map((x) => x.sha);
-      const previous = sent.slice(0, sent.lastIndexOf(now ?? "")).findLast((sha) => sha !== now);
-      if (!now || !previous) continue;
-      this.want(`interdiff-submitted:${p.id}:${previous.slice(0, 12)}:${now.slice(0, 12)}`, () =>
-        this.cli("submitted-interdiff", "stack.ts", ["interdiff", "--cwd", p.worktree, previous, now], { cwd: p.worktree, purpose: { patch: p.id, sha: now, previous } }),
       );
     }
   }
