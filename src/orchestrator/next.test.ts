@@ -1284,6 +1284,38 @@ describe("4. investigate and fix", () => {
     }
   });
 
+  for (const reason of ["stack comments", "try", "recovery"]) {
+    it(`a run for ${reason} gets its own two lint rounds, not the ones its item already used`, () => {
+      const sc = workList([group("ka", "a/test_a.js", "boom")]);
+      investigating(sc, "i-test-a");
+      const violation = { ok: false, violations: [{ rule: "noAiAttribution", line: 3, text: "Co-Authored-By: Claude" }] };
+      const submit = (author: string, commit: string, lint: unknown): string => {
+        sc.complete(author, { report: fixed([commit]) });
+        sc.settle();
+        const job = sc.view().byKey.get(author)!.at(-1)!.job;
+        sc.complete(`import:${job}`, { output: imported(commit, "Bug 1 - Fix", ["a/test_a.js"], 1) });
+        sc.settle();
+        sc.complete(`msg:p-test-a:${commit}`, { output: "m" });
+        sc.settle();
+        sc.complete(`lint:p-test-a:${commit}`, { output: lint });
+        return job;
+      };
+      let author = "author:i-test-a:initial";
+      for (let round = 0; round < 2; round++) {
+        author = `author:i-test-a:lint:${submit(author, sha(String(round + 1)), violation)}`;
+        assert.deepEqual(sc.settle(), [author]);
+      }
+      submit(author, sha("3"), lintOk);
+      const run = `author:i-test-a:${reason.replace(" ", "-")}:1`;
+      sc.add({ type: "author-queued", request: ID, item: "i-test-a", key: run, reason, message: "Your patch has new review comments." });
+      assert.ok(sc.settle().includes(run));
+      const job = submit(run, sha("4"), violation);
+      assert.ok(sc.settle().includes(`author:i-test-a:lint:${job}`), "sent back to fix it");
+      assert.deepEqual(sc.open().filter((k) => k.startsWith("failed:")), []);
+      assert.notEqual(sc.state().items["i-test-a"].state, "blocked");
+    });
+  }
+
   it("a commit message only a little long, or saying what its evidence doesn't show, goes back to its author twice, then on as it is, not to you", () => {
     for (const violation of [{ rule: "bodyLength", text: "body has 9 lines, max 8" }, { rule: "noHedging", text: "the dump doesn't show which call" }]) {
       const sc = workList([group("ka", "a/test_a.js", "boom")]);

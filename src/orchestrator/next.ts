@@ -199,6 +199,9 @@ export const SUBMIT_WATCH_MS = 60 * 60_000; // after you copy the moz-phab comma
 export const SUBMIT_HOLD_MS = 15 * 60_000; // no try push from its worktree meanwhile, while moz-phab may run
 export { ANNOTATIONS_ITEM };
 export const LINT_ROUNDS = 2;
+const ROUND_STARTS = ["initial", "start", "continue"];
+// A lint round also starts over with what reviewers, a try push or your restart asks of the author.
+const LINT_ROUND_STARTS = [...ROUND_STARTS, "stack comments", "try", "recovery"];
 // src/state/job-wrapper.ts, when a job can't be spawned (CANNOT_START: its directory is gone).
 const CANNOT_RUN = "job-wrapper: cannot run ";
 // Lint rules about style alone, or wording that can be right (a commit message saying what its evidence doesn't show):
@@ -1925,9 +1928,9 @@ class Planner {
 
   // Round limits count from the author's latest fresh start, address-review run or continue from you:
   // review comments and your message begin a new conversation with the critical reviewer.
-  private roundsSinceStart(item: ItemId, reason: string): number {
+  private roundsSinceStart(item: ItemId, reason: string, starts = ROUND_STARTS): number {
     const jobs = this.authorJobs(item);
-    const start = jobs.findLastIndex((j) => j.purpose.reason === "initial" || j.purpose.reason === "start" || j.purpose.reason === "continue" || j.name === "address-review");
+    const start = jobs.findLastIndex((j) => starts.some((s) => s === j.purpose.reason) || j.name === "address-review");
     return jobs.slice(start + 1).filter((j) => j.purpose.reason === reason).length;
   }
 
@@ -2516,7 +2519,7 @@ class Planner {
     }
     if (pending) return;
     const found = lints.flatMap(({ job, what, skip }) => this.out<{ violations: { rule: string; line?: number; text: string }[] }>(job).violations.filter((v) => !skip?.includes(v.rule)).map((v) => ({ ...v, what, job })));
-    const exhausted = this.roundsSinceStart(item.id, "lint") >= LINT_ROUNDS && !this.view.byKey.has(`author:${item.id}${e}:lint:${author.job}`);
+    const exhausted = this.roundsSinceStart(item.id, "lint", LINT_ROUND_STARTS) >= LINT_ROUNDS && !this.view.byKey.has(`author:${item.id}${e}:lint:${author.job}`);
     // After its rounds, a text a little long isn't worth asking you: it goes on as it is, for you to trim in review.
     const violations = exhausted ? found.filter((v) => !SOFT_LINT_RULES.includes(v.rule)) : found;
     if (violations.length > 0) {
