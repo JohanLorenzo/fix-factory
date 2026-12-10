@@ -116,6 +116,29 @@ test("create can be run again after a failed build: it reuses the worktree and b
   }
 });
 
+test("a build that failed in a slot leaves its objdir to be removed: the next build there starts from an empty one", async () => {
+  const { root, repo, git } = await tempRepo();
+  const worktreesDir = join(root, "wt");
+  const objdirsDir = join(root, "objdirs");
+  writeFileSync(join(repo, "mach"), '#!/bin/sh\n[ "${FAKE_MACH_STATUS:-0}" = 0 ] || echo "E gmake[4]: *** No rule to make target \'x\'.  Stop." >&2\nexit ${FAKE_MACH_STATUS:-0}\n');
+  chmodSync(join(repo, "mach"), 0o755);
+  await git("commit", "-qam", "mach");
+  const objdir = join(objdirsDir, "opt-artifact-1");
+  try {
+    mkdirSync(objdir, { recursive: true });
+    writeFileSync(join(objdir, "stale"), "");
+    process.env.FAKE_MACH_STATUS = "2";
+    await assert.rejects(create("a", { build: "artifact", repo, worktreesDir, objdirsDir, base: "main" }), /the build failed: No rule to make target 'x'/);
+    assert.ok(existsSync(join(objdir, "stale")), "kept until the next build");
+    process.env.FAKE_MACH_STATUS = "0";
+    await create("a", { build: "artifact", repo, worktreesDir, objdirsDir, base: "main" });
+    assert.ok(!existsSync(join(objdir, "stale")) && !existsSync(join(objdir, ".factory-build-failed")));
+  } finally {
+    delete process.env.FAKE_MACH_STATUS;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a smoke test that found port 8888 taken by another mochitest runs again", async () => {
   const { root, repo, git } = await tempRepo();
   const worktreesDir = join(root, "wt");

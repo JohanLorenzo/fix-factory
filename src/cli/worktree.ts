@@ -293,6 +293,13 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
   }
   if (opts.build === "none") return { name, path: dest, branch: name, base, build: opts.build };
 
+  // A slot's build that failed may have left its objdir in a state no build gets out of (install manifests of
+  // another tree): the next build there starts from an empty one.
+  const failedMark = join(objdir, ".factory-build-failed");
+  if (slot && existsSync(failedMark)) {
+    log(`the last build in ${objdir} failed: removing it to build from scratch`);
+    rmSync(objdir, { recursive: true, force: true });
+  }
   // An inherited MOZCONFIG would win over the worktree's own mozconfig.
   const env = { ...process.env, MOZCONFIG: mozconfigPath };
   log(`./mach build (${flavor(opts.build)})`);
@@ -308,6 +315,11 @@ export async function create(name: string, opts: { base?: string; build: BuildKi
     return { name, path: dest, branch: name, base, build: opts.build, mozconfig: mozconfigPath, objdir, buildFailed: `./mach build exited with ${buildStatus}${how ? `: ${how}` : ""}` };
   }
   if (buildStatus !== 0) {
+    // A mach that failed before configure has no objdir yet.
+    if (slot) {
+      mkdirSync(objdir, { recursive: true });
+      writeFileSync(failedMark, `${how ?? `./mach build exited with ${buildStatus}`}\n`);
+    }
     throw new Error(`the build failed${how ? `: ${how}` : ` (./mach build exited with ${buildStatus}, no error line in its output)`}. Its tree is at ${dest}: running create again reuses it and retries the build`);
   }
 
