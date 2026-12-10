@@ -28,7 +28,8 @@
             "type": "integer"
           },
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 800 characters; the factory's lint sends a longer reply back to you."
           }
         },
         "required": [
