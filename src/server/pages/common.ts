@@ -229,12 +229,13 @@ export function isLandable(r: RequestState, p: PatchView, seen = new Set<string>
   if (!own.accepted || !own.commentsAddressed || isLanded(r, p) || seen.has(p.id)) {
     return false;
   }
-  seen.add(p.id);
+  // seen: the patches on the way to it (a cycle), not those another of its deps needs too.
+  const path = new Set([...seen, p.id]);
   return p.deps
     .filter((d) => d.kind === "hard")
     .every((d) => {
       const needed = r.patches[d.needs];
-      return needed === undefined ? landedOutside(r, d.needs) : isLanded(r, needed) || isLandable(r, needed, seen);
+      return needed === undefined ? landedOutside(r, d.needs) : isLanded(r, needed) || isLandable(r, needed, path);
     });
 }
 

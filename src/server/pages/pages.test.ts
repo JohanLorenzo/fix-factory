@@ -1335,6 +1335,18 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.equal(isLandable(r, p), true);
   });
 
+  it("10. landing: a patch that needs two landable patches, one of which needs the other, is landable", () => {
+    const r = structuredClone(get("r-20261001-mouse-button"));
+    const p = Object.values(r.patches).find((x) => isLandable(r, x))!;
+    r.patches["p-x"] = { ...structuredClone(p), id: "p-x", revision: 900, deps: [] };
+    r.patches["p-y"] = { ...structuredClone(p), id: "p-y", revision: 901, deps: [{ patch: "p-y", needs: "p-x", kind: "hard", reason: "r", source: "agent" }] };
+    p.deps = [
+      { patch: p.id, needs: "p-y", kind: "hard", reason: "r", source: "agent" },
+      { patch: p.id, needs: "p-x", kind: "hard", reason: "r", source: "agent" },
+    ];
+    assert.equal(isLandable(r, p), true);
+  });
+
   it("10. landing: a patch whose hard dep is a commit outside the request is landable once its base has that commit", () => {
     const r = structuredClone(get("r-20261001-mouse-button"));
     const p = Object.values(r.patches).find((x) => isLandable(r, x))!;
