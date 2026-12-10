@@ -30,6 +30,7 @@ import type { EventInput } from "../state/events.ts";
 import type {
   AddressReviewReport,
   BugDraft,
+  Dep,
   FactoryConfig,
   FailureGroup,
   InlineComment,
@@ -2799,6 +2800,16 @@ class Planner {
     }
   }
 
+  // A fix's patches in the stack (ps, in its order) are each built on the one before it: Lando lands one with those under
+  // it, and the stack can't move one below the one before it. Each needs the one before it (hard), for the landing order.
+  private fixChain(ps: PatchView[]): Dep[] {
+    return ps.flatMap((p, k) => {
+      const before = p.item === undefined ? undefined : ps.slice(0, k).findLast((x) => x.item === p.item);
+      // One a dep of its own says goes after it (written for another order): that dep decides.
+      return before && !before.deps.some((d) => d.needs === p.id) ? [{ patch: p.id, needs: before.id, kind: "hard" as const, reason: "built on it, the patch before it of its fix in the stack", source: "agent" as const }] : [];
+    });
+  }
+
   // Its authors' commits not applying on the new base together (each item's built on its own worktree, not on the
   // stack's resolutions of their conflicts): the stack's own commits, each conflict with the base going to
   // resolve-conflict, and the rewrite made again until one goes through. true once it has.
@@ -5515,7 +5526,8 @@ class Planner {
       // landed).
       // Its hard deps too: one removed (met) lets its patch land.
       // submitted-v1: those not on Phabricator yet above those that are.
-      const h = shortHash([...ps.map((p) => `${p.id}:${JSON.stringify(landingState(this.s, p))}:${p.revision !== undefined}:${p.deps.filter((d) => d.kind === "hard").map((d) => d.needs).join(",")}`).sort(), "fixes-v1", "met-v1", "submitted-v1"]) + this.stepEpoch("landing");
+      // chain-v1: a fix's patch needs the one before it.
+      const h = shortHash([...ps.map((p) => `${p.id}:${JSON.stringify(landingState(this.s, p))}:${p.revision !== undefined}:${p.deps.filter((d) => d.kind === "hard").map((d) => d.needs).join(",")}`).sort(), "fixes-v1", "met-v1", "submitted-v1", "chain-v1", ...this.fixChain(ps).map((d) => `${d.patch}<${d.needs}`)]) + this.stepEpoch("landing");
       const file = dataPath(this.config, this.s.id, `landable-${st.id}-${h}.json`);
       const ord = this.want(`order-landable:${st.id}:${h}`, () =>
         this.cli("order", "stack.ts", ["order", file, "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef], {
@@ -5526,7 +5538,7 @@ class Planner {
               content:
                 JSON.stringify({
                   patches: ps.map((p) => ({ id: p.id, effort: p.effort, value: this.s.items[p.item ?? ""]?.group.ratePerWeek, testOnly: p.testOnly, ...(p.item ? { fix: p.item } : {}), ...(p.revision !== undefined ? { submitted: true } : {}), ...landingState(this.s, p) })),
-                  deps: ps.flatMap((p) => p.deps),
+                  deps: [...ps.flatMap((p) => p.deps), ...this.fixChain(ps)],
                   previous: st.order,
                 }) + "\n",
             },
@@ -5554,7 +5566,10 @@ class Planner {
       // order (those not sent yet above), so there's nothing to reorg.
       const phabNow = this.phabOrder(st) ?? st.submittedOrder?.filter((pid) => this.s.patches[pid]?.revision !== undefined);
       const allLandable = phabNow !== undefined && o.order.filter((pid) => this.s.patches[pid]?.revision !== undefined).every((pid) => o.landable.includes(pid));
-      const target = allLandable ? [...phabNow.filter((pid) => o.order.includes(pid)), ...o.order.filter((pid) => !phabNow.includes(pid))] : o.order;
+      // Otherwise those that can land go down, each where it is among them, and the others stay in the stack's order: what
+      // a patch is built on (another fix's patches under it) is that order, not a dep.
+      const kept = (ids: PatchId[]) => [...st.order.filter((pid) => ids.includes(pid)), ...ids.filter((pid) => !st.order.includes(pid))];
+      const target = allLandable ? [...phabNow.filter((pid) => o.order.includes(pid)), ...o.order.filter((pid) => !phabNow.includes(pid))] : [...kept(o.order.filter((pid) => o.landable.includes(pid))), ...kept(o.order.filter((pid) => !o.landable.includes(pid)))];
       // Landed patches leave the order once central has them: one landed on autoland only stays at the bottom, as the
       // patches above it build on it; the rewrite on central finds those it has empty.
       const landedHere = st.order.filter((pid) => !target.includes(pid) && landed(this.s.patches[pid]));

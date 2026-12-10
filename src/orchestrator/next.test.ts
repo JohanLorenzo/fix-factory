@@ -7182,6 +7182,21 @@ describe("10. landing: a dependency outside the stack", () => {
   });
 });
 
+describe("10. landing: one fix's patches", () => {
+  it("each needs the one before it in the stack for the landing order", () => {
+    const sc = inReview();
+    const [first, second] = sc.state().stacks.root.order;
+    const { deps: _d, review: _r, replyDrafts: _rd, id, ...fields } = sc.state().patches[second];
+    sc.add({ type: "patch", request: ID, patch: id, ...fields, item: sc.state().patches[first].item });
+    sc.complete("poll:0", { output: polled("accepted") });
+    sc.settle();
+    const key = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:"))!.purpose.key;
+    const input = JSON.parse(sc.plan(key).files![0].content);
+    assert.deepEqual(input.deps.filter((d: { patch: string }) => d.patch === second).map((d: { needs: string; kind: string }) => [d.needs, d.kind]), [[first, "hard"]]);
+    assert.ok(!input.deps.some((d: { patch: string }) => d.patch === first));
+  });
+});
+
 describe("10. landing: adapting a soft dependency", () => {
   it("refuses a branch whose commits an agent reordered: each patch would take the other's revision", () => {
     const sc = inReview();
