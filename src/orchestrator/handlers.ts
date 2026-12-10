@@ -194,7 +194,9 @@ export function handleFinished(input: HandlerInput): HandlerResult {
           item: purpose.item,
           sha: moved ? existing.sha : c.sha,
           worktree: moved ? existing.worktree : job.cwd,
-          title: c.title,
+          // Its title too: the bug you gave it, not its author's number (put back by the next bug rewrite, the commit
+          // message changing back and forth with each of its author's runs).
+          title: existing?.bugFromYou && existing.bug !== null ? c.title.replace(/^Bug (X+|\d+)\b/i, `Bug ${existing.bug}`) : c.title,
           // Only the bug you gave outlives a commit that says Bug XXXXXXX: an earlier commit's own number (the same
           // patch id reused for another commit) doesn't.
           // The bug you gave it stands, whatever bug its author's commit says.

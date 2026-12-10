@@ -5718,6 +5718,26 @@ describe("9. a try push of a submitted stack", () => {
     assert.equal(sc.view().jobs.filter((j) => j.purpose.key.startsWith("append:root:")).length, 2, "once");
   });
 
+  it("a patch you gave a bug keeps it in its title when its author's commit, changed since, says another", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    sc.settle();
+    sc.add({ type: "item-created", request: ID, item: "i-test-c", folder: "a", group: { message: "crash", tests: ["a/test_c.js"], configs: [] } });
+    investigating(sc, "i-test-c");
+    reviewed(sc, "i-test-c", sha("3"), "a/test_c.js", { title: "Bug 33 - Fix test_c, r=smaug.", bug: 33 });
+    sc.complete(sc.view().jobs.find((j) => j.purpose.key.startsWith("append:root:"))!.purpose.key, { output: { mapping: { [sha("3")]: sha("9") } } });
+    sc.settle();
+    const { deps: _d, review: _r, replyDrafts: _rd, id, ...fields } = sc.state().patches["p-test-c"];
+    sc.add({ type: "patch", request: ID, patch: id, ...fields, title: "Bug 77 - Fix test_c, r=smaug.", bug: 77, bugFromYou: true });
+    command(sc, { cmd: "comment-fix", patch: "p-test-c", text: "reword it" });
+    const answer = sc.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-c:comment:"))!.purpose.key;
+    const job = sc.complete(answer, { report: fixed([sha("a")]) });
+    sc.settle();
+    sc.complete(`import:${job}`, { output: imported(sha("a"), "Bug 33 - Fix test_c better, r=smaug.", ["a/test_c.js"], 33) });
+    assert.equal(sc.state().patches["p-test-c"].title, "Bug 77 - Fix test_c better, r=smaug.");
+    assert.equal(sc.state().patches["p-test-c"].bug, 77);
+  });
+
   it("new patches wait to be put in a submitted stack while one of its items has a new commit, still in review, under one in the stack", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
