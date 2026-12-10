@@ -6312,7 +6312,9 @@ describe("9. review comments", () => {
     assert.deepEqual(sc.state().verifyAsked ?? [], [], "not a push of the stack");
     sc.complete("wt:asked", { output: { name: `${ID}-asked`, path: `/wt/${ID}-asked`, branch: `${ID}-asked` } });
     const branch = sc.settle().find((k) => k.startsWith("try-branch:asked:"))!;
-    assert.deepEqual(sc.plan(branch).cli?.args.slice(-2), ["--leave-conflict", sha("8")], "the commits it named");
+    const under = sc.state().stacks.root.order.slice(0, sc.state().stacks.root.order.indexOf("p-test-a")).map((pid) => sc.state().patches[pid].sha);
+    assert.deepEqual(under, [sha("e")]);
+    assert.deepEqual(sc.plan(branch).cli?.args.slice(-3), ["--leave-conflict", sha("e"), sha("8")], "the commits it named, on the stack's patches under its own");
   });
 
   it("review comments on a patch whose worktree was freed bring the worktree back before its author addresses them", () => {

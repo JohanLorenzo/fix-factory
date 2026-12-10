@@ -2346,7 +2346,15 @@ class Planner {
       if (this.view.jobs.some((j) => !j.end && j.cwd === path && !mine(j.purpose.key))) return wait;
       const pushCommits = this.tryWithBranch();
       if (pushCommits === null) return wait;
-      const onTop = this.onTop({ id: "asked", wt: path, where: "central" }, tag, `${this.s.id}-asked-${tag.replace(/^i-/, "")}`, this.config.baseRef, commits.length ? [{ item, commits }] : [], pushCommits?.shas ?? []);
+      // Under them, the stack's patches under its own (other fixes it's built on, landed ones central doesn't have yet).
+      const st = Object.values(this.s.stacks).find((x) => x.order.some((pid) => this.s.patches[pid]?.item === item.id));
+      const first = st ? st.order.findIndex((pid) => this.s.patches[pid]?.item === item.id) : -1;
+      const under = st && first > 0 ? st.order.slice(0, first).map((pid) => this.s.patches[pid].sha) : [];
+      const all = [...under, ...commits.filter((c) => !under.some((u) => u.startsWith(c) || c.startsWith(u)))];
+      const h = under.length ? `${tag}-${shortHash(under).slice(0, 4)}` : tag;
+      // An earlier attempt's conflict (without them, or under others since): this one stands for it.
+      for (const n of this.s.needsUser) if (n.item === item.id && this.view.jobs.some((j) => j.job === n.job && j.purpose.key.startsWith(`resolve:asked:try-${tag}`) && !j.purpose.key.startsWith(`resolve:asked:try-${h}:`))) this.clear(n.key);
+      const onTop = this.onTop({ id: "asked", wt: path, where: under.length ? "the stack's patches under its own" : "central" }, h, `${this.s.id}-asked-${tag.replace(/^i-/, "")}`, this.config.baseRef, all.length ? [{ item, commits: all }] : [], pushCommits?.shas ?? []);
       if (!onTop) return wait;
       branch = onTop.branch;
     }
