@@ -43,6 +43,9 @@
 // only-on --base <ref> --onto <ref> <sha...>
 //   → {shas: [full sha]}: those of the commits that --onto has and --base doesn't (one landed on autoland only), each
 //     after those it's built on; a sha the repository doesn't know is left out.
+// touching --base <ref> --onto <ref> [--revisions <n,n…>] <sha...>
+//   → {shas: [full sha]}: the commits --onto has and --base doesn't (landed on autoland only) that change files those
+//     commits change, oldest first, but those of the revisions given (the request's own); --onto fetched first.
 // subtract <sha> <other-sha...>
 //   → {sha: string | null, dropped: [{file, lines}]}: the commit, on the same parent with the same message, without each
 //     hunk that only removes lines another of those commits removes too (null: nothing left; itself when none).
@@ -164,6 +167,22 @@ const subcommands: Record<string, Subcommand> = {
       ordered.splice(at, 0, sha);
     }
     return { shas: ordered };
+  },
+  touching: async (pos, values) => {
+    if (typeof values.base !== "string" || typeof values.onto !== "string" || pos.length < 1) throw new UsageError("expected --base <ref> --onto <ref> [--revisions <n,n…>] <sha...>");
+    const cwd = cwdOf(values);
+    await fetchRemoteBase(cwd, values.onto);
+    const files = new Set<string>();
+    for (const sha of pos) for (const f of (await exec(["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", sha], { cwd })).stdout.split("\n")) if (f) files.add(f);
+    if (!files.size) return { shas: [] };
+    const own = new Set(typeof values.revisions === "string" ? values.revisions.split(",").filter(Boolean) : []);
+    const log = (await exec(["git", "log", "--reverse", "--format=%H%x00%B%x01", `${values.base}..${values.onto}`, "--", ...files], { cwd })).stdout;
+    const shas = log
+      .split("\x01")
+      .map((c) => c.trim().split("\0"))
+      .filter(([sha, body]) => sha && !own.has(/Differential Revision: \S*\/D(\d+)/.exec(body ?? "")?.[1] ?? ""))
+      .map(([sha]) => sha);
+    return { shas };
   },
   subtract: async (pos, values) => {
     if (pos.length < 1) throw new UsageError("expected <sha> <other-sha...>");

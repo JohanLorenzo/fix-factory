@@ -536,17 +536,30 @@ class Planner {
     // A sha has a letter: a bug number (7 digits) isn't one.
     const named = Object.values(this.s.patches).flatMap((p) => p.deps.filter((d) => d.kind === "hard" && !this.s.patches[d.needs]).flatMap((d) => d.needs.match(/\b(?=[0-9]*[a-f])[0-9a-f]{7,40}\b/g) ?? []));
     const shas = [...new Set(named.filter((sha) => !own.some((x) => x.startsWith(sha))))].sort();
-    if (!shas.length) return true;
     const onto = typeof this.s.config.baseRef === "string" ? this.s.config.baseRef : this.ctx.config.baseRef;
     const repo = this.ctx.config.firefoxRepo;
-    // Nothing waits for it: what it finds changes the base, on which the stack is made again.
-    const job = this.want(`only-on:${shortHash([onto, ...shas]).slice(0, 10)}`, () => this.cli("only-on", "stack.ts", ["only-on", "--cwd", repo, "--base", onto, "--onto", AUTOLAND, ...shas], { cwd: repo }));
-    if (!job) return true;
     const had = Array.isArray(this.s.config.baseCommits) ? this.s.config.baseCommits.filter((c): c is string => typeof c === "string") : [];
-    const fresh = this.out<{ shas: string[] }>(job).shas.filter((sha) => !had.some((c) => c.startsWith(sha) || sha.startsWith(c)));
-    if (!fresh.length) return true;
-    this.event(this.ev("config-set", { config: { ...this.s.config, baseCommits: [...had, ...fresh] } }));
-    this.note(`Its patches are built on ${fresh.map((sha) => sha.slice(0, 12)).join(", ")}, on autoland only: its base is now central with ${fresh.length === 1 ? "it" : "them"}.`);
+    const fresh = (job: JobRecord) => this.out<{ shas: string[] }>(job).shas.filter((sha) => !had.some((c) => c.startsWith(sha) || sha.startsWith(c)));
+    // Nothing waits for these: what they find changes the base, on which the stack is made again.
+    const job = shas.length ? this.want(`only-on:${shortHash([onto, ...shas]).slice(0, 10)}`, () => this.cli("only-on", "stack.ts", ["only-on", "--cwd", repo, "--base", onto, "--onto", AUTOLAND, ...shas], { cwd: repo })) : undefined;
+    if (job && fresh(job).length) {
+      this.event(this.ev("config-set", { config: { ...this.s.config, baseCommits: [...had, ...fresh(job)] } }));
+      this.note(`Its patches are built on ${fresh(job).map((sha) => sha.slice(0, 12)).join(", ")}, on autoland only: its base is now central with ${fresh(job).length === 1 ? "it" : "them"}.`);
+      return false;
+    }
+    // Accepted patches land with Lando, on autoland: a commit landed there only that changes their files may change
+    // lines next to theirs, and Lando fail to apply what Phabricator has. Looked for after each Phabricator poll; found,
+    // it goes in the base too, and the patches it moved are asked to be resubmitted.
+    const accepted = Object.values(this.s.patches).filter((p) => p.review?.status === "accepted" && !droppedPatch(this.s, p));
+    const poll = this.view.jobs.filter((j) => j.purpose.what === "poll" && succeeded(j)).at(-1);
+    if (!accepted.length || !poll) return true;
+    const revisions = Object.values(this.s.patches).flatMap((p) => (p.revision === undefined ? [] : [p.revision]));
+    const touching = this.want(`autoland-touching:${poll.job}:${shortHash([onto, ...accepted.map((p) => p.sha)]).slice(0, 10)}`, () =>
+      this.cli("autoland-touching", "stack.ts", ["touching", "--cwd", repo, "--base", onto, "--onto", AUTOLAND, "--revisions", revisions.join(","), ...accepted.map((p) => p.sha)], { cwd: repo }),
+    );
+    if (!touching || !fresh(touching).length) return true;
+    this.event(this.ev("config-set", { config: { ...this.s.config, baseCommits: [...had, ...fresh(touching)] } }));
+    this.note(`${fresh(touching).map((sha) => sha.slice(0, 12)).join(", ")}, on autoland only, ${fresh(touching).length === 1 ? "changes" : "change"} files of its accepted patches: its base is now central with ${fresh(touching).length === 1 ? "it" : "them"}, so that what goes to Phabricator applies where Lando lands it.`);
     return false;
   }
 
@@ -5443,34 +5456,61 @@ class Planner {
       // v2: earlier versions gave landed patches an edit, which the rewrite refused. v3: with the landed patches central
       // doesn't have yet. v4: those central has under their revision left out, rather than picked again (a commit Lando
       // reformatted conflicts). v5: also when the branch was left on central.
-      const rwKey = `rewrite-land:${st.id}:${h}:v5`;
+      // A base made since the stack was last rewritten (an autoland commit put in it): rewritten on it, by its head.
+      // One that stopped on a conflict left the stack where it was.
+      const ended = (what: string[]) => Math.max(0, ...this.view.jobs.filter((j) => succeeded(j) && what.includes(j.purpose.what) && (what.includes("base") || (j.purpose.stack === st.id && !this.out<{ conflict?: unknown }>(j).conflict))).map((j) => j.end!.at));
+      const rebased = this.baseHead !== undefined && ended(["base"]) > ended(["assemble", "rewrite"]);
+      // v6: a conflict left for the resolve-conflict agent.
+      const onBase = rebased || this.view.byKey.has(`rewrite-land:${st.id}:${h}:v6:${this.baseHead}`);
+      const rwKey = `rewrite-land:${st.id}:${h}:v6${onBase ? `:${this.baseHead}` : ""}`;
+      const stBase = onBase ? this.config.baseRef : (st.base ?? this.config.baseRef);
       // In its landing order already: an earlier reorder that failed asks nothing anymore.
       if (target.join() === st.order.join() && !this.view.byKey.has(rwKey)) {
         for (const n of this.s.needsUser) if (n.key.startsWith("failed:") && this.view.jobs.some((j) => j.job === n.job && j.purpose.stack === st.id && j.purpose.reason === "landing order")) this.clear(n.key);
       }
-      if (target.join() !== st.order.join() || this.view.byKey.has(rwKey)) {
+      if (target.join() !== st.order.join() || rebased || this.view.byKey.has(rwKey)) {
         // Landed patches get no edit.
         const e = this.rewriteEdits(`land-${st.id}-${h}`, target.map((pid) => this.s.patches[pid]));
-        const rw = this.want(rwKey, () =>
-          // On the latest central: what lands goes on top of it.
-          this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", st.base ?? this.config.baseRef, "--fetch", "--branch", st.branch, "--order", rebuilt.map((pid) => this.s.patches[pid].sha).join(","), ...this.landedArgs(rebuilt.map((pid) => this.s.patches[pid])), ...e.args], {
-            cwd: st.worktree,
-            files: e.files,
-            purpose: { stack: st.id, patches: Object.fromEntries(ps.map((p) => [p.sha.slice(0, 12), p.id])), reason: "landing order" },
-          }),
-        );
-        if (!rw) continue;
-        if (this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict) {
-          this.raise(`failed:${rw.job}`, { action: "Conflict while moving landable patches down", detail: "stack.ts rewrite stopped on a conflict", job: rw.job, stack: st.id });
-          continue;
+        const rewrite = (key: string) =>
+          this.want(key, () =>
+            // On the latest central: what lands goes on top of it.
+            this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", stBase, "--fetch", "--branch", st.branch, "--leave-conflict", "--order", rebuilt.map((pid) => this.s.patches[pid].sha).join(","), ...this.landedArgs(rebuilt.map((pid) => this.s.patches[pid])), ...e.args], {
+              cwd: st.worktree,
+              files: e.files,
+              purpose: { stack: st.id, patches: Object.fromEntries(rebuilt.map((pid) => [this.s.patches[pid].sha.slice(0, 12), pid])), reason: "landing order" },
+            }),
+          );
+        // A conflict (lines its base changed, an autoland commit put in it say) goes to the resolve-conflict agent; the
+        // rewrite runs again with its commit in place of the one that conflicted, until one goes through.
+        let rw = rewrite(rwKey);
+        let stopped = false;
+        for (let key = rwKey; rw && this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict; ) {
+          const { sha, files } = this.out<{ conflict: { sha: string; files: string[] } }>(rw).conflict;
+          const res = this.wantAgent(`resolve:${st.id}:land-${h}:${sha}`, "resolve", "resolve-conflict", { sha, base: st.branch, files: files.join(", ") }, { cwd: st.worktree, purpose: { stack: st.id, sha, patches: { [sha.slice(0, 12)]: rebuilt.find((pid) => this.s.patches[pid].sha === sha) ?? "" } } });
+          if (!res) {
+            stopped = true;
+            break;
+          }
+          const r = this.rep<ResolveConflictReport>(res);
+          if (r.state !== "resolved" || !r.commit) {
+            // Not left in progress: the stack's other jobs run in its worktree.
+            if (this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: st.worktree, purpose: { stack: st.id } }))) {
+              this.raise(`failed:${res.job}`, { action: "Conflict while moving landable patches down", detail: r.explanation.slice(0, 1500), job: res.job, stack: st.id });
+            }
+            stopped = true;
+            break;
+          }
+          key = `${key}:resolved-${sha.slice(0, 12)}`;
+          rw = rewrite(key);
         }
+        if (!rw || stopped) continue;
         // An earlier reorder's conflict, since resolved: this one went through.
         for (const n of this.s.needsUser) if (n.key.startsWith("failed:") && n.stack === st.id && n.action === "Conflict while moving landable patches down") this.clear(n.key);
         const empty = this.out<{ empty?: string[] }>(rw).empty ?? [];
         const order = rebuilt.filter((pid) => !landedHere.includes(pid) || !empty.some((sha) => this.s.patches[pid].sha.startsWith(sha) || sha.startsWith(this.s.patches[pid].sha)));
-        if (order.join() !== st.order.join()) {
+        if (order.join() !== st.order.join() || (onBase && stBase !== st.base)) {
           const { id, ...rest } = st;
-          this.event(this.ev("stack", { stack: id, ...rest, order }));
+          this.event(this.ev("stack", { stack: id, ...rest, order, base: stBase }));
           continue;
         }
         const adapts = o.flippedSoftDeps.map((d, i) =>

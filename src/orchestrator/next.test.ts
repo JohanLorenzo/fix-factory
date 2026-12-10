@@ -3848,6 +3848,41 @@ describe("patches submitted before the rest", () => {
   });
 });
 
+describe("landing on autoland", () => {
+  it("puts in the base a commit landed on autoland only that changes an accepted patch's files, and rewrites the stack on it: what goes to Phabricator applies where Lando lands it", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("accepted") });
+    const settled = sc.settle();
+    assert.equal(sc.state().step, "landing");
+    const touching = settled.find((k) => k.startsWith("autoland-touching:"))!;
+    const args = sc.plan(touching).cli!.args;
+    assert.deepEqual(args.slice(0, 9), ["touching", "--cwd", config.firefoxRepo, "--base", config.baseRef, "--onto", "origin/autoland", "--revisions", "101,100"]);
+    const key = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:"))!.purpose.key;
+    sc.complete(key, { output: { order: ["p-test-b", "p-test-a"], flippedSoftDeps: [], landable: ["p-test-b", "p-test-a"] } });
+    sc.settle();
+    sc.complete(touching, { output: { shas: [sha("9")] } });
+    const base = sc.settle().find((k) => k.startsWith("base:"))!;
+    assert.deepEqual(sc.state().config.baseCommits, [sha("9")]);
+    assert.ok(sc.state().notes.some((n) => n.text.includes("on autoland only, changes files of its accepted patches")));
+    sc.complete(base, { output: { branch: `${ID}-base`, onto: sha("8"), shas: [sha("7")], head: sha("7") } });
+    const rewrite = sc.settle().find((k) => k.startsWith("rewrite-land:"));
+    assert.ok(rewrite?.endsWith(`:${sha("7")}`), String(rewrite));
+    assert.equal(sc.plan(rewrite!).cli!.args[sc.plan(rewrite!).cli!.args.indexOf("--base") + 1], `${ID}-base`);
+    // The autoland commit changed lines of one of them: its agent resolves the conflict, and the rewrite runs again.
+    const conflicted = sc.state().patches["p-test-a"].sha;
+    sc.complete(rewrite!, { output: { mapping: {}, conflict: { sha: conflicted, files: ["a/x.sh"] }, conflictLeft: true, remaining: [] } });
+    const resolve = sc.settle().find((k) => k.startsWith("resolve:root:land-"))!;
+    sc.complete(resolve, { report: { state: "resolved", commit: sha("3"), explanation: "kept both", feedback: [] } });
+    assert.equal(sc.state().patches["p-test-a"].sha, sha("3"));
+    const again = sc.settle().find((k) => k.startsWith("rewrite-land:"))!;
+    assert.equal(again, `${rewrite}:resolved-${conflicted.slice(0, 12)}`);
+    assert.ok(sc.plan(again).cli!.args.join(" ").includes(sha("3")));
+    sc.complete(again, { output: { mapping: {} } });
+    sc.settle();
+    assert.equal(sc.state().stacks.root.base, `${ID}-base`);
+  });
+});
+
 describe("review fixes", () => {
   it("asks you for a reviewer when mach's suggestion is the one Phabricator doesn't know", () => {
     const sc = submitting();
@@ -6487,7 +6522,7 @@ it("an addressed commit that conflicts on today's central goes to resolve-confli
   it("comments that need nothing (thanks, an apology) don't wake the author, nor keep the patch from landing", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("accepted", [{ id: 7, author: "smaug", text: "Sorry for the delay, TPAC etc.", done: false, length: 1 }]) });
-    const [classify] = sc.settle();
+    const [classify] = sc.settle().filter((k) => !k.startsWith("autoland-touching:"));
     assert.match(String(sc.plan(classify).agent?.vars?.commentsFile), /comments-p-test-a-.*-new\.json$/);
     assert.match(sc.plan(classify).files![0].content, /Sorry for the delay/);
     sc.complete(classify, { report: { comments: [{ id: 7, kind: "none", impliesChange: false }], feedback: [] } });
@@ -6934,7 +6969,7 @@ describe("10. landing", () => {
     assert.ok(sc.plan(rewrite).cli!.args.includes("--fetch"), "on the latest central");
     assert.deepEqual(JSON.parse(sc.plan(rewrite).files![0].content), { [sha("e")]: { revision: "https://phabricator.services.mozilla.com/D100" }, [sha("f")]: { revision: "https://phabricator.services.mozilla.com/D101" } });
     sc.complete(rewrite, { output: { mapping: { [sha("f")]: sha("5"), [sha("e")]: sha("6") } } });
-    const [adapt] = sc.settle();
+    const [adapt] = sc.settle().filter((k) => !k.startsWith("autoland-touching:"));
     assert.ok(!sc.open().includes("failed:j-old"), "an earlier reorder's conflict goes once one goes through");
     assert.equal(sc.plan(adapt).name, "adapt-soft-dep");
     assert.deepEqual(sc.plan(adapt).agent?.vars, { patchA: sha("6"), patchB: sha("5"), reason: "shares a helper" });
@@ -7040,7 +7075,7 @@ describe("10. landing: adapting a soft dependency", () => {
     sc.complete(key, { output: { order: ["p-test-a", "p-test-b"], flippedSoftDeps: [{ patch: "p-test-b", needs: "p-test-a", kind: "soft", reason: "shares a helper", source: "agent" }], landable: ["p-test-a"] } });
     const [rewrite] = sc.settle();
     sc.complete(rewrite, { output: { mapping: { [sha("f")]: sha("5"), [sha("e")]: sha("6") } } });
-    const [adapt] = sc.settle();
+    const [adapt] = sc.settle().filter((k) => !k.startsWith("autoland-touching:"));
     sc.complete(adapt, { report: { state: "adapted", commits: [sha("4"), sha("5")], summary: "swapped them back", feedback: [] } });
     const [refresh] = sc.settle();
     const [a, b] = ["p-test-a", "p-test-b"].map((pid) => sc.state().patches[pid].title);
@@ -7266,7 +7301,7 @@ describe("10. landing: the reorg flag", () => {
     const again = sc.view().jobs.find((j) => j.purpose.key.startsWith("order-landable:") && j.purpose.key !== key)!.purpose.key;
     sc.complete(again, { output: { order: ["p-test-b", "p-test-a"], flippedSoftDeps: [], landable: ["p-test-b", "p-test-a"] } });
     const [back] = sc.settle();
-    assert.equal(back, `rewrite-land:root:${again.split(":").at(-1)}:v5`);
+    assert.equal(back, `rewrite-land:root:${again.split(":").at(-1)}:v6`);
     const args = sc.plan(back).cli!.args;
     assert.equal(args[args.indexOf("--order") + 1], [sha("6"), sha("5")].join(","));
     sc.complete(back, { output: { mapping: { [sha("6")]: sha("7"), [sha("5")]: sha("8") } } });
