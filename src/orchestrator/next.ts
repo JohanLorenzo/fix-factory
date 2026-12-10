@@ -983,9 +983,23 @@ class Planner {
   }
 
   private start(key: string, plan: JobPlan): void {
+    // A stack rewrite waits while another one's conflict, left for resolve-conflict, is still in its worktree: it would
+    // fail on it.
+    if (plan.cli?.tool === "stack.ts" && ["rewrite", "assemble"].includes(plan.cli.args[0]) && plan.cwd && this.conflictLeft(plan.cwd)) return;
     plan.purpose.key = key;
     this.startedKeys.add(key);
     this.actions.push({ type: "start", plan });
+  }
+
+  // A resolve-conflict (or the abort after one) runs in the worktree at cwd, or the latest job that changed its branch
+  // left a conflict there in the last minutes, for a resolve-conflict about to start. Not longer: one nothing comes back
+  // to fails what runs there after it, as a flag.
+  private conflictLeft(cwd: string): boolean {
+    const writers = this.view.jobs.filter((j) => j.cwd === cwd && ["assemble", "rewrite", "try-branch", "resolve", "abort"].includes(j.purpose.what));
+    if (writers.some((j) => !j.end && (j.purpose.what === "resolve" || j.purpose.what === "abort"))) return true;
+    const last = writers.filter((j) => j.end).at(-1);
+    if (!last?.end || !succeeded(last) || last.purpose.what === "resolve" || last.purpose.what === "abort") return false;
+    return this.out<{ conflictLeft?: boolean }>(last).conflictLeft === true && this.ctx.now - last.end.at < 10 * 60_000;
   }
 
   private retryPlan(last: JobRecord, make?: () => JobPlan): JobPlan | undefined {
