@@ -5014,6 +5014,9 @@ class Planner {
     const st = Object.values(this.s.stacks).find((x) => x.order.includes(p.id));
     if (!st) return;
     if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) return;
+    // A commit the answer added (one split in two) goes in first (newPatches), where the stack's patches it comes before
+    // build on it: rebuilt without it, they wouldn't apply.
+    if (this.ownPatches(item).some((x) => !st.order.includes(x.id))) return;
     const previous = this.authorJobs(item.id).filter((j) => succeeded(j) && j.startedAt < answer.startedAt && this.jobCommits(j).length > 0).at(-1);
     const index = patchIndex(this.s, item.id, author.job.job, p.id);
     // Against what Phabricator had when it was answered (what the reviewer saw), not the author's previous commit (which
