@@ -256,4 +256,11 @@ test("buildError says how a build failed, not that make's steps did", () => {
   const cxx = [" 1:10.00 E /src/dom/Foo.cpp:12:3: error: use of undeclared identifier 'bar'", " 1:10.01 E gmake[4]: *** [/src/config/rules.mk:660: Foo.o] Error 1", " 1:10.02 E gmake: *** [client.mk:58: build] Error 2"];
   assert.equal(buildError(cxx), "/src/dom/Foo.cpp:12:3: error: use of undeclared identifier 'bar'");
   assert.equal(buildError([" 0:01.00 E gmake: *** [client.mk:58: build] Error 2"]), undefined);
+  const noRule = [
+    " 0:21.00 E gmake[4]: *** No rule to make target '_tests/xpcshell/updater-xpcshell', needed by 'misc.track'.  Stop.",
+    " 0:21.00 E gmake[3]: *** [/slot/config/recurse.mk:103: updater-xpcshell/misc] Error 2",
+    " 0:21.00 E gmake[3]: *** Waiting for unfinished jobs....",
+    " 0:21.40 E gmake: *** [client.mk:58: build] Error 2",
+  ];
+  assert.equal(buildError(noRule), "No rule to make target '_tests/xpcshell/updater-xpcshell', needed by 'misc.track'.  Stop.");
 });

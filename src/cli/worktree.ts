@@ -192,8 +192,9 @@ export function buildError(tail: string[]): string | undefined {
     const command = lines.slice(0, traceback).findLast((l) => /^\s*mach .+/.test(l))?.trim();
     return `${lines[exception]}${command ? ` (in ${command})` : ""}`;
   }
-  const make = /\*\*\* .*Error \d+$|^(E )?gmake(\[\d+\])?: /;
-  const errors = lines.filter((l) => /(\berror(\[E\d+\])?: |^E (?!gmake))/.test(l) && !make.test(l)).map((l) => l.replace(/^E /, "").trim());
+  // make's own lines are its recursion failing upwards, but for what stopped it (a target with no rule).
+  const make = /^(E )?gmake(\[\d+\])?: (?!\*\*\* (?!\[|Waiting for unfinished jobs))/;
+  const errors = lines.filter((l) => /(\berror(\[E\d+\])?: |^E )/.test(l) && !make.test(l) && !/\*\*\* .*Error \d+$/.test(l)).map((l) => l.replace(/^E (gmake(\[\d+\])?: \*\*\* )?/, "").trim());
   return errors.length ? [...new Set(errors)].slice(0, 5).join("\n") : undefined;
 }
 
