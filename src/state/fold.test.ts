@@ -489,6 +489,17 @@ test("deps naming a patch by any sha it has had, or by its title, are on that pa
   );
 });
 
+test("a dep naming a revision of the request is on its patch, by the first revision it names", () => {
+  const s = fold(
+    ev({ type: "patch", patch: "p1", sha: "aaaa", worktree: "/wt", title: "Bug 1 - x", bug: 1, revision: 350870 }),
+    ev({ type: "patch", patch: "p2", sha: "bbbb", worktree: "/wt", title: "Bug 2 - y", bug: 2, revision: 350871 }),
+    ev({ type: "patch", patch: "p3", sha: "cccc", worktree: "/wt", title: "Bug 3 - z", bug: 3, revision: 350872 }),
+    ev({ type: "dep", dep: { patch: "p3", needs: "D350870 (Bug 2103563), required by D350871", kind: "hard", reason: "r", source: "agent" } }),
+    ev({ type: "dep", dep: { patch: "p3", needs: "D348239 (autoland 10d171625f03)", kind: "hard", reason: "r", source: "agent" } }),
+  );
+  assert.deepEqual(s.patches.p3.deps.map((d) => d.needs), ["p1", "D348239 (autoland 10d171625f03)"]);
+});
+
 test("a dep removed for good stays removed when its agent reports it again", () => {
   const dep = { patch: "p1", needs: "a stale fix", kind: "hard", reason: "r", source: "agent" } as const;
   const s = fold(

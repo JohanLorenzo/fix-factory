@@ -81,12 +81,15 @@ export function folder(first: Event): { apply(events: readonly Event[]): void; s
     const all = Object.values(s.patches);
     const shas = needs.match(/\b[0-9a-f]{7,40}\b/g) ?? [];
     const bySha = shas.length ? all.find((x) => (s.patchShas[x.id] ?? [x.sha]).some((sha) => shas.some((h) => sha.startsWith(h)))) : undefined;
+    // Its revision, the first one it names (one it's "required by" comes after).
+    const revision = /\bD(\d{5,})\b/.exec(needs)?.[1];
+    const byRevision = revision ? all.find((x) => x.revision === Number(revision)) : undefined;
     // A title long enough to say which patch it is.
     const byTitle = all.find((x) => {
       const t = x.title.replace(/^Bug (\d+|X+) - /i, "").replace(/,? r=.*$/, "");
       return t.length >= 20 && needs.includes(t);
     });
-    return (bySha ?? byTitle)?.id ?? needs;
+    return (bySha ?? byRevision ?? byTitle)?.id ?? needs;
   };
   const reviews = new Map<string, Review>();
   const replies = new Map<string, Map<number, { text: string; after?: number; t: string }>>();
