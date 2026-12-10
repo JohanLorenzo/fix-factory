@@ -2972,7 +2972,7 @@ class Planner {
         return;
       }
       if (r.state !== "resolved" || !r.commit) {
-        this.raise(`failed:${res.job}`, { action: "Approach conflict while assembling the stack", detail: r.explanation.slice(0, 500), job: res.job, stack: id });
+        this.raise(`failed:${res.job}`, { action: "Approach conflict while assembling the stack", detail: r.explanation.slice(0, 1500), job: res.job, stack: id });
         return;
       }
       mapped.add(conflict.sha);
