@@ -3,6 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { toolsBin } from "../cli/tools.ts";
 import type { FactoryConfig, Feedback, JobId } from "../types.ts";
@@ -49,13 +50,17 @@ export type AgentCommandOptions = {
 // The SessionStart hook puts the factory's own tools (tools.ts update) first on the PATH of the agent's commands.
 // The hook command is a shell line; paths may have spaces.
 const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+// mozsb gives each session an empty ~/.cache, so with uv's default cache an agent's first mach command downloads mach's
+// Python packages again (about 30 s). ~/.mozbuild is kept across sessions and holds the virtualenvs uv installs into, so
+// a cache there is warm and uv hardlinks from it.
+export const AGENT_UV_CACHE_DIR = join(process.env.MOZBUILD_STATE_PATH ?? join(homedir(), ".mozbuild"), "cache", "uv");
 // No AI attribution in their commits and PRs (the commit-message skill's rule, checked by lint-text's noAiAttribution),
 // whatever your own settings say: attribution for this version, includeCoAuthoredBy for older ones.
 const agentSettings = (stateDir: string, buildSlots: number) =>
   JSON.stringify({
     includeCoAuthoredBy: false,
     attribution: { commit: "", pr: "" },
-    env: { BASH_DEFAULT_TIMEOUT_MS: "7200000", BASH_MAX_TIMEOUT_MS: "7200000", SSH_AUTH_SOCK: "", CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1" },
+    env: { BASH_DEFAULT_TIMEOUT_MS: "7200000", BASH_MAX_TIMEOUT_MS: "7200000", SSH_AUTH_SOCK: "", CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1", UV_CACHE_DIR: AGENT_UV_CACHE_DIR },
     hooks: {
       PreToolUse: [
         {

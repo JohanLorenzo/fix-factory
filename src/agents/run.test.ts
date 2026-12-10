@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   appendFeedback,
   AGENT_PLUGIN_DIR,
+  AGENT_UV_CACHE_DIR,
   buildAgentCommand,
   findTranscript,
   parseStreamJson,
@@ -54,7 +55,9 @@ test("buildAgentCommand with a new session", () => {
   assert.ok(existsSync(join(AGENT_PLUGIN_DIR, ".claude-plugin", "plugin.json")));
   for (const skill of ["commit-message", "debug-a-test-failure", "push-to-try", "read-phabricator-comments"]) assert.ok(existsSync(join(AGENT_PLUGIN_DIR, "skills", skill, "SKILL.md")), skill);
   const settings = JSON.parse(cmd.at(-1)!);
-  assert.deepEqual(settings.env, { BASH_DEFAULT_TIMEOUT_MS: "7200000", BASH_MAX_TIMEOUT_MS: "7200000", SSH_AUTH_SOCK: "", CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1" });
+  assert.deepEqual(settings.env, { BASH_DEFAULT_TIMEOUT_MS: "7200000", BASH_MAX_TIMEOUT_MS: "7200000", SSH_AUTH_SOCK: "", CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1", UV_CACHE_DIR: AGENT_UV_CACHE_DIR });
+  // uv's cache is in ~/.mozbuild, which mozsb keeps, beside the virtualenvs it hardlinks into.
+  if (process.env.MOZBUILD_STATE_PATH === undefined) assert.equal(AGENT_UV_CACHE_DIR, join(homedir(), ".mozbuild", "cache", "uv"));
   // Its commits get no Co-Authored-By line, whatever your own settings say.
   assert.equal(settings.includeCoAuthoredBy, false);
   assert.deepEqual(settings.attribution, { commit: "", pr: "" });

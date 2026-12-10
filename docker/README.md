@@ -66,5 +66,8 @@ and so on), and `FF_FIREFOX` the Firefox checkout to copy from (default `~/firef
 
 - Agents write only under `/build` (`mozsb-config` sets `SRC = /build`). Anything else they write goes to a temporary
   root that is discarded when they exit.
+- mach's Python packages come from uv's cache in `~/.mozbuild/cache/uv`, in the `ff-home` volume, which the factory and
+  every agent share. mozsb gives each agent an empty `~/.cache`, so uv's default cache would make an agent's first mach
+  command download them again (about 30 s).
 - `run.sh down` stops the container, which ends every running job. Edits don't need it: the supervisor restarts the
   factory after a change under `src/`, `test/`, `schemas/`, `prompts/` or `docs/`, polled every 10 seconds.

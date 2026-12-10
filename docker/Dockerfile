@@ -27,9 +27,12 @@ RUN npm install -g @anthropic-ai/claude-code \
  && chown ubuntu:ubuntu /build /factory/node_modules
 
 USER ubuntu
+# uv's cache is the one agents use (AGENT_UV_CACHE_DIR in src/agents/run.ts), so the factory's own mach runs and the
+# agents' warm it for each other; it is in the home volume, on the virtualenvs' filesystem, so uv hardlinks from it.
 ENV HOME=/home/ubuntu \
     PATH=/home/ubuntu/.local/bin:/home/ubuntu/.mozbuild/bin:$PATH \
-    FACTORY_CONFIG=/build/factory.config.json
+    FACTORY_CONFIG=/build/factory.config.json \
+    UV_CACHE_DIR=/home/ubuntu/.mozbuild/cache/uv
 
 # install.sh asks before creating ~/.local/bin, and a build has no terminal to answer: create it first.
 RUN git clone --depth 1 https://github.com/padenot/moz-local-sandbox /tmp/moz-local-sandbox \
