@@ -2246,6 +2246,8 @@ describe("4b. try repro", () => {
     sc.complete(ownKey, { output: { mapping: {}, conflict: { sha: own[1], files: ["a/y.js"] }, conflictLeft: true } });
     const resolve = sc.settle().find((k) => k.startsWith("resolve:root:rebase-"))!;
     assert.ok(resolve);
+    // The commit that conflicted, its cherry-pick not continued: back to its agent.
+    assert.throws(() => sc.complete(resolve, { report: { state: "resolved", commit: own[1], explanation: "kept both", feedback: [] } }), (e: Error) => e instanceof InvalidReport && /is the commit that conflicted, not your resolution/.test(e.message));
     sc.complete(resolve, { report: { state: "resolved", commit: sha("d"), explanation: "kept both", feedback: [] } });
     const again = sc.settle().find((k) => k === `${ownKey}:resolved-${own[1].slice(0, 12)}`)!;
     assert.ok(again);

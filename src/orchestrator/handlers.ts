@@ -264,6 +264,11 @@ export function handleFinished(input: HandlerInput): HandlerResult {
     case "resolve": {
       const r = input.report as ResolveConflictReport;
       const p = byShaPrefix(purpose.sha!);
+      // The commit that conflicted, not a new one: its cherry-pick is still in progress, and the rewrite run again
+      // would stop on it where it did.
+      const same = (a: string, b: string) => a.startsWith(b.slice(0, 12)) || b.startsWith(a.slice(0, 12));
+      if (r.state === "resolved" && r.commit && same(r.commit, purpose.sha!))
+        throw new InvalidReport(`${r.commit.slice(0, 12)} is the commit that conflicted, not your resolution: resolve the conflicted files, \`git add\` them and \`git cherry-pick --continue\`, then report the commit that makes (\`git rev-parse HEAD\`).`);
       if (r.state === "resolved" && r.commit && p) patchEvent(p, { sha: r.commit, worktree: job.cwd });
       break;
     }
