@@ -2791,13 +2791,49 @@ class Planner {
         }),
       );
       if (!rw) continue;
-      if (this.out<{ conflict?: unknown }>(rw).conflict) {
-        this.raise(`failed:${rw.job}`, { action: `Conflict while making the stack again on ${base}`, detail: "stack.ts rewrite stopped on a conflict", job: rw.job, stack: st.id });
-        continue;
-      }
+      // Its conflict asked you once (before rebaseFromStack): nothing anymore.
+      this.clear(`failed:${rw.job}`);
+      if (this.out<{ conflict?: unknown }>(rw).conflict && !this.rebaseFromStack(st, base)) continue;
       const { id, ...rest } = st;
       this.event(this.ev("stack", { stack: id, ...rest, base }));
     }
+  }
+
+  // Its authors' commits not applying on the new base together (each item's built on its own worktree, not on the
+  // stack's resolutions of their conflicts): the stack's own commits, each conflict with the base going to
+  // resolve-conflict, and the rewrite made again until one goes through. true once it has.
+  private rebaseFromStack(st: StackView, base: string): boolean {
+    const patches = st.order.map((pid) => this.s.patches[pid]);
+    const key = `rebase-stack:${st.id}:${base}:own`;
+    const e = this.rewriteEdits(`rebase-own-${st.id}`, patches);
+    const rewrite = (k: string) =>
+      this.want(k, () =>
+        this.cli("rewrite", "stack.ts", ["rewrite", "--cwd", st.worktree, "--base", base, "--fetch", "--branch", st.branch, "--leave-conflict", "--order", st.order.map((pid) => this.s.patches[pid].sha).join(","), ...this.landedArgs(st.order.map((pid) => this.s.patches[pid])), ...e.args], {
+          cwd: st.worktree,
+          files: e.files,
+          purpose: { stack: st.id, patches: Object.fromEntries(st.order.map((pid) => [this.s.patches[pid].sha.slice(0, 12), pid])), reason: `on ${base}` },
+        }),
+      );
+    let rw = rewrite(key);
+    for (let conflict = rw && this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict; rw && conflict; conflict = rw && this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict) {
+      const at = conflict;
+      const res = this.wantAgent(`resolve:${st.id}:rebase-${shortHash([base]).slice(0, 8)}:${at.sha}`, "resolve", "resolve-conflict", { sha: at.sha, base: st.branch, files: at.files.join(", ") }, {
+        cwd: st.worktree,
+        purpose: { stack: st.id, sha: at.sha, patches: Object.fromEntries(Object.entries(rw.purpose.patches ?? {}).filter(([sha]) => at.sha.startsWith(sha))) },
+      });
+      if (!res) return false;
+      const r = this.rep<ResolveConflictReport>(res);
+      if (r.state !== "resolved" || !r.commit) {
+        // Not left in progress: the stack's other jobs run in its worktree.
+        if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: st.worktree, purpose: { stack: st.id } }))) return false;
+        const pid = rw.purpose.patches?.[at.sha.slice(0, 12)];
+        const on = pid ? this.s.patches[pid] : undefined;
+        this.raise(`failed:${res.job}`, { action: `Conflict while making the stack again on ${base}${on ? `, on ${on.revision !== undefined ? `D${on.revision}` : on.title}` : ""}`, detail: r.explanation.slice(0, 1500), job: res.job, stack: st.id });
+        return false;
+      }
+      rw = rewrite(`${key}:resolved-${at.sha.slice(0, 12)}`);
+    }
+    return rw !== undefined;
   }
 
   // The skip-ifs removal made after try never holds a removal a fix of the stack makes (its own test's skip-if, maybe

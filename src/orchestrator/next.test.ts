@@ -2226,6 +2226,34 @@ describe("4b. try repro", () => {
     assert.equal(args[args.indexOf("--base") + 1], `${ID}-base`);
   });
 
+  it("a submitted stack whose authors' commits conflict on its new base is made again from its own, a conflict with the base going to resolve-conflict", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    sc.settle();
+    const own = sc.state().stacks.root.order.map((pid) => sc.state().patches[pid].sha);
+    sc.add({ type: "config-set", request: ID, config: { ...sc.state().config, baseCommits: [sha("c")] } });
+    const base = sc.settle().find((k) => k.startsWith("base:"))!;
+    sc.complete(base, { output: { branch: `${ID}-base`, onto: sha("1"), shas: [sha("c")], head: sha("c") } });
+    const authors = `rebase-stack:root:${ID}-base`;
+    assert.ok(sc.settle().includes(authors));
+    sc.complete(authors, { output: { mapping: {}, conflict: { sha: sha("e"), files: ["a/x.js"] }, conflictLeft: false } });
+    const ownKey = `${authors}:own`;
+    assert.ok(sc.settle().includes(ownKey));
+    const args = sc.plan(ownKey).cli!.args;
+    assert.equal(args[args.indexOf("--order") + 1], own.join(","));
+    assert.ok(args.includes("--leave-conflict"));
+    assert.ok(!sc.open().some((k) => k.startsWith("failed:")), "nothing asked of you");
+    sc.complete(ownKey, { output: { mapping: {}, conflict: { sha: own[1], files: ["a/y.js"] }, conflictLeft: true } });
+    const resolve = sc.settle().find((k) => k.startsWith("resolve:root:rebase-"))!;
+    assert.ok(resolve);
+    sc.complete(resolve, { report: { state: "resolved", commit: sha("d"), explanation: "kept both", feedback: [] } });
+    const again = sc.settle().find((k) => k === `${ownKey}:resolved-${own[1].slice(0, 12)}`)!;
+    assert.ok(again);
+    sc.complete(again, { output: { mapping: {} } });
+    sc.settle();
+    assert.equal(sc.state().stacks.root.base, `${ID}-base`);
+  });
+
   it("pushes the stack with the request's own DEBUG commits (debugCommits) on top, after tryWith's", () => {
     const sc = stacked(undefined, { tryWith: "164da8583219", debugCommits: [sha("9")] });
     sc.complete("try-with:164da8583219", { output: { branch: `${ID}-try-with`, shas: [sha("7")] } });
