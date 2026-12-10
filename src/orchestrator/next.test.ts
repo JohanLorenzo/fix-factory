@@ -4581,6 +4581,38 @@ describe("a group landed before the stack's bugs are all filed", () => {
   });
 });
 
+describe("a group whose fix dropped one of its submitted patches", () => {
+  it("is landed once the others are: the dropped one, abandoned, never lands", () => {
+    const sc = verified({ bugDraft });
+    const { deps: _d, review: _r, replyDrafts: _rd, id, ...fields } = sc.state().patches["p-test-a"];
+    assert.deepEqual(sc.state().items["i-test-a"].latestPatchIds, ["p-test-a"]);
+    sc.add({ type: "patch", request: ID, ...fields, patch: "p-test-a-2", sha: sha("d"), title: "Bug 33 - An approach dropped since, r=smaug.", revision: 202 });
+    sc.add({ type: "review-status", request: ID, patch: "p-test-a-2", revision: 202, status: "abandoned", reviewers: [], comments: [], author: "me" } as EventInput);
+    sc.add({ type: "patch", request: ID, patch: id, ...fields, revision: 201 });
+    sc.add({ type: "review-status", request: ID, patch: id, revision: 201, status: "published", reviewers: [], comments: [], author: "me" } as EventInput);
+    sc.settle();
+    assert.equal(sc.state().items["i-test-a"].state, "landed");
+  });
+
+  it("doesn't keep its request from being done", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    sc.settle();
+    const fields = (pid: string) => {
+      const { deps: _d, review: _r, replyDrafts: _rd, id: _id, ...f } = sc.state().patches[pid];
+      return f;
+    };
+    sc.add({ type: "patch", request: ID, ...fields("p-test-a"), patch: "p-test-a-2", sha: sha("d"), title: "Bug 33 - An approach dropped since, r=smaug.", revision: 299 });
+    sc.add({ type: "review-status", request: ID, patch: "p-test-a-2", revision: 299, status: "abandoned", reviewers: [], comments: [], author: "me" } as EventInput);
+    for (const pid of sc.state().stacks.root.order) {
+      const revision = sc.state().patches[pid].revision!;
+      sc.add({ type: "review-status", request: ID, patch: pid, revision, status: "published", reviewers: [], comments: [], author: "me" } as EventInput);
+    }
+    sc.settle();
+    assert.equal(sc.state().step, "done");
+  });
+});
+
 describe("a push asked after the stack was verified", () => {
   it("once finished, its groups are no longer on try: back in the stack, or waiting for review once submitted", () => {
     const sc = verified({ bugDraft });

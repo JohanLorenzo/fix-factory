@@ -5448,7 +5448,8 @@ class Planner {
     const accepted = (p: PatchView) => landingState(this.s, p).accepted;
     // At any step: a stack partly submitted (bugs still to file) has groups that landed.
     for (const item of Object.values(this.s.items)) {
-      const own = patches.filter((p) => p.item === item.id);
+      // Not one its fix dropped (abandoned on Phabricator): that one never lands.
+      const own = patches.filter((p) => p.item === item.id && !droppedPatch(this.s, p));
       if (own.length > 0 && own.every(landed) && item.state !== "landed") this.setItem(item.id, "landed");
       // Backed out: it waits again.
       else if (item.state === "landed" && !own.every(landed)) this.setItem(item.id, "waiting for review");
@@ -5461,7 +5462,7 @@ class Planner {
     const fixing = this.newItems.size > 0 || this.asksYou() || Object.values(this.s.items).some((i) => !SETTLED.includes(i.state) && i.state !== "blocked" || ["reviewed", "in stack", "in try"].includes(i.state));
     // Not those of an item closed without landing (handed back to you, left as-is): nothing of the request's to wait for.
     const closed = (p: PatchView) => p.item !== undefined && TERMINAL.includes(this.s.items[p.item]?.state) && this.s.items[p.item].state !== "landed";
-    const live = patches.filter((p) => !closed(p));
+    const live = patches.filter((p) => !closed(p) && !droppedPatch(this.s, p));
     if (live.length > 0 && live.every(landed) && !fixing) {
       this.setStep("done");
       return;
@@ -5717,7 +5718,7 @@ class Planner {
       const { name, path } = this.out<{ name: string; path: string }>(j);
       const item = j.purpose.item === undefined ? undefined : this.s.items[j.purpose.item];
       const landed = (i: ItemView) => {
-        const at = Object.values(this.s.patches).filter((p) => p.item === i.id && p.revision !== undefined).map((p) => this.s.landedAt[p.id]);
+        const at = Object.values(this.s.patches).filter((p) => p.item === i.id && p.revision !== undefined && !droppedPatch(this.s, p)).map((p) => this.s.landedAt[p.id]);
         return i.state === "landed" && at.length > 0 && at.every((t) => t !== undefined && this.ctx.now - Date.parse(t) > 4 * HOUR);
       };
       const closed = item !== undefined && (item.state === "left as-is" || item.state === "handed back" || landed(item));
