@@ -5212,13 +5212,20 @@ class Planner {
       }
       // A dropped patch leaves the stack first (droppedPatches).
       if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) continue;
-      const all = [...st.order.map((pid) => this.s.patches[pid]), ...fresh];
+      // On top, but under a stacked patch of its own fix that comes after it among its author's commits (a commit split
+      // in two: its first half, new, is what the second, already stacked, builds on).
+      const all = st.order.map((pid) => this.s.patches[pid]);
+      for (const f of fresh) {
+        const at = f.item ? all.findIndex((x) => x.item === f.item && patchIndex(this.s, f.item!, undefined, x.id) > patchIndex(this.s, f.item!, undefined, f.id)) : -1;
+        all.splice(at < 0 ? all.length : at, 0, f);
+      }
       // By their authors' runs, not their shas, which the rewrite changes.
       const h = shortHash([...fresh, ...amended].map((p) => `${p.id}:${p.item ? this.latestAuthor(p.item)?.job : ""}`)).slice(0, 10);
       // An earlier attempt's conflict: this one, with the new patches since, stands for it.
       const conflicted = (n: NeedsUser) => n.stack === st.id && n.key.startsWith("failed:") && n.action === "Conflict while adding new patches on top of the stack";
-      // v3: with its landed patches (--landed), left out where central has them.
-      const key = `append:${st.id}:${h}:v3`;
+      // v3: with its landed patches (--landed), left out where central has them. v4: a new patch under a later one of its
+      // fix.
+      const key = `append:${st.id}:${h}:v4`;
       for (const n of this.s.needsUser) if (conflicted(n) && !this.view.jobs.find((j) => j.job === n.job)?.purpose.key.includes(h)) this.clear(n.key);
       // As in a review answer's rebuild: a conflict goes to resolve-conflict, then the rebuild is made again.
       const rewrite = (k: string) => {
