@@ -5656,6 +5656,43 @@ describe("9. a try push of a submitted stack", () => {
     assert.equal(sc.view().jobs.filter((j) => j.purpose.key.startsWith("append:root:")).length, 2, "once");
   });
 
+  it("new patches wait to be put in a submitted stack while one of its items has a new commit, still in review, under one in the stack", () => {
+    const sc = inReview();
+    sc.complete("poll:0", { output: polled("needs-review", [], "pending") });
+    sc.settle();
+    sc.add({ type: "item-created", request: ID, item: "i-test-c", folder: "a", group: { message: "crash", tests: ["a/test_c.js"], configs: [] } });
+    investigating(sc, "i-test-c");
+    reviewed(sc, "i-test-c", sha("3"), "a/test_c.js", { title: "Bug 33 - Fix test_c, r=smaug.", bug: 33 });
+    sc.complete(sc.view().jobs.find((j) => j.purpose.key.startsWith("append:root:"))!.purpose.key, { output: { mapping: { [sha("3")]: sha("9") } } });
+    sc.settle();
+    // Your comment on it, answered with a new commit under its amended one: built on it, the amended one is in review.
+    command(sc, { cmd: "comment-fix", patch: "p-test-c", text: "split it" });
+    const answer = sc.view().jobs.find((j) => j.purpose.key.startsWith("author:i-test-c:comment:"))!.purpose.key;
+    const job = sc.complete(answer, { report: fixed([sha("n"), sha("a")]) });
+    sc.settle();
+    sc.complete(`import:${job}`, { output: [...imported(sha("n"), "Bug 33 - Prepare test_c, r=smaug.", ["a/head.js"], 33), ...imported(sha("a"), "Bug 33 - Fix test_c, r=smaug.", ["a/test_c.js"], 33)] });
+    const done = (k: string, reviews: boolean) => {
+      if (k.startsWith("msg:")) sc.complete(k, { output: "m" });
+      else if (k.startsWith("lint:")) sc.complete(k, { output: lintOk });
+      else if (reviews && k.startsWith("review:")) sc.complete(k, { report: ok });
+    };
+    for (let i = 0; i < 4; i++) for (const k of sc.settle()) done(k, false);
+    assert.ok(sc.view().jobs.some((j) => j.purpose.key.startsWith("review:p-test-c") && !j.end), "in review");
+    const appends = () => sc.view().jobs.filter((j) => j.purpose.key.startsWith("append:root:")).length;
+    const before = appends();
+    // Another item's new patch: not put in the stack with test_c's amended commit and without the one under it.
+    sc.add({ type: "item-created", request: ID, item: "i-test-d", folder: "a", group: { message: "hang", tests: ["a/test_d.js"], configs: [] } });
+    investigating(sc, "i-test-d");
+    reviewed(sc, "i-test-d", sha("4"), "a/test_d.js", { title: "Bug 44 - Fix test_d, r=smaug.", bug: 44 });
+    assert.equal(appends(), before);
+    // test_c's review done: both go in, its new commit under its amended one.
+    for (let i = 0; i < 4; i++) for (const k of [...sc.settle(), ...sc.view().jobs.filter((j) => !j.end && j.purpose.key.startsWith("review:")).map((j) => j.purpose.key)]) done(k, true);
+    const again = sc.view().jobs.findLast((j) => j.purpose.key.startsWith("append:root:"))!;
+    assert.equal(appends(), before + 1);
+    const order = sc.plan(again.purpose.key).cli!.args.at(sc.plan(again.purpose.key).cli!.args.indexOf("--order") + 1)!.split(",");
+    assert.ok(order.indexOf(sha("n")) >= 0 && order.indexOf(sha("n")) < order.indexOf(sha("a")) && order.includes(sha("4")), String(order));
+  });
+
   it("new patches on top of a submitted stack: a conflict goes to resolve-conflict, and one flag asks to submit them all", () => {
     const sc = inReview();
     sc.complete("poll:0", { output: polled("needs-review", [], "pending") });

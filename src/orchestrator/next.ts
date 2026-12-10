@@ -2774,7 +2774,7 @@ class Planner {
   private rebaseStacks(): void {
     const base = this.config.baseRef;
     for (const st of this.liveStacks()) {
-      if ((st.base ?? this.ctx.config.baseRef) === base) continue;
+      if ((st.base ?? this.ctx.config.baseRef) === base || this.heldBack(st)) continue;
       // Each patch's commit as its author last reported it.
       const source = (pid: PatchId): string => {
         const p = this.s.patches[pid];
@@ -3248,7 +3248,7 @@ class Planner {
       if (at(this.s.step) <= at("verify on try") && !info?.ready) continue;
       // A dropped patch leaves the stack first (droppedPatches): rebuilt with it, the commit its author folded it into
       // would lose what it already has.
-      if (stack.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) continue;
+      if (stack.order.some((pid) => droppedPatch(this.s, this.s.patches[pid])) || this.heldBack(stack)) continue;
       const edits: Record<PatchId, number> = {};
       for (const pid of stack.order) {
         const p = this.s.patches[pid];
@@ -5014,6 +5014,11 @@ class Planner {
     const st = Object.values(this.s.stacks).find((x) => x.order.includes(p.id));
     if (!st) return;
     if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) return;
+    // Its conflict came from rebuilding without them: it asks nothing, and runs again once they're in the stack.
+    if (this.heldBack(st)) {
+      for (const n of this.s.needsUser) if (this.view.jobs.some((j) => j.job === n.job && j.purpose.key.startsWith(`resolve:${st.id}:review-${author.job.job}:`))) this.clear(n.key);
+      return;
+    }
     // A commit the answer added (one split in two) goes in first (newPatches), where the stack's patches it comes before
     // build on it: rebuilt without it, they wouldn't apply.
     if (this.ownPatches(item).some((x) => !st.order.includes(x.id))) return;
@@ -5025,7 +5030,11 @@ class Planner {
     const oldSha = sentBefore ?? p.sentSha ?? (previous ? this.jobCommits(previous)[index] : undefined);
     // Rebuilt on today's central (patches that landed drop out), with each submitted patch's Differential Revision
     // line. v2: a conflict is left for resolve-conflict, as in the stack's assembly.
-    const key = `rewrite-review:${st.id}:${author.job.job}:v2`;
+    const first = `rewrite-review:${st.id}:${author.job.job}:v2`;
+    // Run again on a stack that changed since (what it lacked added since): the same rewrite would stop where it did.
+    const ran = this.view.byKey.get(first)?.at(-1);
+    const changed = ran !== undefined && Object.values(ran.purpose.patches ?? {}).join() !== st.order.join();
+    const key = changed ? `${first}:order-${shortHash(st.order).slice(0, 10)}` : first;
     const rewrite = (k: string) => {
       const e = this.rewriteEdits(k.replace(/[:]/g, "-"), st.order.map((pid) => this.s.patches[pid]));
       return this.want(k, () =>
@@ -5108,7 +5117,7 @@ class Planner {
     for (const st of this.liveStacks()) {
       if (!reviewing && !st.order.some((pid) => this.s.patches[pid]?.revision !== undefined)) continue;
       const left = st.order.filter(gone);
-      if (!left.length) continue;
+      if (!left.length || this.heldBack(st)) continue;
       const order = st.order.filter((pid) => !gone(pid));
       const h = shortHash(left).slice(0, 10);
       const e = this.rewriteEdits(`left-${st.id}-${h}`, order.map((pid) => this.s.patches[pid]));
@@ -5181,6 +5190,16 @@ class Planner {
     return (author?.commits ?? []).map((_, n) => this.s.patches[patchAt(this.s, i.id, author!.job.job, n)]).filter((p) => p !== undefined);
   }
 
+  // An item of the stack with new commits not in it yet (in review, or waiting to be added) under ones that are: those
+  // are now built on them, so a rebuild with them but without these fails to apply them. Every rebuild waits, but the
+  // one adding them (adding).
+  private heldBack(st: StackView, adding: PatchView[] = []): boolean {
+    return Object.values(this.s.items).some((i) => {
+      const ps = this.ownPatches(i);
+      return ps.some((p, k) => !st.order.includes(p.id) && !adding.some((a) => a.id === p.id) && ps.slice(k + 1).some((q) => st.order.includes(q.id)));
+    });
+  }
+
   // Once submitted, the patches a stack is still to take on top (newPatches): new ones, and those its authors changed
   // since. Until it has, a try push of it would lack them.
   private toAppend(st: StackView): { fresh: PatchView[]; amended: PatchView[] } {
@@ -5229,6 +5248,10 @@ class Planner {
       }
       // A dropped patch leaves the stack first (droppedPatches).
       if (st.order.some((pid) => droppedPatch(this.s, this.s.patches[pid]))) continue;
+      if (this.heldBack(st, fresh)) {
+        for (const n of this.s.needsUser) if (n.stack === st.id && n.key.startsWith("failed:") && n.action === "Conflict while adding new patches on top of the stack") this.clear(n.key);
+        continue;
+      }
       // Next to its fix's other patches, as its author's commits have them (a commit split in two or three: the other
       // patches of the stack were built on the whole): right after the one before it, else right before the one after
       // it; on top for a fix with none in the stack.
@@ -5355,7 +5378,7 @@ class Planner {
         .map((id) => this.s.patches[id])
         .filter((p) => p?.item !== undefined && !stacked.has(p.id) && !landingState(this.s, p).landed && this.stackFolder(this.s.items[p.item]) === st.folder)
         .sort((a, b) => depth(a) - depth(b));
-      if (!back.length) continue;
+      if (!back.length || this.heldBack(st, back)) continue;
       const all = [...back, ...st.order.map((pid) => this.s.patches[pid])];
       const h = shortHash(all.map((p) => p.id)).slice(0, 10);
       const e = this.rewriteEdits(`backout-${st.id}-${h}`, all);
@@ -5514,7 +5537,7 @@ class Planner {
       if (target.join() === st.order.join() && !this.view.byKey.has(rwKey)) {
         for (const n of this.s.needsUser) if (n.key.startsWith("failed:") && this.view.jobs.some((j) => j.job === n.job && j.purpose.stack === st.id && j.purpose.reason === "landing order")) this.clear(n.key);
       }
-      if (target.join() !== st.order.join() || rebased || this.view.byKey.has(rwKey)) {
+      if ((target.join() !== st.order.join() || rebased || this.view.byKey.has(rwKey)) && !this.heldBack(st)) {
         // Landed patches get no edit.
         const e = this.rewriteEdits(`land-${st.id}-${h}`, target.map((pid) => this.s.patches[pid]));
         const rewrite = (key: string) =>
