@@ -234,8 +234,16 @@ export function isLandable(r: RequestState, p: PatchView, seen = new Set<string>
     .filter((d) => d.kind === "hard")
     .every((d) => {
       const needed = r.patches[d.needs];
-      return needed !== undefined && (isLanded(r, needed) || isLandable(r, needed, seen));
+      return needed === undefined ? landedOutside(r, d.needs) : isLanded(r, needed) || isLandable(r, needed, seen);
     });
+}
+
+// A dep on a commit outside the request that has landed: one the request's base has (its baseCommits, found on
+// autoland, the planner's autolandBase).
+export function landedOutside(r: RequestState, needs: string): boolean {
+  const base = Array.isArray(r.config.baseCommits) ? r.config.baseCommits.filter((c): c is string => typeof c === "string") : [];
+  // A sha has a letter: a bug number (7 digits) isn't one.
+  return (needs.match(/\b(?=[0-9]*[a-f])[0-9a-f]{7,40}\b/g) ?? []).some((sha) => base.some((c) => c.startsWith(sha)));
 }
 
 export function stackPatches(r: RequestState, s: StackView): PatchView[] {

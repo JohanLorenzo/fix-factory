@@ -35,6 +35,7 @@ import {
   isDraft,
   isDropped,
   isLandable,
+  landedOutside,
   landoReady,
   landoUrl,
   jobLabel,
@@ -1330,7 +1331,7 @@ function revisions(r: RequestState, patch: string): Html | null {
 function depLine(r: RequestState, d: PatchView["deps"][number]): Html {
   const needed = r.patches[d.needs];
   const label = needed ? `“${patchTitle(needed)}”${needed.revision ? ` (D${needed.revision})` : ""}` : d.needs;
-  const met = needed !== undefined && isLanded(r, needed);
+  const met = needed === undefined ? landedOutside(r, d.needs) : isLanded(r, needed);
   return html`<div class="dep${met ? " met" : ""}">${d.kind === "hard" ? "⛔ hard" : "🔗 soft"}: needs ${label} (${d.reason})</div>`;
 }
 

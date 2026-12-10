@@ -1335,6 +1335,15 @@ describe("one fixture per step of docs/MVP.md", () => {
     assert.equal(isLandable(r, p), true);
   });
 
+  it("10. landing: a patch whose hard dep is a commit outside the request is landable once its base has that commit", () => {
+    const r = structuredClone(get("r-20261001-mouse-button"));
+    const p = Object.values(r.patches).find((x) => isLandable(r, x))!;
+    p.deps = [{ patch: p.id, needs: "Bug 2100535 / D348239 (autoland 10d171625f03)", kind: "hard", reason: "adds the prompt it changes", source: "agent" }];
+    assert.equal(isLandable(r, p), false);
+    r.config = { ...r.config, baseCommits: ["10d171625f031cfbddcfbee3aa17aa580dfef79f"] };
+    assert.equal(isLandable(r, p), true);
+  });
+
   it("10. landing: the reorg command starts above the landed patches still in the branch, which it leaves where they are", () => {
     const r = structuredClone(get("r-20261001-mouse-button"));
     const st = Object.values(r.stacks)[0];
