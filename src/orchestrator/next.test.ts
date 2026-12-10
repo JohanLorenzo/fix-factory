@@ -5666,7 +5666,7 @@ describe("9. a try push of a submitted stack", () => {
     investigating(sc, "i-test-c");
     reviewed(sc, "i-test-c", sha("3"), "a/test_c.js", { title: "Bug 33 - Fix test_c, r=smaug.", bug: 33 });
     const first = sc.view().jobs.find((j) => j.purpose.key.startsWith("append:root:"))!.purpose.key;
-    assert.match(first, /:v4$/);
+    assert.match(first, /:v5$/);
     assert.ok(sc.plan(first).cli!.args.includes("--leave-conflict"));
     sc.complete(first, { output: { mapping: { [sha("3")]: sha("9") } } });
     sc.settle();
