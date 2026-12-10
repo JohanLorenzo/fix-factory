@@ -36,29 +36,46 @@ export function itemDir(stateDir: string, request: string, item: string): string
   return join(stateDir, "requests", request, "items", item);
 }
 
+// At most this many entries of an artifacts/ are looked at per copy: an agent's copies of a source tree there
+// (864,000 files once) made each copy, run in the orchestrator's loop after every agent job, take minutes.
+export const COPY_MAX_ENTRIES = 20000;
+
 // root's artifacts/ into to/artifacts/, with their times, without files over maxBytes (listed in skipped.txt) or symlinks.
+// A file already there with the same size and time is left as it is. A folder's files go before its subfolders, so
+// the notes at the top are copied even when the entries past COPY_MAX_ENTRIES are not (skipped.txt says so).
 export function copyArtifacts(root: string, to: string, maxBytes: number): { files: number; skipped: string[] } {
   const from = join(root, "artifacts");
   const out = { files: 0, skipped: [] as string[] };
   if (!existsSync(from)) return out;
+  let entries = 0;
   const walk = (rel: string) => {
-    for (const e of readdirSync(join(from, rel), { withFileTypes: true })) {
+    const all = readdirSync(join(from, rel), { withFileTypes: true });
+    for (const e of [...all.filter((x) => !x.isDirectory()), ...all.filter((x) => x.isDirectory())]) {
       const r = join(rel, e.name);
-      if (e.isDirectory()) walk(r);
-      else if (e.isFile()) {
+      if (++entries > COPY_MAX_ENTRIES) {
+        out.skipped.push(`${r} and what follows it: over ${COPY_MAX_ENTRIES} entries`);
+        return false;
+      }
+      if (e.isDirectory()) {
+        if (!walk(r)) return false;
+      } else if (e.isFile()) {
         const st = statSync(join(from, r));
+        const dest = join(to, "artifacts", r);
         if (st.size > maxBytes) out.skipped.push(r);
         else {
-          mkdirSync(dirname(join(to, "artifacts", r)), { recursive: true });
+          const there = statSync(dest, { throwIfNoEntry: false });
+          if (there && there.size === st.size && Math.abs(there.mtimeMs - st.mtimeMs) < 1) continue; // Its time was copied to about the ms.
+          mkdirSync(dirname(dest), { recursive: true });
           // Kept by an earlier removal (the worktree restored since), maybe read-only (git's packs): replaced.
-          rmSync(join(to, "artifacts", r), { force: true });
-          copyFileSync(join(from, r), join(to, "artifacts", r));
+          rmSync(dest, { force: true });
+          copyFileSync(join(from, r), dest);
           // Its time too: which logs ran against which version of a patch is read from them.
-          utimesSync(join(to, "artifacts", r), st.atime, st.mtime);
+          utimesSync(dest, st.atime, st.mtime);
           out.files++;
         }
       }
     }
+    return true;
   };
   walk("");
   if (out.skipped.length) {
