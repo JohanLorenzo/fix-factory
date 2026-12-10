@@ -2967,6 +2967,8 @@ class Planner {
         return;
       }
       if (r.state !== "resolved" || !r.commit) {
+        // Not left in progress: the stack's other jobs run in its worktree.
+        if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: wt, purpose: { stack: id } }))) return;
         this.raise(`failed:${res.job}`, { action: "Approach conflict while assembling the stack", detail: r.explanation.slice(0, 1500), job: res.job, stack: id });
         return;
       }
@@ -3067,7 +3069,9 @@ class Planner {
           return;
         }
         if (r.state !== "resolved" || !r.commit) {
-          this.raise(`failed:${res.job}`, { action: "Conflict while reordering the stack", detail: r.explanation.slice(0, 500), job: res.job, stack: id });
+          // Not left in progress: the stack's other jobs run in its worktree.
+          if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: wt, purpose: { stack: id } }))) return;
+          this.raise(`failed:${res.job}`, { action: "Conflict while reordering the stack", detail: r.explanation.slice(0, 1500), job: res.job, stack: id });
           return;
         }
         const remaining = o.remaining ?? [];
@@ -5027,21 +5031,29 @@ class Planner {
       if (!rw) return;
       conflict = this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict;
     }
-    if (conflict) {
-      const res = this.wantAgent(`resolve:${st.id}:review-${author.job.job}:${conflict.sha}`, "resolve", "resolve-conflict", { sha: conflict.sha, base: st.branch, files: conflict.files.join(", ") }, {
+    // Each conflict resolved, the rewrite runs again (for the Differential Revision line the resolution's commit lacks),
+    // until one goes through: a later commit may conflict too, left in progress for its own resolution.
+    for (let round = 0; conflict; round++) {
+      const at = conflict;
+      const res = this.wantAgent(`resolve:${st.id}:review-${author.job.job}:${at.sha}`, "resolve", "resolve-conflict", { sha: at.sha, base: st.branch, files: at.files.join(", ") }, {
         cwd: st.worktree,
         priority: REVIEW_PRIORITY,
-        purpose: { stack: st.id, sha: conflict.sha, patches: Object.fromEntries(st.order.filter((pid) => this.s.patches[pid].sha.startsWith(conflict.sha.slice(0, 12))).map((pid) => [conflict.sha.slice(0, 12), pid])) },
+        purpose: { stack: st.id, sha: at.sha, patches: Object.fromEntries(st.order.filter((pid) => this.s.patches[pid].sha.startsWith(at.sha.slice(0, 12))).map((pid) => [at.sha.slice(0, 12), pid])) },
       });
       if (!res) return;
       const r = this.rep<ResolveConflictReport>(res);
       if (r.state !== "resolved" || !r.commit) {
-        const on = conflicted ? this.s.patches[conflicted] : undefined;
+        const pid = rw.purpose.patches?.[at.sha.slice(0, 12)];
+        const on = pid ? this.s.patches[pid] : undefined;
+        // Not left in progress: the stack's other jobs run in its worktree.
+        if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: st.worktree, purpose: { stack: st.id } }))) return;
         this.raise(`failed:${res.job}`, { action: `Rebuilding the stack on today's central, ${on && on.id !== p.id ? `${on.revision !== undefined ? `D${on.revision}` : on.title} ` : "its commit "}doesn't apply`, detail: r.explanation.slice(0, 1500), job: res.job, item: item.id });
         return;
       }
-      // Once more, for the Differential Revision line the resolution's commit lacks.
-      if (!rewrite(`${key}:resolved`)) return;
+      const next = rewrite(round === 0 ? `${key}:resolved` : `${key}:resolved-${at.sha.slice(0, 12)}`);
+      if (!next) return;
+      rw = next;
+      conflict = this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict;
     }
     if (p.worktree !== st.worktree) return;
     if (oldSha) {
@@ -5221,39 +5233,47 @@ class Planner {
       };
       let rw = rewrite(key);
       if (!rw) continue;
-      const conflict = this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict;
-      if (conflict) {
-        const res = this.wantAgent(`resolve:${st.id}:append-${h}:${conflict.sha}`, "resolve", "resolve-conflict", { sha: conflict.sha, base: st.branch, files: conflict.files.join(", ") }, {
+      // Each conflict resolved, the rewrite runs again (for the Differential Revision lines and the patches after it),
+      // until one goes through.
+      let stopped = false;
+      for (let round = 0, conflict = this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict; conflict; round++) {
+        const at = conflict;
+        const res = this.wantAgent(`resolve:${st.id}:append-${h}:${at.sha}`, "resolve", "resolve-conflict", { sha: at.sha, base: st.branch, files: at.files.join(", ") }, {
           cwd: st.worktree,
-          purpose: { stack: st.id, sha: conflict.sha, patches: Object.fromEntries(Object.entries(rw.purpose.patches ?? {}).filter(([sha]) => conflict.sha.startsWith(sha))) },
+          purpose: { stack: st.id, sha: at.sha, patches: Object.fromEntries(Object.entries(rw.purpose.patches ?? {}).filter(([sha]) => at.sha.startsWith(sha))) },
         });
-        if (!res) continue;
+        if (!res) {
+          stopped = true;
+          break;
+        }
         const r = this.rep<ResolveConflictReport>(res);
         if (r.state !== "resolved" || !r.commit) {
-          if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: st.worktree, purpose: { stack: st.id } }))) continue;
+          stopped = true;
+          if (!this.want(`abort:${res.job}`, () => this.cli("abort", "sh", ["-c", ABORT_CHERRY_PICK], { cwd: st.worktree, purpose: { stack: st.id } }))) break;
           // What it fixes the stack does already: its author keeps only what isn't covered, or drops it, as in an assembly.
-          const item = [...fresh, ...amended].find((p) => conflict.sha.startsWith(p.sha.slice(0, 12)) || p.sha.startsWith(conflict.sha.slice(0, 12)))?.item;
+          const item = [...fresh, ...amended].find((p) => at.sha.startsWith(p.sha.slice(0, 12)) || p.sha.startsWith(at.sha.slice(0, 12)))?.item;
           if (r.state === "already fixed" && item) {
             this.clear(`failed:${res.job}`);
             this.resumeAuthor(
               item,
               `author:${item}${this.itemEpoch(item)}:covered:${res.job}`,
               "covered",
-              `Adding your commit ${conflict.sha.slice(0, 12)} on top of the stack, it conflicted with a change that already does what it does: ${r.explanation}\n\nThat commit is in this repository (\`git show\` it). Rebase your commits on top of it and keep only what it doesn't already do (each part you keep has to be needed on its own). If nothing is left, drop your commits and report "left as-is", with that commit's sha in \`coveredBy\`. Then end with the JSON report again.`,
+              `Adding your commit ${at.sha.slice(0, 12)} on top of the stack, it conflicted with a change that already does what it does: ${r.explanation}\n\nThat commit is in this repository (\`git show\` it). Rebase your commits on top of it and keep only what it doesn't already do (each part you keep has to be needed on its own). If nothing is left, drop your commits and report "left as-is", with that commit's sha in \`coveredBy\`. Then end with the JSON report again.`,
             );
-            continue;
+            break;
           }
           this.raise(`failed:${res.job}`, { action: "Conflict while adding new patches on top of the stack", detail: r.explanation.slice(0, 1500), job: res.job, stack: st.id });
-          continue;
+          break;
         }
-        // Once more, for the Differential Revision lines and the patches after it.
-        rw = rewrite(`${key}:resolved`);
-        if (!rw) continue;
-        if (this.out<{ conflict?: unknown }>(rw).conflict) {
-          this.raise(`failed:${rw.job}`, { action: "Conflict while adding new patches on top of the stack", detail: "stack.ts rewrite stopped on another conflict", job: rw.job, stack: st.id });
-          continue;
+        const next = rewrite(round === 0 ? `${key}:resolved` : `${key}:resolved-${at.sha.slice(0, 12)}`);
+        if (!next) {
+          stopped = true;
+          break;
         }
+        rw = next;
+        conflict = this.out<{ conflict?: { sha: string; files: string[] } }>(rw).conflict;
       }
+      if (stopped) continue;
       const { id, ...rest } = st;
       this.event(this.ev("stack", { stack: id, ...rest, order: all.map((p) => p.id) }));
       for (const i of new Set([...fresh, ...amended].map((p) => p.item!))) this.setItem(i, "in stack");

@@ -2188,6 +2188,8 @@ describe("4b. try repro", () => {
     sc.complete(first, { output: { branch: `${ID}-root`, commits: [{ sha: sha("2"), newSha: sha("b") }], skipped: [], empty: [], conflict: { sha: sha("1"), files: ["a/x.sh"] }, conflictLeft: true, remaining: [] } });
     const resolve = sc.settle().find((k) => k.startsWith("resolve:"))!;
     const job = sc.complete(resolve, { report: { state: "semantic", explanation: "built on 10d171625f03, not in the base", feedback: [] } });
+    // Not left in progress in the stack's worktree.
+    sc.complete(sc.settle().find((k) => k === `abort:${job}`)!, { output: "" });
     sc.settle();
     assert.ok(sc.open().includes(`failed:${job}`));
     sc.add({ type: "dep", request: ID, dep: { patch: "p-test-a", needs: "Bug 2100535 (10d171625f03 on autoland)", kind: "hard", reason: "adds the prompt it changes", source: "agent" } });
@@ -2198,7 +2200,7 @@ describe("4b. try repro", () => {
     assert.deepEqual(sc.state().config.baseCommits, [sha("9")]);
     assert.ok(sc.state().notes.some((n) => n.text.includes("on autoland only: its base is now central with it")));
     sc.complete(base, { output: { branch: `${ID}-base`, onto: sha("8"), shas: [sha("7")], head: sha("7") } });
-    // The cherry-pick the earlier assembly left goes first.
+    // The earlier assembly's conflict is aborted before the next one (again: nothing is left to abort).
     sc.complete(sc.settle().find((k) => k.startsWith("abort:"))!, { output: "" });
     const again = sc.settle().find((k) => k.startsWith("assemble:"));
     assert.ok(again && again !== first, String(again));
@@ -6529,6 +6531,12 @@ it("an addressed commit that conflicts on today's central goes to resolve-confli
     const [again] = sc.settle();
     assert.equal(again, `rewrite-review:root:${job}:v2:resolved`);
     assert.deepEqual(Object.keys(JSON.parse(sc.plan(again).files![0].content)), [sha("e"), sha("c")]);
+    // Another commit conflicts in that run: resolved too, not left in progress for the next rewrite to trip on.
+    sc.complete(again, { output: { mapping: {}, conflict: { sha: sha("e"), files: ["a/x.js"] }, conflictLeft: true } });
+    const second = sc.settle().find((k) => k.startsWith("resolve:"));
+    assert.equal(second, `resolve:root:review-${job}:${sha("e")}`);
+    sc.complete(second!, { report: { state: "resolved", commit: sha("d"), explanation: "kept both", feedback: [] } });
+    assert.ok(sc.settle().includes(`rewrite-review:root:${job}:v2:resolved-${sha("e").slice(0, 12)}`));
   });
 
   it("comments that need nothing (thanks, an apology) don't wake the author, nor keep the patch from landing", () => {
