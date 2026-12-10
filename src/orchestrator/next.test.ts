@@ -1493,6 +1493,21 @@ describe("4. investigate and fix", () => {
     assert.deepEqual(sc.state().patches["p-test-a"].deps.map((d) => d.needs), ["D123"]);
   });
 
+  it("asks an author whose commit lands after a patch of its own to list that patch in its commits", () => {
+    const sc = workList([group("ka", "a/test_a.js", "boom")]);
+    investigating(sc, "i-test-a");
+    sc.complete("author:i-test-a:initial", { report: fixed([sha("1")]) });
+    const job = sc.view().byKey.get("author:i-test-a:initial")![0].job;
+    sc.settle();
+    sc.complete(`import:${job}`, { output: imported(sha("1"), "Bug XXXXXXX - Fix test_a, r=smaug.", ["a/test_a.js"]) });
+    const plan = resumeAuthorPlan(sc.state(), sc.view(), "i-test-a", "continue", { message: "m" }, "investigating");
+    assert.ok(plan && plan !== "busy");
+    plan.purpose.key = "author:i-test-a:continue:c-1";
+    sc.startJob(plan);
+    const report = fixed([sha("2")], { landsAfter: [{ what: `${sha("1").slice(0, 12)} Fix test_a`, reason: "builds on it" }] });
+    assert.throws(() => sc.complete("author:i-test-a:continue:c-1", { report }), (e: Error) => e instanceof InvalidReport && /^111111111111 is a patch of your own fix/.test(e.message));
+  });
+
   it("an author that disagrees with your message waits for you, its answer on its job's line", () => {
     const sc = workList([group("ka", "a/test_a.js", "boom")]);
     investigating(sc, "i-test-a");

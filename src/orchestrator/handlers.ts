@@ -481,6 +481,17 @@ function authorReport(input: HandlerInput, ev: <T extends EventInput["type"]>(ty
           );
         }
       }
+      // Its commits built on a patch of its own that it left out of them: that patch would leave the stack, and them
+      // with nothing under them.
+      const ownUnder = Object.values(input.state.patches).filter(
+        (p) => p.item === item && !droppedPatch(input.state, p) && !r.commits.some((c) => p.sha.startsWith(c) || c.startsWith(p.sha.slice(0, 12))) && r.landsAfter?.some((l) => l.what.split(/\s/)[0].length >= 7 && p.sha.startsWith(l.what.split(/\s/)[0])),
+      );
+      if (r.state === "fix verified locally" && ownUnder.length) {
+        const shas = ownUnder.map((p) => p.sha.slice(0, 12)).join(", ");
+        throw new InvalidReport(
+          `${shas} ${ownUnder.length === 1 ? "is a patch" : "are patches"} of your own fix, not another one's: leaving ${ownUnder.length === 1 ? "it" : "them"} out of \`commits\` drops ${ownUnder.length === 1 ? "it" : "them"} from the stack. List in \`commits\` every commit of your fix, oldest first, ${shas} included if you keep ${ownUnder.length === 1 ? "it" : "them"}, and take ${ownUnder.length === 1 ? "it" : "them"} out of \`landsAfter\`. Then end with the JSON report again.`,
+        );
+      }
       // Its latest report's follow-up bugs are the ones it suggests: an earlier run's (say, before its fix changed) go.
       for (const n of input.state.needsUser) {
         const from = n.key.startsWith("follow-up-bug:") && n.item === item ? input.state.jobs[n.key.split(":")[1]] : undefined;
