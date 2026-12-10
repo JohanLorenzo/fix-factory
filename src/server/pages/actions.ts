@@ -456,14 +456,22 @@ function mozPhabControl(id: string, label: string, command: string, run: object,
   return html`<span class="mozphab"><textarea hidden id="${id}">${command}</textarea><button type="button" class="btn small primary" data-mozphab="${JSON.stringify(run)}"${off ?? html` title="Runs it here: you see its output and answer its question"`}>${label}</button><button type="button" class="btn small primary icon" data-copy="${id}" data-copy-mozphab="${JSON.stringify(run)}"${off ?? html` title="Copy the command, to run it yourself"`} aria-label="Copy the command">⧉</button></span>`;
 }
 
+// moz-phab switches to the stack's branch in its worktree: not while the factory rebuilds that branch there (a
+// cherry-pick in progress, its conflict being resolved): the commits it would submit are about to change.
+function rebuilding(r: RequestState, stack: StackView): string | undefined {
+  const job = Object.values(r.jobs).find((j) => j.endedAt === undefined && j.cwd === stack.worktree && (/^stack\.ts (rewrite|assemble)$/.test(j.name) || j.name === "resolve-conflict"));
+  if (!job) return undefined;
+  return job.name === "resolve-conflict" ? "Wait: the factory is rebuilding the stack, and resolving a conflict in it" : "Wait: the factory is rebuilding the stack";
+}
+
 function reorgButton(r: RequestState, stack: StackView, key: string, ctx: RenderContext): Html {
-  return mozPhabControl(`mozphab-reorg-${r.id}-${stack.id}`, "moz-phab reorg", mozPhabReorgCommand(r, stack, ctx.mozPhab), { request: r.id, key });
+  return mozPhabControl(`mozphab-reorg-${r.id}-${stack.id}`, "moz-phab reorg", mozPhabReorgCommand(r, stack, ctx.mozPhab), { request: r.id, key }, rebuilding(r, stack));
 }
 
 function mozPhabButton(r: RequestState, stack: StackView, disabled: string | undefined, ctx: RenderContext, single?: string, upTo?: string): Html {
   const request = r.id;
   const id = `mozphab-${request}-${stack.id}${single ? `-${single.slice(0, 12)}` : ""}${upTo ? `-to-${upTo.slice(0, 12)}` : ""}`;
-  return mozPhabControl(id, single ? "moz-phab --single" : upTo ? "moz-phab submit up to here" : "moz-phab submit", mozPhabCommand(r, stack, ctx.mozPhab, single, upTo), { request, stack: stack.id, ...(single ? { single } : {}), ...(upTo ? { upTo } : {}) }, disabled);
+  return mozPhabControl(id, single ? "moz-phab --single" : upTo ? "moz-phab submit up to here" : "moz-phab submit", mozPhabCommand(r, stack, ctx.mozPhab, single, upTo), { request, stack: stack.id, ...(single ? { single } : {}), ...(upTo ? { upTo } : {}) }, rebuilding(r, stack) ?? disabled);
 }
 
 // In an approved patch's ⋯ menu, below the stack's top: moz-phab submit of the stack up to it, to send what's ready

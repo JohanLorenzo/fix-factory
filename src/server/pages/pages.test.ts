@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { FixtureStateSource } from "../state-source.ts";
 import { escapeHtml } from "../html.ts";
-import type { RequestState, StackView } from "../../types.ts";
+import type { JobView, RequestState, StackView } from "../../types.ts";
 import { groupLabel, isLandable, jobLabel, linkify, linkRequestText, pushStatus, stackOfPatch, requestName, type RenderContext } from "./common.ts";
 import { renderOverview, renderRecentPushes, renderStrip } from "./overview.ts";
 import { IDLE, itemBucket, itemSentence, needsYouDetail, progressLine, requestProgress, runningSentence } from "./progress.ts";
@@ -868,6 +868,18 @@ describe("one fixture per step of docs/MVP.md", () => {
     const h = renderRequest(r, ctx, true).value;
     assert.match(rowOf(h, "patch-p-focus"), /needs your review/);
     assert.match(h, /<div class="action" data-key="approve:focus:1234"><span class="flag">Review and approve each patch in stack-viewer<\/span><a class="btn small primary" href="\/requests\/r-20261007-focus\/stacks\/focus\/review"/);
+  });
+
+  it("offers no moz-phab run while the factory rebuilds the stack's branch in its worktree", () => {
+    const r = approvedAll(get("r-20261007-focus"));
+    const stack = Object.values(r.stacks).find((s) => s.order.includes("p-focus"))!;
+    const menu = () => /<details class="menu">[^]*?<\/details>/.exec(rowOf(renderRequest(r, ctx, true).value, "patch-p-focus"))?.[0] ?? "";
+    assert.match(menu(), /title="Runs it here[^"]*">moz-phab --single<\/button>/);
+    const job: JobView = { job: "j-resolve", kind: "agent", name: "resolve-conflict", cmd: [], cwd: stack.worktree, pid: 1, pidStartTime: 1, startedAt: r.createdAt };
+    r.jobs["j-resolve"] = { ...job };
+    assert.match(menu(), /<button[^>]* disabled title="Wait: the factory is rebuilding the stack, and resolving a conflict in it">moz-phab --single<\/button>/);
+    r.jobs["j-resolve"] = { ...job, endedAt: r.createdAt, exitCode: 0 };
+    assert.match(menu(), /title="Runs it here[^"]*">moz-phab --single<\/button>/);
   });
 
   it("an approved patch not on Phabricator yet offers moz-phab --single in its ⋯ menu, unless it needs a patch under it that isn't there either", () => {
